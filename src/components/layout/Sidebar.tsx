@@ -34,7 +34,7 @@ const NavButton: React.FC<{
 export const Sidebar: React.FC = () => {
   const { state: s, update, nav, guard, openModal } = useApp();
   const c = s.cloud;
-  const accountName = c.signed ? c.account.name : 'Đăng nhập';
+  const accountName = c.connected ? c.account.name : 'Kết nối';
   const status = cloudStatus(s);
   const statusIcon: IconName =
     status === 'Đã đồng bộ'
@@ -151,14 +151,14 @@ export const Sidebar: React.FC = () => {
         <button
           type="button"
           className="nav cloud-account"
-          data-focus={c.signed ? 'Tài khoản Google' : 'Đăng nhập'}
-          aria-label={c.signed ? 'Tài khoản Google' : 'Đăng nhập'}
-          title={c.signed ? `${accountName} · ${status}` : accountName}
+          data-focus={c.connected ? 'Kho iCloud Drive' : 'Kết nối'}
+          aria-label={c.connected ? 'Kho iCloud Drive' : 'Kết nối'}
+          title={c.connected ? `${accountName} · ${status}` : accountName}
           onClick={() =>
-            guard(() => openModal(c.signed ? 'cloudAccount' : 'cloudLogin'))
+            guard(() => openModal(c.connected ? 'cloudAccount' : 'cloudConnect'))
           }
         >
-          {c.signed ? (
+          {c.connected ? (
             <span className="account-avatar">{accountName.charAt(0)}</span>
           ) : (
             <Icon name="user" />
@@ -166,10 +166,10 @@ export const Sidebar: React.FC = () => {
           {!s.collapsed ? (
             <span className="account-text">
               <span className="ellipsis strong">{accountName}</span>
-              {c.signed ? <span className="ellipsis muted">{status}</span> : null}
+              {c.connected ? <span className="ellipsis muted">{status}</span> : null}
             </span>
           ) : null}
-          {c.signed ? (
+          {c.connected ? (
             <span className="account-state" title={status}>
               <Icon name={statusIcon} />
             </span>

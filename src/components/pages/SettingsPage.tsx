@@ -74,23 +74,23 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       <div className="pagebody" data-scroll="settings">
-        <h3>Tài khoản và đồng bộ</h3>
+        <h3>Thư mục và đồng bộ</h3>
         <div className="settingrow">
           <div className="grow">
-            <strong>{c.signed ? 'Tài khoản Google' : 'Đồng bộ dữ liệu'}</strong>
+            <strong>{c.connected ? 'Kho iCloud Drive' : 'Đồng bộ dữ liệu'}</strong>
             <Muted>
-              {c.signed
-                ? `${c.account.name} · ${c.account.email}`
-                : 'Đăng nhập để khôi phục thư viện trên máy khác.'}
+              {c.connected
+                ? `${c.account.name} · ${c.account.folderPath}`
+                : 'Chọn thư mục iCloud Drive để đồng bộ giữa các Mac.'}
             </Muted>
           </div>
           <Button
-            label={c.signed ? 'Quản lý' : 'Đăng nhập'}
-            onClick={() => openModal(c.signed ? 'cloudAccount' : 'cloudLogin')}
+            label={c.connected ? 'Quản lý' : 'Kết nối'}
+            onClick={() => openModal(c.connected ? 'cloudAccount' : 'cloudConnect')}
           />
         </div>
 
-        {c.signed ? (
+        {c.connected ? (
           <>
             <div className="settingrow">
               <div className="grow">
@@ -120,6 +120,7 @@ export const SettingsPage: React.FC = () => {
               <div className="grow">
                 <strong>Trạng thái</strong>
                 <Muted>{cloudStatus(s)}</Muted>
+                {s.productionMode ? <Muted>Ghi cục bộ: {c.last} · macOS xác nhận tải lên: {c.lastIcloudUpload ? c.lastIcloudUpload.slice(0, 19).replace('T', ' ') : 'Chưa xác nhận'}</Muted> : null}
               </div>
               <Button label="Đồng bộ ngay" icon="refresh" onClick={cloudRun} />
             </div>
@@ -141,11 +142,11 @@ export const SettingsPage: React.FC = () => {
 
             <div className="settingrow">
               <div className="grow">
-                <strong>Dữ liệu Google Drive</strong>
+                <strong>Dữ liệu thư mục iCloud</strong>
                 <Muted>
                   {s.productionMode
-                    ? `${c.remoteSkillCount ?? 0} Skill · dữ liệu riêng appDataFolder`
-                    : `${c.remote?.items.length || 0} Skill · dung lượng sẽ đọc từ Drive`}
+                    ? `${c.remoteSkillCount ?? 0} Skill · trong kho đã chọn`
+                    : `${c.remote?.items.length || 0} Skill · trong kho mẫu`}
                 </Muted>
               </div>
               <Button

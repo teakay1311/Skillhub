@@ -1,6 +1,6 @@
 [package]
 name = "skill-manager"
-version = "0.1.1"
+version = "0.1.2"
 description = "Skill Manager Desktop App (V9 2.1)"
 authors = ["Skill Manager"]
 edition = "2021"
@@ -32,14 +32,16 @@ notify = "7"
 notify-debouncer-mini = "0.5"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "stream"] }
 tokio = { version = "1", features = ["full"] }
-keyring = { version = "3", features = ["apple-native"] }
 toml = "0.8"
 unicode-normalization = "0.1"
-base64 = "0.22"
-rand = "0.8"
 url = "2"
 dirs = "6"
 fs2 = "0.4"
 libc = "0.2"
 tempfile = "3"
 thiserror = "2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+block2 = "0.6"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSString", "NSData", "NSArray", "NSError", "NSValue", "NSURL", "NSFileCoordinator", "NSFilePresenter", "block2"] }

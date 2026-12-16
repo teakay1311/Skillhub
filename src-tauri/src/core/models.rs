@@ -293,15 +293,17 @@ pub struct CatalogEntryDto {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SyncAccountDto {
-    pub signed_in: bool,
-    pub account_sub: Option<String>,
+pub struct SyncStatusDto {
+    pub connected: bool,
+    pub store_uuid: Option<String>,
     pub name: String,
-    pub email: String,
+    pub folder_path: String,
+    pub state: String,
+    pub last_icloud_upload_at: Option<String>,
     pub status: String,
     pub auto_sync: bool,
     pub paused: bool,
-    pub last_sync_at: Option<String>,
+    pub last_local_commit_at: Option<String>,
     pub device_uuid: String,
     pub device_name: String,
     pub dataset_epoch: i64,
@@ -311,7 +313,7 @@ pub struct SyncAccountDto {
     #[serde(default)]
     pub pending_conflict: bool,
     pub needs_first_setup: bool,
-    pub workspace_switched_account: bool,
+    pub workspace_switched_store: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -427,7 +429,7 @@ pub struct AppBootstrapDto {
     pub last_scan: Option<ScanRunResultDto>,
     pub catalog_repos: Vec<CatalogRepoDto>,
     pub catalog_entries: Vec<CatalogEntryDto>,
-    pub sync_account: SyncAccountDto,
+    pub sync_connection: SyncStatusDto,
     pub device_profiles: Vec<DeviceProfileDto>,
     pub conflict_backups: Vec<ConflictBackupDto>,
     pub pending_draft: Option<EditorDraftDto>,

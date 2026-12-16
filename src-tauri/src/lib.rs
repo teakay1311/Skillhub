@@ -4,6 +4,7 @@ pub mod services;
 
 use std::sync::Arc;
 use tauri::{Emitter, Manager};
+use notify::Watcher;
 
 use crate::commands::AppBackendState;
 use crate::core::db::Database;
@@ -42,35 +43,52 @@ pub fn run() {
             // Background Auto-Sync Scheduler (§17.4: 5s debounce, 60s min interval, 15m poll)
             let sync_db = Arc::clone(&state.db);
             let sync_ops = Arc::clone(&state.ops);
-            let sync_store = Arc::clone(&state.token_store);
             let sync_app = app.handle().clone();
             tauri::async_runtime::spawn(async move {
                 let mut last_auto_attempt = std::time::Instant::now()
                     .checked_sub(std::time::Duration::from_secs(120))
                     .unwrap_or_else(std::time::Instant::now);
+                let folder_changed=Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let mut watched=String::new();
+                let mut folder_watcher:Option<notify::RecommendedWatcher>=None;
+                let mut folder_dirty_since:Option<std::time::Instant>=None;
                 loop {
+                    if folder_changed.swap(false,std::sync::atomic::Ordering::AcqRel){folder_dirty_since=Some(std::time::Instant::now());}
                     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
                     let _guard = sync_ops.dataset_lock.read().await;
                     let should_run = (|| -> bool {
                         let Ok(acc) = crate::services::cloud_sync::read_account(&sync_db,false) else {
                             return false;
                         };
-                        if !acc.signed_in || !acc.auto_sync || acc.paused || acc.needs_first_setup {
-                            return false;
+                        if watched!=acc.folder_path {
+                            folder_watcher=None;watched=acc.folder_path.clone();folder_dirty_since=None;
+                            if !watched.is_empty() {
+                                let changed=Arc::clone(&folder_changed);
+                                if let Ok(mut watcher)=notify::recommended_watcher(move|event:Result<notify::Event,notify::Error>| {
+                                    if event.is_ok(){changed.store(true,std::sync::atomic::Ordering::Release);}
+                                }) {
+                                    if watcher.watch(std::path::Path::new(&watched),notify::RecursiveMode::Recursive).is_ok(){folder_watcher=Some(watcher);}
+                                }
+                            }
                         }
-                        if crate::services::oauth::OAuthConfig::from_env().is_err() {
+                        // Retain the watcher; fallback polling still works if OS watch setup fails.
+                        let _=&folder_watcher;
+                        if !acc.connected || !acc.auto_sync || acc.paused || acc.needs_first_setup {
                             return false;
                         }
                         let elapsed_since_attempt = last_auto_attempt.elapsed().as_secs();
                         let dirty: bool = {
                             let conn = sync_db.conn.lock().unwrap();
                             conn.query_row(
-                                "SELECT COALESCE(dirty_pending, 0) FROM sync_accounts WHERE account_sub = ?1",
-                                rusqlite::params![acc.account_sub.as_deref().unwrap_or("")],
+                                "SELECT COALESCE(dirty_pending, 0) FROM sync_stores WHERE store_uuid = ?1",
+                                rusqlite::params![acc.store_uuid.as_deref().unwrap_or("")],
                                 |r| Ok(r.get::<_, i64>(0)? != 0),
                             )
                             .unwrap_or(false)
                         };
+                        if elapsed_since_attempt>=60 && (folder_dirty_since.is_some_and(|t|t.elapsed().as_secs()>=5) || acc.state=="waiting_icloud") {
+                            folder_dirty_since=None;return true;
+                        }
                         if dirty {
                             let dirty_since = sync_db
                                 .get_meta("sync_dirty_since")
@@ -101,13 +119,10 @@ pub fn run() {
                             let result = crate::services::cloud_sync::sync_now(
                                 &sync_db,
                                 &sync_ops,
-                                Arc::clone(&sync_store),
-                                None,
-                                None,
                             )
                             .await;
-                            if result.as_ref().is_err_and(|e|e.code=="GOOGLE_REAUTH"){
-                                if let Ok(account)=crate::services::cloud_sync::sync_account_status(&sync_db) {
+                            if result.as_ref().is_err_and(|e|e.code=="ICLOUD_WAITING"){
+                                if let Ok(account)=crate::services::cloud_sync::sync_status(&sync_db) {
                                     let _=sync_app.emit("sync-status-changed",&account);
                                 }
                             }
@@ -190,13 +205,12 @@ pub fn run() {
             commands::marketplace_inspect_url,
             commands::marketplace_download,
             commands::marketplace_update_skill,
-            // Google OAuth, Cloud Sync, Conflict Backups & Cross-Device Restore
-            commands::sync_account_status,
+            // Folder Sync, Conflict Backups & Cross-Device Restore
+            commands::sync_status,
             commands::sync_set_settings,
-            commands::oauth_start_signin,
-            commands::oauth_await_signin,
-            commands::oauth_cancel_signin,
-            commands::oauth_sign_out,
+            commands::sync_folder_create,
+            commands::sync_folder_connect,
+            commands::sync_folder_disconnect,
             commands::sync_probe,
             commands::sync_first_setup,
             commands::sync_now,

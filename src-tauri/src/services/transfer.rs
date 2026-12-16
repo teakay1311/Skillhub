@@ -1160,6 +1160,8 @@ fn unique_non_overwrite_path(dir: &Path, file_name: &str) -> PathBuf {
     }
 }
 
+pub const BACKUP_FORMAT_VERSION: &str = "1";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupManifest {
     pub schema_version: String,
@@ -1253,7 +1255,7 @@ pub(super) fn local_snapshot(db: &Database) -> AppResult<BackupManifest> {
     };
 
     let manifest = BackupManifest {
-        schema_version: crate::core::db::CURRENT_SCHEMA_VERSION.into(),
+        schema_version: BACKUP_FORMAT_VERSION.into(),
         created_at: Utc::now().to_rfc3339(),
         groups,
         skills,
@@ -1340,7 +1342,7 @@ pub(crate) fn archive_conflicts(
 ) -> AppResult<()> {
     let snapshots = {
         let conn = db.conn.lock().unwrap();
-        let mut stmt = conn.prepare("SELECT backup_id,display_name,package_hash,metadata_snapshot_json FROM conflict_backups WHERE account_sub=?1 AND dataset_epoch=?2 AND entity_type IN ('skill','skill_metadata') AND package_hash IS NOT NULL ORDER BY backup_id")?;
+        let mut stmt = conn.prepare("SELECT backup_id,display_name,package_hash,metadata_snapshot_json FROM conflict_backups WHERE store_uuid=?1 AND dataset_epoch=?2 AND entity_type IN ('skill','skill_metadata') AND package_hash IS NOT NULL ORDER BY backup_id")?;
         let rows = stmt
             .query_map(params![sub, epoch], |r| {
                 Ok((
@@ -1380,7 +1382,7 @@ pub(crate) fn archive_conflicts(
         return Ok(());
     }
     let manifest = BackupManifest {
-        schema_version: crate::core::db::CURRENT_SCHEMA_VERSION.into(),
+        schema_version: BACKUP_FORMAT_VERSION.into(),
         created_at: Utc::now().to_rfc3339(),
         groups: vec![],
         skills,
@@ -1644,7 +1646,7 @@ fn inspect_backup_archive(
     let manifest: BackupManifest = serde_json::from_str(&manifest_text).map_err(|_| {
         AppError::validation("Nội dung manifest.json trong gói sao lưu không hợp lệ.")
     })?;
-    if manifest.schema_version != crate::core::db::CURRENT_SCHEMA_VERSION {
+    if manifest.schema_version != BACKUP_FORMAT_VERSION {
         return Err(AppError::validation(format!(
             "Phiên bản sao lưu '{}' không được hỗ trợ.",
             manifest.schema_version
@@ -1883,7 +1885,7 @@ pub fn restore_local_backup(
                 tx.execute("UPDATE skills SET state='purged',package_hash=NULL,group_uuid=?1,deleted_at=COALESCE(deleted_at,?2),updated_at=?2,revision=revision+1",params![UNGROUPED_UUID,now])?;
                 tx.execute("UPDATE groups SET deleted_at=COALESCE(deleted_at,?1),updated_at=?1 WHERE is_system=0",params![now])?;
                 // Pause sync after destructive local replace (§17.4, AC98)
-                tx.execute("UPDATE sync_accounts SET paused=1,enabled=0,base_manifest_json=NULL,base_revision_id=NULL,dirty_pending=0", [])?;
+                tx.execute("UPDATE sync_stores SET paused=1,enabled=0,base_manifest_json=NULL,base_revision_id=NULL,dirty_pending=0", [])?;
             }
 
             for g in &manifest.groups {

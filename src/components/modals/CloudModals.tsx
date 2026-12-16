@@ -39,7 +39,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
     closeModal,
     notify,
     runOperation,
-    cloudLogin,
+    cloudConnect,
     cloudFinish,
     cloudRun,
     cloudResolve,
@@ -78,146 +78,69 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
     </div>
   );
 
-  if (m === 'cloudLogin') {
-    const oauthConfigured = s.backendMeta?.capabilities?.google_oauth_configured ?? true;
+  if (m === 'cloudConnect') {
     return {
-      title: 'Đồng bộ thư viện',
-      body: (
-        <>
-          <Para>
-            Đăng nhập Google để lưu Skill và khôi phục cài đặt trên thiết bị khác.
-          </Para>
-          <Note>
-            Chỉ truy cập dữ liệu riêng do Skill Manager tạo trong Google Drive. Bạn vẫn có
-            thể sử dụng thư viện mà không đăng nhập.
-          </Note>
-          {s.productionMode && !oauthConfigured ? (
-            <Note>
-              Đăng nhập Google chưa sẵn sàng trong bản cài đặt này. Vui lòng cập nhật ứng dụng.
-            </Note>
-          ) : null}
-          <Button
-            label="Tiếp tục với Google"
-            icon="user"
-            className="full"
-            disabled={Boolean(s.productionMode && !oauthConfigured)}
-            onClick={() => (s.productionMode ? cloudLogin(false) : openModal('cloudAuthorize'))}
-          />
-          {!s.productionMode ? (
-            <Muted>Bản thử giao diện · không yêu cầu tài khoản thật.</Muted>
-          ) : null}
-        </>
-      ),
-      foot: <Button label="Để sau" onClick={closeModal} />,
-    };
-  }
-
-  if (m === 'cloudAuthorize') {
-    if (s.productionMode) {
-      const authUrl: string = d.authorizeUrl || s.backendMeta?.activeOAuthUrl || '';
-      return {
-        title: 'Đăng nhập Google',
-        body: (
-          <>
-            <Para>
-              Đang chờ bạn hoàn tất xác thực trong trình duyệt hệ thống. Không nhập mật khẩu
-              trong Skill Manager.
-            </Para>
-            <Note>
-              Phiên xác thực sử dụng OAuth 2.0 PKCE (S256) qua cổng loopback cục bộ và lưu
-              token an toàn trong macOS Keychain.
-            </Note>
-            {authUrl ? (
-              <Button
-                label="Mở lại trang đăng nhập trong trình duyệt"
-                className="full"
-                onClick={() => void tauriBackend.openExternalUrl(authUrl)}
-              />
-            ) : null}
-          </>
-        ),
-        foot: (
-          <Button
-            label="Hủy đăng nhập"
-            disabled={Boolean(d.cancelling)}
-            onClick={closeModal}
-          />
-        ),
-      };
-    }
-    return {
-      title: 'Đăng nhập Google',
-      body: (
-        <>
-          <Para>
-            Ứng dụng thực tế sẽ mở trình duyệt hệ thống để xác thực Google. Không nhập mật
-            khẩu trong Skill Manager.
-          </Para>
-          <Note>Chọn tình huống để thử giao diện.</Note>
-          <Button
-            label="Tài khoản đã có bản đồng bộ"
-            className="full"
-            onClick={() => cloudLogin(true)}
-          />
-          <Button
-            label="Tài khoản mới"
-            className="full"
-            onClick={() => cloudLogin(false)}
-          />
-          <Button
-            label="Mô phỏng lỗi đăng nhập"
-            className="full"
-            onClick={() => openModal('cloudAuthError')}
-          />
-        </>
-      ),
-      foot: cancelBtn,
+      title: 'Kết nối thư mục iCloud Drive',
+      body: <>
+        <Para>Chọn một kho Skillhub trong iCloud Drive để đồng bộ giữa các Mac dùng cùng tài khoản iCloud.</Para>
+        <Note>SQLite và thư viện làm việc vẫn ở trên máy. macOS chuyển tệp qua iCloud; không cần đăng nhập trong Skillhub.</Note>
+        <Button label="Tạo kho đồng bộ mới" className="full" disabled={Boolean(d.connecting)} onClick={() => cloudConnect(true)} />
+        <Button label="Kết nối kho hiện có" className="full" disabled={Boolean(d.connecting)} onClick={() => cloudConnect(false)} />
+        {d.connecting ? <Muted>Đang chờ chọn và kiểm tra thư mục…</Muted> : null}
+      </>,
+      foot: <Button label="Để sau" disabled={Boolean(d.connecting)} onClick={closeModal} />,
     };
   }
 
   if (m === 'cloudAuthError') {
     return {
-      title: 'Không thể đăng nhập',
+      title: 'Chưa kết nối được thư mục',
       body: (
         <Para>
           {s.productionMode && d.message
             ? d.message
-            : 'Phiên xác thực mẫu đã bị hủy hoặc hết hạn. Thư viện cục bộ không bị thay đổi.'}
+            : 'Chưa truy cập được thư mục. Thư viện cục bộ được giữ nguyên.'}
         </Para>
       ),
       foot: footer('Thử lại', () =>
-        s.productionMode ? cloudLogin(false) : openModal('cloudAuthorize'),
+        openModal('cloudConnect'),
       ),
     };
   }
 
   if (m === 'cloudFirst' && s.productionMode && d.probing) {
     return {
-      title: 'Đang kiểm tra Google Drive',
-      body: <Para>Đang đối chiếu tài khoản và thư viện đã lưu…</Para>,
+      title: 'Đang kiểm tra thư mục iCloud',
+      body: <Para>Đang đối chiếu định danh kho và các phiên bản hoàn chỉnh…</Para>,
       foot: <Button label="Để sau" onClick={closeModal} />,
     };
   }
   if (m === 'cloudFirst') {
-    const isSwitched = Boolean(d.switched || c.workspaceSwitchedAccount);
+    const isSwitched = Boolean(d.switched || c.workspaceSwitchedStore);
+    const setupMode = d.existing ? (d.folderSetupMode === 'download_remote' ? 'download_remote' : 'merge') : 'upload_local';
     return {
       title: d.existing ? 'Phát hiện thư viện đã lưu' : 'Thiết lập đồng bộ',
       body: (
         <>
           <Para>
             {isSwitched
-              ? 'Bạn vừa đổi tài khoản Google trên máy này. Hãy xác nhận cách đồng bộ trước khi truyền dữ liệu.'
+              ? 'Bạn vừa đổi kho đồng bộ trên máy này. Hãy xác nhận cách đồng bộ trước khi truyền dữ liệu.'
               : d.existing
-                ? 'Tài khoản này có dữ liệu từ thiết bị khác.'
-                : 'Lưu thư viện hiện tại vào Google Drive của bạn.'}
+                ? 'Kho này có dữ liệu từ thiết bị khác.'
+                : 'Lưu phiên bản thư viện hiện tại vào kho iCloud đã chọn.'}
           </Para>
           {renderLine('Thư viện trên máy', `${s.items.length} Skill`)}
           {renderLine(
             'Dữ liệu đã lưu',
             `${s.productionMode ? d.remoteCount ?? c.remoteSkillCount ?? '—' : c.remote?.items.length || 0} Skill`,
           )}
+          {d.existing ? <SelectField label="Cách đồng bộ lần đầu" fieldKey="folder-setup-mode"
+            value={setupMode === 'download_remote' ? 'Tải từ kho, thay thế thư viện trên máy' : 'Hợp nhất và giữ dữ liệu hai bên'}
+            options={['Hợp nhất và giữ dữ liệu hai bên', 'Tải từ kho, thay thế thư viện trên máy']}
+            onChange={(v) => update((st) => { st.draft.folderSetupMode = v.startsWith('Tải') ? 'download_remote' : 'merge'; })} /> : null}
           <Note>
-            Hợp nhất và giữ dữ liệu trên cả hai máy. Không tự động cài Skill vào Agent.
+            {setupMode === 'download_remote' ? 'Tạo ZIP sao lưu toàn thư viện trước khi thay thế dữ liệu trên máy. ' : 'Hợp nhất và giữ dữ liệu trên cả hai máy. '}
+            Không tự động cài Skill vào Agent.
           </Note>
           <OptionRow
             label="Tự động đồng bộ"
@@ -252,20 +175,21 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
             }}
           />
           <Button
-            label={d.existing ? 'Khôi phục thư viện' : 'Bắt đầu đồng bộ'}
+            label={d.probing ? 'Đang kiểm tra kho…' : d.existing ? 'Khôi phục thư viện' : 'Bắt đầu đồng bộ'}
+            disabled={Boolean(d.probing)}
             className="primary"
             onClick={() => {
               const isExisting = Boolean(d.existing);
               if (s.productionMode) {
                 void runBackend(
-                  () => tauriBackend.syncFirstSetup(isExisting ? 'merge' : 'upload_local'),
+                  () => tauriBackend.syncFirstSetup(setupMode),
                   {
                     progressTitle: 'Đang thiết lập đồng bộ',
-                    progressMsg: 'Đối chiếu và tải gói dữ liệu với Google Drive appDataFolder.',
+                    progressMsg: 'Đối chiếu các phiên bản và gói Skill trong thư mục đã chọn.',
                     onSuccess: (res) => {
                       const cf = res.conflicts[0];
                       if (res.status === 'conflicts' && cf) {
-                        openModal('cloudConflict', { cloudPair: cf.cloud_pair, setupMode: isExisting ? 'merge' : 'upload_local', key: cf.conflict_id, signature: cf.signature, name: cf.display_name,
+                        openModal('cloudConflict', { cloudPair: cf.cloud_pair, setupMode, key: cf.conflict_id, signature: cf.signature, name: cf.display_name,
                           localDeleted: cf.local_deleted, remoteDeleted: cf.remote_deleted, localLines: cf.local_lines,
                           remoteLines: cf.remote_lines, total: res.conflicts.length, choice: 'keep' });
                       } else if (res.status === 'synced') openModal('cloudFirstResult', { existing: isExisting });
@@ -322,10 +246,10 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
 
   if (m === 'cloudAccount') {
     return {
-      title: 'Tài khoản Google',
+      title: 'Kho đồng bộ',
       body: (
         <>
-          {renderLine(c.account.name, `${c.account.email} · Google Drive`)}
+          {renderLine(c.account.name, `${c.account.folderPath} · iCloud Drive`)}
           {renderLine('Trạng thái', cloudStatus(s), 'Đồng bộ ngay', cloudRun)}
           <Button
             label="Khôi phục cài đặt từ máy khác"
@@ -345,7 +269,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
             onClick={() => nav('settings')}
           />
           <Button
-            label="Đăng xuất"
+            label="Ngắt kết nối"
             className="menurow"
             onClick={() => openModal('cloudSignout')}
           />
@@ -918,13 +842,13 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
         <>
           <Para>
             {s.productionMode
-              ? 'Thư viện và hồ sơ thiết bị đã được cập nhật với Google Drive.'
+              ? 'Đã ghi phiên bản đồng bộ vào thư mục trên máy. macOS tiếp tục tải lên iCloud.'
               : 'Thư viện và hồ sơ cài đặt mẫu đã được cập nhật.'}
           </Para>
           {renderLine('Thư viện', `${s.items.length} Skill`)}
           {renderLine('Thiết bị', c.device)}
           {!s.productionMode ? (
-            <Muted>Không có dữ liệu được gửi lên Google Drive.</Muted>
+            <Muted>Không có dữ liệu được gửi lên iCloud Drive.</Muted>
           ) : null}
         </>
       ),
@@ -939,12 +863,12 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
         'Các thay đổi được giữ trên máy. Đồng bộ lại khi kết nối trở lại.',
       ],
       quota: [
-        'Hết dung lượng Google Drive',
+        'Hết dung lượng iCloud Drive',
         'Giải phóng dung lượng hoặc xuất bản sao lưu. Dữ liệu trên máy không bị ảnh hưởng.',
       ],
       expired: [
-        'Cần đăng nhập lại',
-        'Phiên Google đã hết hạn. Thư viện cục bộ vẫn sử dụng bình thường.',
+        'Cần kết nối lại',
+        'Không truy cập được thư mục đã chọn. Thư viện cục bộ vẫn sử dụng bình thường.',
       ],
       reset: [
         'Dữ liệu đám mây đã được đặt lại',
@@ -974,7 +898,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
           <Button
             label={
               d.reason === 'expired'
-                ? 'Đăng nhập lại'
+                ? 'Chọn lại thư mục'
                 : s.productionMode
                   ? 'Thử lại'
                   : 'Thử lại mẫu'
@@ -996,25 +920,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
   }
 
   if (m === 'cloudReauth') {
-    return {
-      title: 'Kết nối lại tài khoản',
-      body: (
-        <Para>Xác thực lại cùng tài khoản Google. Không thay đổi thư viện cục bộ.</Para>
-      ),
-      foot: footer(
-        s.productionMode ? 'Tiếp tục với Google' : 'Tiếp tục với Google (mẫu)',
-        () => {
-          if (s.productionMode) {
-            cloudLogin(false);
-            return;
-          }
-          update((st) => {
-            st.cloud.net = 'ready';
-          });
-          cloudRun();
-        },
-      ),
-    };
+    return { title: 'Chọn lại thư mục', body: <Para>Hãy chọn lại đúng kho Skillhub trong iCloud Drive. Dữ liệu trên máy được giữ nguyên.</Para>, foot: footer('Chọn thư mục', () => openModal('cloudConnect')) };
   }
 
   if (m === 'cloudConflict') {
@@ -1048,7 +954,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
               : 'Skill đã được chỉnh sửa trên cả hai thiết bị.'}{' '}
             · {plan ? plan.conflicts.length : d.total} mục chưa xử lý
           </Para>
-          {renderLine(row.l?.n || row.r?.n || 'Skill', pair ? 'Nhánh Drive A · Nhánh Drive B' : 'Bản trên máy · Bản đã lưu')}
+          {renderLine(row.l?.n || row.r?.n || 'Skill', pair ? 'Nhánh kho A · Nhánh kho B' : 'Bản trên máy · Bản đã lưu')}
           <Button
             label={d.compare ? 'Ẩn đối chiếu' : 'Xem đối chiếu'}
             className="full"
@@ -1061,8 +967,8 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
           {compareData ? (
             <div className="sync-compare">
               <section>
-                <strong>{pair ? 'Nhánh Drive A' : 'Bản trên máy'}</strong>
-                <pre tabIndex={0} aria-label={pair ? 'Nội dung Nhánh Drive A' : 'Nội dung bản trên máy'}>
+                <strong>{pair ? 'Nhánh kho A' : 'Bản trên máy'}</strong>
+                <pre tabIndex={0} aria-label={pair ? 'Nội dung Nhánh kho A' : 'Nội dung bản trên máy'}>
                   {Array.from({ length: compareData.length }, (_, i) => (
                     <span
                       key={i}
@@ -1078,8 +984,8 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                 </pre>
               </section>
               <section>
-                <strong>{pair ? 'Nhánh Drive B' : 'Bản đã lưu'}</strong>
-                <pre tabIndex={0} aria-label={pair ? 'Nội dung Nhánh Drive B' : 'Nội dung bản đã lưu'}>
+                <strong>{pair ? 'Nhánh kho B' : 'Bản đã lưu'}</strong>
+                <pre tabIndex={0} aria-label={pair ? 'Nội dung Nhánh kho B' : 'Nội dung bản đã lưu'}>
                   {Array.from({ length: compareData.length }, (_, i) => (
                     <span
                       key={i}
@@ -1121,7 +1027,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
             }
           />
           <OptionRow
-            label={pair ? (row.r ? 'Giữ bản B' : 'Giữ trạng thái xóa của B') : row.r ? 'Giữ bản đã lưu' : 'Giữ trạng thái xóa trên Drive'}
+            label={pair ? (row.r ? 'Giữ bản B' : 'Giữ trạng thái xóa của B') : row.r ? 'Giữ bản đã lưu' : 'Giữ trạng thái xóa trong kho iCloud'}
             checked={activeChoice === 'remote'}
             extra="Sao lưu bản cũ"
             radio
@@ -1147,13 +1053,13 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
 
   if (m === 'cloudData') {
     return {
-      title: 'Dữ liệu Google Drive',
+      title: 'Dữ liệu iCloud Drive',
       body: (
         <>
           {renderLine('Thư viện đã lưu', `${s.productionMode ? c.remoteSkillCount ?? "—" : c.remote?.items.length || 0} Skill`)}
           {renderLine('Hồ sơ thiết bị', `${devices.length} hồ sơ`)}
           <Note>
-            Dung lượng dùng chung với Google Drive. Dữ liệu cục bộ vẫn được giữ khi tắt đồng
+            Dung lượng dùng chung với iCloud Drive. Dữ liệu cục bộ vẫn được giữ khi tắt đồng
             bộ.
           </Note>
           {c.conflictBackups.length ? (
@@ -1186,7 +1092,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
         <>
           <Note>
             {s.productionMode
-              ? 'Các bản sao xung đột được lưu an toàn cục bộ (không bị xóa khi xóa dữ liệu Drive). Khôi phục sẽ tạo Skill mới độc lập.'
+              ? 'Các bản sao xung đột được lưu an toàn cục bộ (không bị xóa khi xóa dữ liệu kho đồng bộ). Khôi phục sẽ tạo Skill mới độc lập.'
               : 'Các bản sao mẫu được giữ trong phiên này. Khôi phục tạo Skill mới, không ghi đè thư viện.'}
           </Note>
           {s.productionMode ? (
@@ -1266,7 +1172,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
       title: 'Tạm dừng đồng bộ',
       body: (
         <Para>
-          Không gửi thay đổi mới lên Drive. Dữ liệu hiện tại trên máy và Drive vẫn được giữ.
+          Không gửi thay đổi mới vào kho iCloud. Dữ liệu hiện tại trên máy và kho iCloud vẫn được giữ.
         </Para>
       ),
       foot: footer('Tạm dừng', () => {
@@ -1289,7 +1195,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
   if (m === 'cloudResume') {
     return {
       title: 'Tiếp tục đồng bộ',
-      body: <Para>Đối chiếu dữ liệu trên máy và trên Drive trước khi cập nhật.</Para>,
+      body: <Para>Đối chiếu dữ liệu trên máy và trong kho iCloud trước khi cập nhật.</Para>,
       foot: footer('Tiếp tục', () => {
         if (s.productionMode) {
           void runBackend(() => tauriBackend.syncSetSettings({ paused: false }), {
@@ -1307,27 +1213,27 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
 
   if (m === 'cloudSignout') {
     return {
-      title: 'Đăng xuất',
+      title: 'Ngắt kết nối',
       body: (
         <Para>
           Dữ liệu trên máy và bản đã đồng bộ sẽ được giữ lại. Thay đổi mới không được đồng bộ
-          cho đến khi đăng nhập lại.
+          cho đến khi kết nối lại.
         </Para>
       ),
-      foot: footer('Đăng xuất', () => {
+      foot: footer('Ngắt kết nối', () => {
         if (s.productionMode) {
-          void runBackend(() => tauriBackend.oauthSignOut(), {
+          void runBackend(() => tauriBackend.syncFolderDisconnect(), {
             closeModal: true,
-            toast: 'Đã đăng xuất Google Drive. Dữ liệu cục bộ vẫn được giữ nguyên.',
+            toast: 'Đã ngắt kết nối iCloud Drive. Dữ liệu cục bộ vẫn được giữ nguyên.',
           });
           return;
         }
         update((st) => {
-          st.cloud.signed = false;
+          st.cloud.connected = false;
           st.cloud.paused = true;
         });
         closeModal();
-        notify('Đã đăng xuất mẫu.');
+        notify('Đã ngắt kết nối mẫu.');
       }),
     };
   }
@@ -1338,7 +1244,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
       body: (
         <>
           <Note>
-            Thao tác này xóa thư viện và hồ sơ đã lưu trên Drive. Không xóa dữ liệu trên máy.
+            Thao tác này xóa thư viện và hồ sơ đã lưu trong kho iCloud. Không xóa dữ liệu trên máy.
             Đồng bộ sẽ tạm dừng.
           </Note>
           <OptionRow
@@ -1362,12 +1268,12 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
             onClick={() => {
               if (s.productionMode) {
                 void runBackend(() => tauriBackend.syncDeleteCloudData(), {
-                  progressTitle: 'Đang xóa dữ liệu Google Drive',
+                  progressTitle: 'Đang xóa dữ liệu iCloud Drive',
                   progressMsg: 'Ghi dấu reset epoch mới trước khi dọn gói trên đám mây.',
                   closeModal: true,
                   onSuccess: (account) => notify(account.status.startsWith('Đã đặt lại Cloud.')
                     ? account.status
-                    : 'Đã xóa dữ liệu trên Drive. Bản sao cục bộ và dấu đặt lại được giữ nguyên.'),
+                    : 'Đã ghi yêu cầu đặt lại kho. iCloud tiếp tục chuyển thay đổi; bản sao cục bộ được giữ nguyên.'),
                 });
                 return;
               }

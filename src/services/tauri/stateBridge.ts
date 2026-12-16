@@ -269,7 +269,6 @@ export function bootstrapDtoToAppState(
           updatedAt: dto.pending_draft.updated_at,
         }
       : null,
-    activeOAuthUrl: prev?.backendMeta?.activeOAuthUrl ?? null,
   };
 
   const next: AppState = {
@@ -324,28 +323,30 @@ export function bootstrapDtoToAppState(
     },
     cloud: {
       ...base.cloud,
-      backendStatus: dto.sync_account.status,
-      signed: dto.sync_account.signed_in,
-      known: dto.sync_account.remote_skill_count > 0,
+      backendStatus: dto.sync_connection.status,
+      connectionState: dto.sync_connection.state,
+      lastIcloudUpload: dto.sync_connection.last_icloud_upload_at,
+      connected: dto.sync_connection.connected,
+      known: dto.sync_connection.remote_skill_count > 0,
       account: {
-        name: dto.sync_account.name,
-        email: dto.sync_account.email,
+        name: dto.sync_connection.name,
+        folderPath: dto.sync_connection.folder_path,
       },
-      auto: dto.sync_account.auto_sync,
-      paused: dto.sync_account.paused,
-      last: dto.sync_account.last_sync_at
-        ? dto.sync_account.last_sync_at.slice(0, 19).replace('T', ' ')
+      auto: dto.sync_connection.auto_sync,
+      paused: dto.sync_connection.paused,
+      last: dto.sync_connection.last_local_commit_at
+        ? dto.sync_connection.last_local_commit_at.slice(0, 19).replace('T', ' ')
         : 'Chưa đồng bộ',
-      device: dto.sync_account.device_name,
-      accountSub: dto.sync_account.account_sub ?? null,
-      deviceUuid: dto.sync_account.device_uuid,
-      datasetEpoch: dto.sync_account.dataset_epoch,
-      needsFirstSetup: dto.sync_account.needs_first_setup,
-      workspaceSwitchedAccount: dto.sync_account.workspace_switched_account,
-      remoteSkillCount: dto.sync_account.remote_skill_count,
-      conflictBackupCount: dto.sync_account.conflict_backup_count,
-      conflict: dto.sync_account.pending_conflict ?? false,
-      remote: dto.sync_account.signed_in
+      device: dto.sync_connection.device_name,
+      storeUuid: dto.sync_connection.store_uuid ?? null,
+      deviceUuid: dto.sync_connection.device_uuid,
+      datasetEpoch: dto.sync_connection.dataset_epoch,
+      needsFirstSetup: dto.sync_connection.needs_first_setup,
+      workspaceSwitchedStore: dto.sync_connection.workspace_switched_store,
+      remoteSkillCount: dto.sync_connection.remote_skill_count,
+      conflictBackupCount: dto.sync_connection.conflict_backup_count,
+      conflict: dto.sync_connection.pending_conflict ?? false,
+      remote: dto.sync_connection.connected
         ? {
             items,
             groups,
@@ -371,7 +372,7 @@ export function bootstrapDtoToAppState(
     },
   };
   if (next.modal === 'cloudFirst' && prev &&
-      (!dto.sync_account.signed_in || prev.cloud.accountSub !== next.cloud.accountSub)) {
+      (!dto.sync_connection.connected || prev.cloud.storeUuid !== next.cloud.storeUuid)) {
     next.modal = null;
     next.draft = {};
   }

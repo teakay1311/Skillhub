@@ -14,7 +14,7 @@ use crate::core::models::{
 };
 use crate::core::validation::{normalize_key, redact_secrets};
 
-pub const CURRENT_SCHEMA_VERSION: &str = "1";
+pub const CURRENT_SCHEMA_VERSION: &str = "2";
 
 const SCHEMA_SQL: &str = r#"
 PRAGMA journal_mode = WAL;
@@ -201,9 +201,13 @@ CREATE TABLE IF NOT EXISTS catalog_entries (
   UNIQUE(canonical_repo, skill_dir)
 );
 
-CREATE TABLE IF NOT EXISTS sync_accounts (
-  account_sub TEXT PRIMARY KEY,
-  email TEXT NOT NULL,
+CREATE TABLE IF NOT EXISTS sync_stores (
+  store_uuid TEXT PRIMARY KEY,
+  folder_path TEXT NOT NULL DEFAULT '',
+  folder_bookmark BLOB,
+  epoch_uuid TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL DEFAULT 'disconnected',
+  last_icloud_upload_at TEXT,
   display_name TEXT NOT NULL,
   dataset_uuid TEXT NOT NULL,
   dataset_epoch INTEGER NOT NULL DEFAULT 1,
@@ -216,24 +220,24 @@ CREATE TABLE IF NOT EXISTS sync_accounts (
   device_name TEXT NOT NULL,
   base_revision_id TEXT,
   base_manifest_json TEXT,
-  last_sync_at TEXT,
+  last_local_commit_at TEXT,
   dirty_pending INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS sync_device_profiles (
-  account_sub TEXT NOT NULL,
+  store_uuid TEXT NOT NULL,
   device_uuid TEXT NOT NULL,
   display_name TEXT NOT NULL,
   is_current INTEGER NOT NULL DEFAULT 0,
   records_json TEXT NOT NULL DEFAULT '[]',
   updated_at TEXT NOT NULL,
   deleted_at TEXT,
-  PRIMARY KEY(account_sub, device_uuid)
+  PRIMARY KEY(store_uuid, device_uuid)
 );
 
 CREATE TABLE IF NOT EXISTS conflict_backups (
   backup_id TEXT PRIMARY KEY,
-  account_sub TEXT NOT NULL,
+  store_uuid TEXT NOT NULL,
   dataset_epoch INTEGER NOT NULL,
   storage_scope TEXT NOT NULL CHECK(storage_scope IN ('local','cloud','both')),
   conflict_id TEXT NOT NULL,
@@ -243,7 +247,7 @@ CREATE TABLE IF NOT EXISTS conflict_backups (
   package_hash TEXT,
   metadata_snapshot_json TEXT NOT NULL,
   context TEXT NOT NULL,
-  remote_file_id TEXT,
+  remote_object_id TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -392,6 +396,7 @@ pub(crate) fn backup_records(conn: &Connection, key: &str) -> AppResult<HashMap<
 impl Database {
     pub fn open(library_root: &Path) -> AppResult<Self> {
         fs::create_dir_all(library_root)?;
+        super::sync_migration::migrate_if_needed(library_root)?;
         let _gate = storage_gate(library_root, false)?;
         fs::create_dir_all(library_root.join("staging"))?;
         let _ = CasStore::new(library_root)?;
@@ -738,7 +743,7 @@ impl Database {
         let now_secs = Utc::now().timestamp().to_string();
         let conn = self.conn.lock().unwrap();
         let updated = conn.execute(
-            "UPDATE sync_accounts SET dirty_pending = 1 WHERE enabled = 1 AND account_sub=(SELECT value FROM app_meta WHERE key='active_sync_account_sub')",
+            "UPDATE sync_stores SET dirty_pending = 1 WHERE enabled = 1 AND store_uuid=(SELECT value FROM app_meta WHERE key='active_sync_store_uuid')",
             [],
         )?;
         if updated > 0 {

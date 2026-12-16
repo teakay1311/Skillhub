@@ -5,8 +5,6 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
-use std::sync::Arc;
-use std::time::Duration;
 use walkdir::WalkDir;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
@@ -14,37 +12,16 @@ use zip::ZipWriter;
 use crate::core::db::Database;
 use crate::core::error::{AppError, AppResult};
 use crate::core::models::{
-    ConflictBackupDto, DeviceProfileDto, SkillSource, SyncAccountDto, SyncConflictItemDto,
+    ConflictBackupDto, DeviceProfileDto, SkillSource, SyncStatusDto, SyncConflictItemDto,
     UNGROUPED_UUID,
 };
 use crate::core::ops::OperationManager;
 use crate::core::validation::normalize_key;
 use crate::services::cloud_restore::build_current_device_profile;
 use crate::services::library::store_package_metadata_tx;
-use crate::services::oauth::{ensure_valid_access_token, hostname_fallback, OAuthConfig};
-use crate::services::token_store::TokenStore;
+use crate::services::folder_native::hostname_fallback;
+use crate::services::folder_store::{FolderClient, RemoteFileItem};
 use crate::services::transfer::extract_zip_safe;
-
-#[derive(Debug, Clone)]
-pub struct DriveConfig {
-    pub api_base: String,
-    pub retry_delays_ms: Vec<u64>,
-}
-
-impl DriveConfig {
-    pub fn from_env() -> Self {
-        let api_base = std::env::var("SKILL_MANAGER_DRIVE_API_BASE")
-            .ok().filter(|_|cfg!(test))
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or_else(|| "https://www.googleapis.com".into())
-            .trim_end_matches('/')
-            .to_string();
-        Self {
-            api_base,
-            retry_delays_ms: vec![2_000, 4_000, 8_000, 16_000, 32_000],
-        }
-    }
-}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SyncGroupEntry {
@@ -90,6 +67,7 @@ pub struct CloudRevisionDoc {
     pub schema_version: u32,
     pub dataset_uuid: String,
     pub dataset_epoch: i64,
+    pub epoch_uuid: String,
     pub op_uuid: String,
     pub device_uuid: String,
     pub parents: Vec<String>,
@@ -103,6 +81,8 @@ pub struct CloudResetMarker {
     pub schema_version: u32,
     pub dataset_uuid: String,
     pub new_epoch: i64,
+    pub epoch_uuid: String,
+    pub initial_revision_uuid: String,
     pub reset_at: String,
     pub device_uuid: String,
 }
@@ -115,25 +95,7 @@ pub struct SyncNowOutcome {
     pub uploaded_packages: usize,
     pub downloaded_packages: usize,
     pub conflicts: Vec<SyncConflictItemDto>,
-    pub account: SyncAccountDto,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
-struct DriveFileItem {
-    id: String,
-    name: String,
-    #[serde(default)]
-    size: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct DriveListResp {
-    #[serde(rename = "nextPageToken")]
-    next_page_token: Option<String>,
-    #[serde(default, rename = "incompleteSearch")]
-    incomplete: bool,
-    files: Vec<DriveFileItem>,
+    pub account: SyncStatusDto,
 }
 
 // Scope pending work separately from archived conflict copies.
@@ -143,7 +105,7 @@ pub(crate) fn conflict_state_key(sub: &str, workspace: &str) -> String {
 
 fn pending_conflict(conn: &rusqlite::Connection, sub: &str, workspace: &str) -> AppResult<bool> {
     Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM app_meta m JOIN sync_accounts a ON a.account_sub=?1
+        "SELECT EXISTS(SELECT 1 FROM app_meta m JOIN sync_stores a ON a.store_uuid=?1
          WHERE m.key=?2 AND m.value=json_array(a.dataset_uuid,a.dataset_epoch))",
         params![sub, conflict_state_key(sub, workspace)],
         |r| r.get(0),
@@ -157,7 +119,7 @@ fn set_pending_conflict(db: &Database, sub: &str, pending: bool) -> AppResult<()
     if pending {
         conn.execute(
             "INSERT INTO app_meta(key,value) SELECT ?1,json_array(dataset_uuid,dataset_epoch)
-             FROM sync_accounts WHERE account_sub=?2
+             FROM sync_stores WHERE store_uuid=?2
              ON CONFLICT(key) DO UPDATE SET value=excluded.value",
             params![key, sub],
         )?;
@@ -168,206 +130,50 @@ fn set_pending_conflict(db: &Database, sub: &str, pending: bool) -> AppResult<()
 }
 
 /// Returns the active account status and scoped pending conflict state.
-pub fn sync_account_status(db: &Database) -> AppResult<SyncAccountDto> {
+pub fn sync_status(db: &Database) -> AppResult<SyncStatusDto> {
     read_account(db, true)
 }
 
 // The scheduling loop must not re-hash every archived package every two seconds.
-pub(crate) fn read_account(db: &Database, include_backups: bool) -> AppResult<SyncAccountDto> {
-    let active_sub = db.get_meta("active_sync_account_sub")?.unwrap_or_default();
-    let workspace_uuid = db.get_meta("workspace_uuid")?.unwrap_or_default();
-    let switched = db.get_meta("workspace_switched_account")?.as_deref() == Some("1");
-    let local_device_uuid = db
-        .get_meta("local_device_uuid")?
-        .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let local_device_name = db
-        .get_meta("local_device_name")?
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(hostname_fallback);
-
-    if active_sub.is_empty() {
-        let local_bak_cnt = 0;
-        return Ok(SyncAccountDto {
-            signed_in: false,
-            account_sub: None,
-            name: String::new(),
-            email: String::new(),
-            status: "Chưa đăng nhập".into(),
-            auto_sync: false,
-            paused: true,
-            last_sync_at: None,
-            device_uuid: local_device_uuid,
-            device_name: local_device_name,
-            dataset_epoch: 1,
-            remote_skill_count: 0,
-            remote_bytes: None,
-            conflict_backup_count: local_bak_cnt as usize,
-            pending_conflict: false,
-            needs_first_setup: false,
-            workspace_switched_account: false,
-        });
-    }
-
-    let conn = db.conn.lock().unwrap();
-    let row: Option<(
-        String,
-        String,
-        i64,
-        Option<String>,
-        i64,
-        i64,
-        i64,
-        String,
-        String,
-        Option<String>,
-        Option<String>,
-    )> = conn
-        .query_row(
-            "SELECT email, display_name, dataset_epoch, workspace_binding_uuid, enabled, paused,
-                    auto_sync, device_uuid, device_name, last_sync_at, base_manifest_json
-             FROM sync_accounts WHERE account_sub = ?1",
-            params![active_sub],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                    r.get(7)?,
-                    r.get(8)?,
-                    r.get(9)?,
-                    r.get(10)?,
-                ))
-            },
-        )
-        .optional()?;
-
-    let Some((
-        email,
-        display_name,
-        dataset_epoch,
-        binding,
-        enabled,
-        paused,
-        auto_sync,
-        device_uuid,
-        device_name,
-        last_sync_at,
-        base_manifest_json,
-    )) = row
-    else {
-        return Ok(SyncAccountDto {
-            signed_in: false,
-            account_sub: None,
-            name: String::new(),
-            email: String::new(),
-            status: "Chưa đăng nhập".into(),
-            auto_sync: false,
-            paused: true,
-            last_sync_at: None,
-            device_uuid: local_device_uuid,
-            device_name: local_device_name,
-            dataset_epoch: 1,
-            remote_skill_count: 0,
-            remote_bytes: None,
-            conflict_backup_count: 0,
-            pending_conflict: false,
-            needs_first_setup: false,
-            workspace_switched_account: false,
-        });
+pub(crate) fn read_account(db: &Database, include_backups: bool) -> AppResult<SyncStatusDto> {
+    let active=db.get_meta("active_sync_store_uuid")?.unwrap_or_default();
+    let workspace=db.get_meta("workspace_uuid")?.unwrap_or_default();
+    let device=db.get_meta("local_device_uuid")?.unwrap_or_default();
+    let name=db.get_meta("local_device_name")?.filter(|s|!s.trim().is_empty()).unwrap_or_else(hostname_fallback);
+    let mut result=SyncStatusDto {
+        connected:false,store_uuid:None,name:String::new(),folder_path:String::new(),state:"disconnected".into(),
+        status:"Chưa kết nối thư mục".into(),auto_sync:false,paused:true,last_local_commit_at:None,last_icloud_upload_at:None,
+        device_uuid:device,device_name:name,dataset_epoch:1,remote_skill_count:0,remote_bytes:None,
+        conflict_backup_count:0,pending_conflict:false,needs_first_setup:false,workspace_switched_store:false,
     };
-
-    let backup_rows = if include_backups {
-        backup_rows(&conn)?
-    } else {
-        vec![]
-    };
-    let remote_skill_count = base_manifest_json
-        .as_deref()
-        .and_then(|j| serde_json::from_str::<CloudManifest>(j).ok())
-        .map(|m| m.skills.values().filter(|s| s.state == "active").count())
-        .unwrap_or(0);
-
-    let needs_first_setup =
-        enabled == 0 || binding.as_deref() != Some(workspace_uuid.as_str()) || switched;
-    let reauth = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM app_meta WHERE key=?1 AND value='1')",
-        params![format!("reauth_{active_sub}")],
-        |r| r.get::<_, bool>(0),
-    )?;
-    let pending_conflict = !needs_first_setup && pending_conflict(&conn, &active_sub, &workspace_uuid)?;
-    let status = if reauth {
-        "Cần kết nối lại".into()
-    } else if needs_first_setup {
-        "Cần chọn cách đồng bộ lần đầu".into()
-    } else if pending_conflict {
-        "Có xung đột cần xử lý".into()
-    } else if paused != 0 {
-        "Đang tạm dừng".into()
-    } else if conn.query_row("SELECT dirty_pending FROM sync_accounts WHERE account_sub=?1",params![active_sub],|r|r.get::<_,bool>(0))? {
-        "Có thay đổi".into()
-    } else if last_sync_at.is_some() {
-        "Đã đồng bộ".into()
-    } else {
-        "Sẵn sàng đồng bộ".into()
-    };
-
-    drop(conn);
-    let bak_cnt = available_backups(db, backup_rows).len();
-    Ok(SyncAccountDto {
-        signed_in: !reauth,
-        account_sub: Some(active_sub),
-        name: display_name,
-        email,
-        status,
-        auto_sync: auto_sync != 0,
-        paused: paused != 0,
-        last_sync_at,
-        device_uuid,
-        device_name,
-        dataset_epoch,
-        remote_skill_count,
-        remote_bytes: None,
-        conflict_backup_count: bak_cnt,
-        pending_conflict,
-        needs_first_setup,
-        workspace_switched_account: switched,
-    })
+    if include_backups {result.conflict_backup_count=available_backups(db,backup_rows(&db.conn.lock().unwrap())?).len();}
+    if active.is_empty(){return Ok(result);}
+    let switched=db.get_meta("workspace_switched_store")?.as_deref()==Some("1");
+    let conn=db.conn.lock().unwrap();
+    let row=conn.query_row("SELECT display_name,folder_path,state,dataset_epoch,workspace_binding_uuid,enabled,paused,auto_sync,device_uuid,device_name,last_local_commit_at,last_icloud_upload_at,base_manifest_json,dirty_pending FROM sync_stores WHERE store_uuid=?1",[&active],|r|Ok((
+        r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,i64>(3)?,r.get::<_,Option<String>>(4)?,r.get::<_,bool>(5)?,r.get::<_,bool>(6)?,r.get::<_,bool>(7)?,r.get::<_,String>(8)?,r.get::<_,String>(9)?,r.get::<_,Option<String>>(10)?,r.get::<_,Option<String>>(11)?,r.get::<_,Option<String>>(12)?,r.get::<_,bool>(13)?
+    ))).optional()?;
+    let Some((name,path,state,epoch,binding,enabled,paused,auto,device,device_name,last,uploaded,base,dirty))=row else{return Ok(result);};
+    let first=!enabled||binding.as_deref()!=Some(workspace.as_str())||switched;
+    let conflict=!first&&pending_conflict(&conn,&active,&workspace)?;
+    let status=if state=="waiting_icloud"{"Đang chờ iCloud"}else if state=="error"{"Không truy cập được kho đồng bộ"}else if first{"Cần chọn cách đồng bộ lần đầu"}else if conflict{"Có xung đột cần xử lý"}else if paused{"Đang tạm dừng"}else if dirty{"Có thay đổi cục bộ"}else if uploaded.is_some(){"macOS xác nhận các tệp đã tải lên"}else if last.is_some(){"Đã ghi vào thư mục; đang chờ iCloud"}else{"Sẵn sàng đồng bộ"};
+    result.connected=true;result.store_uuid=Some(active);result.name=name;result.folder_path=path;result.state=state;
+    result.status=status.into();result.auto_sync=auto;result.paused=paused;result.last_local_commit_at=last;result.last_icloud_upload_at=uploaded;
+    result.device_uuid=device;result.device_name=device_name;result.dataset_epoch=epoch;result.pending_conflict=conflict;
+    result.needs_first_setup=first;result.workspace_switched_store=switched;
+    result.remote_skill_count=base.and_then(|s|serde_json::from_str::<CloudManifest>(&s).ok()).map(|m|m.skills.values().filter(|s|s.state=="active").count()).unwrap_or(0);
+    Ok(result)
 }
 
-pub fn sync_set_settings(db: &Database, auto_sync: Option<bool>, paused: Option<bool>) -> AppResult<SyncAccountDto> {
-    let sub = db
-        .get_meta("active_sync_account_sub")?
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::validation("Chưa đăng nhập tài khoản Google."))?;
-    let conn = db.conn.lock().unwrap();
-    if let Some(a) = auto_sync {
-        conn.execute(
-            "UPDATE sync_accounts SET auto_sync = ?1 WHERE account_sub = ?2",
-            params![if a { 1 } else { 0 }, sub],
-        )?;
-    }
-    if let Some(p) = paused {
-        // A later explicit choice takes precedence over the pause saved before reset.
-        let key: String = conn.query_row(
-            "SELECT 'reset_pending_' || account_sub || '_' || dataset_uuid || '_intent'
-             FROM sync_accounts WHERE account_sub=?1", [&sub], |r| r.get(0))?;
-        conn.execute("UPDATE app_meta SET value=json_set(value,'$.paused',json(?1)) WHERE key=?2",
-            params![if p { "true" } else { "false" }, key])?;
-        conn.execute(
-            "UPDATE sync_accounts SET paused = ?1 WHERE account_sub = ?2",
-            params![if p { 1 } else { 0 }, sub],
-        )?;
-    }
-    drop(conn);
-    sync_account_status(db)
+pub fn sync_set_settings(db:&Database,auto_sync:Option<bool>,paused:Option<bool>)->AppResult<SyncStatusDto> {
+    let id=db.get_meta("active_sync_store_uuid")?.filter(|s|!s.is_empty()).ok_or_else(||AppError::validation("Chưa kết nối thư mục đồng bộ."))?;
+    let conn=db.conn.lock().unwrap();
+    if let Some(v)=auto_sync{conn.execute("UPDATE sync_stores SET auto_sync=?1 WHERE store_uuid=?2",params![v,id])?;}
+    if let Some(v)=paused{conn.execute("UPDATE sync_stores SET paused=?1 WHERE store_uuid=?2",params![v,id])?;}
+    drop(conn);sync_status(db)
 }
 
-/// Builds local manifest strictly excluding OS paths, secrets, tokens, and caches (§1.3 #7, §17.2).
-pub fn build_local_manifest(db: &Database, account_sub: &str) -> AppResult<CloudManifest> {
+pub fn build_local_manifest(db: &Database, store_uuid: &str) -> AppResult<CloudManifest> {
     let mut groups = BTreeMap::new();
     let mut skills = BTreeMap::new();
     let mut catalog_repos = BTreeMap::new();
@@ -434,9 +240,9 @@ pub fn build_local_manifest(db: &Database, account_sub: &str) -> AppResult<Cloud
 
         let mut dstmt = conn.prepare(
             "SELECT device_uuid, display_name, is_current, records_json, updated_at, deleted_at
-             FROM sync_device_profiles WHERE account_sub = ?1",
+             FROM sync_device_profiles WHERE store_uuid = ?1",
         )?;
-        for r in dstmt.query_map(params![account_sub], |r| {
+        for r in dstmt.query_map(params![store_uuid], |r| {
             let rj: String = r.get(3)?;
             Ok(DeviceProfileDto {
                 device_uuid: r.get(0)?,
@@ -453,7 +259,7 @@ pub fn build_local_manifest(db: &Database, account_sub: &str) -> AppResult<Cloud
     }
 
     // Local rows set aside on first download stay private until restored or explicitly enabled.
-    if let Some(raw) = db.get_meta(&format!("download_exclusions_{account_sub}"))? {
+    if let Some(raw) = db.get_meta(&format!("download_exclusions_{store_uuid}"))? {
         let (s, g, r): (HashSet<String>, HashSet<String>, HashSet<String>) =
             serde_json::from_str(&raw)?;
         skills.retain(|id, v| !s.contains(id) || v.state == "active");
@@ -552,7 +358,7 @@ fn validate_graph(revs: &[CloudRevisionDoc]) -> AppResult<()> {
     }
     if !pending.is_empty() {
         return Err(AppError::validation(
-            "Lịch sử Drive thiếu phiên bản hoặc có vòng lặp.",
+            "Lịch sử kho đồng bộ thiếu phiên bản hoặc có vòng lặp.",
         ));
     }
     Ok(())
@@ -905,236 +711,6 @@ pub(super) fn manifest_hash(manifest: &CloudManifest) -> AppResult<String> {
     Ok(hex::encode(Sha256::digest(&bytes)))
 }
 
-struct DriveClient {
-    http: reqwest::Client,
-    config: DriveConfig,
-    oauth_cfg: OAuthConfig,
-    store: Arc<dyn TokenStore>,
-    account_sub: String,
-}
-
-impl DriveClient {
-    fn new(
-        config: DriveConfig,
-        oauth_cfg: OAuthConfig,
-        store: Arc<dyn TokenStore>,
-        account_sub: String,
-    ) -> AppResult<Self> {
-        let http = reqwest::Client::builder()
-            .timeout(Duration::from_secs(30))
-            .build()
-            .map_err(|e| AppError::internal(format!("Không thể tạo Drive HTTP client: {}", e)))?;
-        Ok(Self {
-            http,
-            config,
-            oauth_cfg,
-            store,
-            account_sub,
-        })
-    }
-
-    async fn send_with_auth_and_retry<F>(&self, make_req: F) -> AppResult<reqwest::Response>
-    where
-        F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
-    {
-        self.send_tracked(make_req, &mut false).await
-    }
-
-    async fn send_tracked<F>(&self, mut make_req: F, definitely_not_created: &mut bool) -> AppResult<reqwest::Response>
-    where
-        F: FnMut(&reqwest::Client, &str) -> reqwest::RequestBuilder,
-    {
-        let mut token =
-            ensure_valid_access_token(&self.store, &self.account_sub, &self.oauth_cfg, false).await?;
-        let mut refreshed_once = false;
-
-        for attempt in 0..=self.config.retry_delays_ms.len() {
-            let request = make_req(&self.http, &token)
-                .build()
-                .map_err(|e| AppError::internal(e.to_string()))?;
-            // A timed-out multipart create may already be visible. Re-list before retrying it.
-            let can_retry = request.method() != reqwest::Method::POST;
-            // Once dispatched, transport failures and malformed success bodies are ambiguous.
-            *definitely_not_created = false;
-            let resp = self.http.execute(request).await;
-            match resp {
-                Ok(r) => {
-                    let st = r.status().as_u16();
-                    *definitely_not_created = matches!(st, 400 | 401 | 403 | 413 | 429);
-                    if st == 401 && !refreshed_once {
-                        refreshed_once = true;
-                        token = ensure_valid_access_token(
-                            &self.store,
-                            &self.account_sub,
-                            &self.oauth_cfg,
-                            true,
-                        )
-                        .await?;
-                        continue;
-                    }
-                    if can_retry
-                        && matches!(st, 429 | 500 | 502 | 503 | 504)
-                        && attempt < self.config.retry_delays_ms.len()
-                    {
-                        tokio::time::sleep(Duration::from_millis(self.config.retry_delays_ms[attempt])).await;
-                        continue;
-                    }
-                    if st == 403 {
-                        let body = r.text().await.unwrap_or_default();
-                        if [
-                            "rateLimitExceeded",
-                            "userRateLimitExceeded",
-                            "storageQuotaExceeded",
-                            "dailyLimitExceeded",
-                        ]
-                        .iter()
-                        .any(|k| body.contains(k))
-                        {
-                            return Err(AppError::network(
-                                "DRIVE_QUOTA",
-                                "Đã hết hạn mức Google Drive",
-                                "Kiểm tra dung lượng hoặc thử lại sau.",
-                                None,
-                            ));
-                        }
-                        return Err(AppError::permission("Google Drive từ chối quyền truy cập."));
-                    }
-                    if st == 401 {
-                        return Err(super::oauth::reauth_required());
-                    }
-                    if !r.status().is_success() {
-                        return Err(AppError::network(
-                            "DRIVE_HTTP_ERROR",
-                            "Lỗi đồng bộ Google Drive",
-                            format!("Google Drive trả về mã lỗi HTTP {}.", st),
-                            None,
-                        ));
-                    }
-                    return Ok(r);
-                }
-                Err(e) => {
-                    if can_retry && attempt < self.config.retry_delays_ms.len() {
-                        tokio::time::sleep(Duration::from_millis(self.config.retry_delays_ms[attempt])).await;
-                        continue;
-                    }
-                    return Err(AppError::network(
-                        "DRIVE_OFFLINE",
-                        "Không thể kết nối Google Drive",
-                        format!("Lỗi kết nối mạng: {}", e),
-                        None,
-                    ));
-                }
-            }
-        }
-        Err(AppError::network(
-            "DRIVE_RETRY_EXHAUSTED",
-            "Đồng bộ tạm gián đoạn",
-            "Đã hết số lần thử lại Google Drive.",
-            Some(30),
-        ))
-    }
-
-    async fn list_appdata_files(&self) -> AppResult<Vec<DriveFileItem>> {
-        let mut all = Vec::new();
-        let mut seen = HashSet::new();
-        let mut token = String::new();
-        loop {
-            let mut url = reqwest::Url::parse(&format!("{}/drive/v3/files?spaces=appDataFolder&fields=nextPageToken,incompleteSearch,files(id,name,size)&pageSize=1000",self.config.api_base)).map_err(|e| AppError::internal(e.to_string()))?;
-            if !token.is_empty() {
-                url.query_pairs_mut().append_pair("pageToken", &token);
-            }
-            let resp = self
-                .send_with_auth_and_retry(|c, tok| c.get(url.clone()).bearer_auth(tok))
-                .await?;
-            let body: DriveListResp = resp
-                .json()
-                .await
-                .map_err(|e| AppError::internal(e.to_string()))?;
-            if body.incomplete {
-                return Err(AppError::validation("Danh sách Drive chưa đầy đủ."));
-            }
-            all.extend(body.files);
-            match body.next_page_token {
-                Some(next) if !next.is_empty() => {
-                    if !seen.insert(next.clone()) {return Err(AppError::validation("Drive trả về trang lặp."));}
-                    token = next;
-                }
-                _ => return Ok(all),
-            }
-        }
-    }
-
-    async fn download_bytes(&self, file_id: &str) -> AppResult<Vec<u8>> {
-        let url = format!("{}/drive/v3/files/{}?alt=media", self.config.api_base, file_id);
-        let resp = self
-            .send_with_auth_and_retry(|c, tok| c.get(&url).bearer_auth(tok))
-            .await?;
-        let bytes = resp.bytes().await.map_err(|e| {
-            AppError::internal(format!("Lỗi tải tệp từ Google Drive: {}", e))
-        })?;
-        Ok(bytes.to_vec())
-    }
-
-    async fn upload_immutable_file(
-        &self,
-        name: &str,
-        mime_type: &str,
-        content: Vec<u8>,
-    ) -> AppResult<String> {
-        self.upload_tracked(name, mime_type, content, &mut false).await
-    }
-
-    async fn upload_tracked(
-        &self, name: &str, mime_type: &str, content: Vec<u8>, definitely_not_created: &mut bool,
-    ) -> AppResult<String> {
-        *definitely_not_created = true;
-        let url = format!(
-            "{}/upload/drive/v3/files?uploadType=multipart&fields=id",
-            self.config.api_base
-        );
-        let boundary = format!("skillmgr_{}", uuid::Uuid::new_v4().simple());
-        let meta = serde_json::json!({
-            "name": name,
-            "parents": ["appDataFolder"]
-        })
-        .to_string();
-
-        let mut payload = Vec::new();
-        payload.extend_from_slice(format!("--{}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n{}\r\n", boundary, meta).as_bytes());
-        payload.extend_from_slice(format!("--{}\r\nContent-Type: {}\r\n\r\n", boundary, mime_type).as_bytes());
-        payload.extend_from_slice(&content);
-        payload.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
-        let ct_header = format!("multipart/related; boundary={}", boundary);
-
-        let resp = self
-            .send_tracked(|c, tok| {
-                c.post(&url)
-                    .bearer_auth(tok)
-                    .header("Content-Type", &ct_header)
-                    .body(payload.clone())
-            }, definitely_not_created)
-            .await?;
-        let v: serde_json::Value = resp.json().await.map_err(|e| {
-            AppError::internal(format!("Phản hồi tải lên Drive không hợp lệ: {}", e))
-        })?;
-        v.get("id")
-            .and_then(|i| i.as_str())
-            .filter(|id| !id.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| {
-                AppError::validation("Drive chưa xác nhận mã tệp. Hãy thử lại để đối chiếu.")
-            })
-    }
-
-    async fn delete_file(&self, file_id: &str) -> AppResult<()> {
-        let url = format!("{}/drive/v3/files/{}", self.config.api_base, file_id);
-        let _ = self
-            .send_with_auth_and_retry(|c, tok| c.delete(&url).bearer_auth(tok))
-            .await?;
-        Ok(())
-    }
-}
-
 pub(super) fn zip_cas_package(db: &Database, package_hash: &str) -> AppResult<Vec<u8>> {
     let pkg_dir = db.cas()?.package_dir(package_hash);
     if !pkg_dir.is_dir() {
@@ -1211,7 +787,7 @@ fn install_downloaded_package_zip(
         return Err(AppError::security_blocked(
             "Xác minh gói đồng bộ thất bại",
             format!(
-                "Mã băm SHA-256 gói tải từ Drive ({}) không khớp dự kiến ({}).",
+                "Mã băm SHA-256 gói tải từ kho đồng bộ ({}) không khớp dự kiến ({}).",
                 stored.package_hash, expected_hash
             ),
         ));
@@ -1222,23 +798,23 @@ fn install_downloaded_package_zip(
     Ok(())
 }
 
-/// Deterministic backup_id deduplication per (account_sub, dataset_epoch, conflict_id, entity_uuid, side) (§22.4, AC116).
+/// Deterministic backup_id deduplication per (store_uuid, dataset_epoch, conflict_id, entity_uuid, side) (§22.4, AC116).
 fn deterministic_conflict_backup_id(
-    account_sub: &str,
+    store_uuid: &str,
     dataset_epoch: i64,
     conflict_id: &str,
     entity_uuid: &str,
     side: &str,
 ) -> String {
     let mut h = Sha256::new();
-    h.update(format!("{}|{}|{}|{}|{}", account_sub, dataset_epoch, conflict_id, entity_uuid, side).as_bytes());
+    h.update(format!("{}|{}|{}|{}|{}", store_uuid, dataset_epoch, conflict_id, entity_uuid, side).as_bytes());
     hex::encode(&h.finalize()[..16])
 }
 
 #[allow(clippy::too_many_arguments)]
 fn save_conflict_backup_dedup(
     db: &Database,
-    account_sub: &str,
+    store_uuid: &str,
     dataset_epoch: i64,
     conflict_id: &str,
     entity_type: &str,
@@ -1249,22 +825,22 @@ fn save_conflict_backup_dedup(
     context: &str,
     side: &str,
     storage_scope: &str,
-    remote_file_id: Option<&str>,
+    remote_object_id: Option<&str>,
 ) -> AppResult<String> {
     let backup_id =
-        deterministic_conflict_backup_id(account_sub, dataset_epoch, conflict_id, entity_uuid, side);
+        deterministic_conflict_backup_id(store_uuid, dataset_epoch, conflict_id, entity_uuid, side);
     let conn = db.conn.lock().unwrap();
     conn.execute(
         "INSERT INTO conflict_backups (
-            backup_id, account_sub, dataset_epoch, storage_scope, conflict_id, entity_type,
-            entity_uuid, display_name, package_hash, metadata_snapshot_json, context, remote_file_id, created_at
+            backup_id, store_uuid, dataset_epoch, storage_scope, conflict_id, entity_type,
+            entity_uuid, display_name, package_hash, metadata_snapshot_json, context, remote_object_id, created_at
          ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT(backup_id) DO UPDATE SET
             storage_scope = CASE WHEN conflict_backups.storage_scope != excluded.storage_scope THEN 'both' ELSE excluded.storage_scope END,
-            remote_file_id = COALESCE(excluded.remote_file_id, conflict_backups.remote_file_id)",
+            remote_object_id = COALESCE(excluded.remote_object_id, conflict_backups.remote_object_id)",
         params![
             backup_id,
-            account_sub,
+            store_uuid,
             dataset_epoch,
             storage_scope,
             conflict_id,
@@ -1274,7 +850,7 @@ fn save_conflict_backup_dedup(
             package_hash,
             metadata_snapshot.to_string(),
             context,
-            remote_file_id,
+            remote_object_id,
             Utc::now().to_rfc3339()
         ],
     )?;
@@ -1287,16 +863,16 @@ fn workspace_signature(db:&Database,sub:&str) -> AppResult<String> {
     manifest_hash(&state)
 }
 
-fn drive_snapshot(files: &[DriveFileItem]) -> String {
+fn folder_snapshot(files: &[RemoteFileItem]) -> String {
     let mut ids: Vec<_> = files.iter().filter(|f| f.name.starts_with("rev-") || f.name.starts_with("reset-")).map(|f|(&f.name,&f.id)).collect();
     ids.sort();
     hex::encode(Sha256::digest(serde_json::to_vec(&ids).unwrap_or_default()))
 }
 
-pub async fn probe_drive(db:&Database,store:Arc<dyn TokenStore>) -> AppResult<(bool,usize)> {
-    let sub = sync_account_status(db)?.account_sub.ok_or_else(|| AppError::validation("Chưa đăng nhập."))?;
-    let drive = DriveClient::new(DriveConfig::from_env(),OAuthConfig::from_env()?,store,sub.clone())?;
-    let files = drive.list_appdata_files().await?;
+pub async fn probe_folder(db:&Database) -> AppResult<(bool,usize)> {
+    let sub = sync_status(db)?.store_uuid.ok_or_else(|| AppError::validation("Chưa kết nối thư mục."))?;
+    let drive = FolderClient::new(db,&sub)?;
+    let files = drive.list_files().await?;
     let mut revisions = Vec::new();
     let mut epoch = 1;
     for file in &files {
@@ -1305,47 +881,41 @@ pub async fn probe_drive(db:&Database,store:Arc<dyn TokenStore>) -> AppResult<(b
             epoch=epoch.max(reset.new_epoch);
         } else if file.name.starts_with("rev-") {
             let rev:CloudRevisionDoc=serde_json::from_slice(&drive.download_bytes(&file.id).await?)?;
-            if manifest_hash(&rev.manifest)? != rev.manifest_hash {return Err(AppError::validation("Không xác minh được phiên bản Drive."));}
+            if manifest_hash(&rev.manifest)? != rev.manifest_hash {return Err(AppError::validation("Không xác minh được phiên bản kho đồng bộ."));}
             revisions.push(rev);
         }
     }
     revisions.retain(|r|r.dataset_epoch>=epoch);
     let parents:HashSet<_>=revisions.iter().flat_map(|r|r.parents.iter()).collect();
     let ids:HashSet<_>=revisions.iter().filter(|r|!parents.contains(&r.op_uuid)).flat_map(|r|r.manifest.skills.values()).filter(|s|s.state=="active").map(|s|&s.skill_uuid).collect();
-    if db.get_meta("active_sync_account_sub")?.as_deref()!=Some(&sub) {return Err(AppError::cancelled());}
-    db.set_meta(&format!("drive_review_{}",sub),&drive_snapshot(&files))?;
+    if db.get_meta("active_sync_store_uuid")?.as_deref()!=Some(&sub) {return Err(AppError::cancelled());}
+    db.set_meta(&format!("folder_review_{}",sub),&folder_snapshot(&files))?;
     db.set_meta(&format!("local_review_{}",sub),&workspace_signature(db,&sub)?)?;
-    Ok((!revisions.is_empty(),ids.len()))
+    Ok((revisions.iter().any(|r|r.op_uuid!=drive.active_epoch().map(|e|e.initial_revision_uuid).unwrap_or_default()),ids.len()))
 }
 
 /// Completes first-time sync consent (or account-switch re-consent §22.5, AC43, AC118) and triggers initial sync!
 pub async fn sync_first_setup(
     db: &Database,
     ops: &OperationManager,
-    store: Arc<dyn TokenStore>,
     mode: &str, // upload_local | download_remote | merge
-    drive_cfg: Option<DriveConfig>,
-    oauth_cfg: Option<OAuthConfig>,
 ) -> AppResult<SyncNowOutcome> {
     let sub = db
-        .get_meta("active_sync_account_sub")?
+        .get_meta("active_sync_store_uuid")?
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::validation("Vui lòng đăng nhập tài khoản Google trước."))?;
+        .ok_or_else(|| AppError::validation("Vui lòng chọn thư mục đồng bộ trước."))?;
     if !matches!(mode,"merge"|"upload_local"|"download_remote") {return Err(AppError::validation("Lựa chọn đồng bộ không hợp lệ."));}
     let _ = sub;
-    sync_now_with_mode(db, ops, store, Some(mode), drive_cfg, oauth_cfg, &[]).await
+    sync_now_with_mode(db, ops, Some(mode), &[]).await
 }
 
-/// Runs a complete single-flight multi-head 3-way cloud sync against Google Drive `appDataFolder` (§9, §17.2-17.5).
+/// Runs a complete single-flight multi-head 3-way cloud sync against thư mục iCloud kho đồng bộ `thư mục đã chọn` (§9, §17.2-17.5).
 /// NEVER auto-installs onto any AI Agent (Invariant #5).
 pub async fn sync_now(
     db: &Database,
     ops: &OperationManager,
-    store: Arc<dyn TokenStore>,
-    drive_cfg: Option<DriveConfig>,
-    oauth_cfg: Option<OAuthConfig>,
 ) -> AppResult<SyncNowOutcome> {
-    sync_now_with_mode(db, ops, store, None, drive_cfg, oauth_cfg, &[]).await
+    sync_now_with_mode(db, ops, None, &[]).await
 }
 
 #[derive(Deserialize, Clone)]
@@ -1358,208 +928,64 @@ pub struct ReviewedChoice {
 pub(crate) async fn sync_now_with_mode(
     db: &Database,
     ops: &OperationManager,
-    store: Arc<dyn TokenStore>,
     initial_mode: Option<&str>,
-    drive_cfg: Option<DriveConfig>,
-    oauth_cfg: Option<OAuthConfig>,
     choices: &[ReviewedChoice],
 ) -> AppResult<SyncNowOutcome> {
     let _single_flight = ops
         .sync_lock
         .try_lock()
         .map_err(|_| AppError::validation("Đang đồng bộ. Vui lòng thử lại."))?;
-    let result = sync_locked(db, ops, store, initial_mode, drive_cfg, oauth_cfg, choices).await;
-    let mut outcome = record_auth_error(db, result)?;
+    let result = sync_locked(db, ops, initial_mode, choices).await;
+    let mut outcome = record_sync_error(db, result)?;
     if matches!(outcome.status.as_str(), "conflicts" | "synced") {
-        if let Some(sub) = &outcome.account.account_sub {
+        if let Some(sub) = &outcome.account.store_uuid {
             set_pending_conflict(db, sub, outcome.status == "conflicts")?;
-            outcome.account = sync_account_status(db)?;
+            outcome.account = sync_status(db)?;
         }
     }
     Ok(outcome)
 }
 
-pub(crate) fn record_auth_error<T>(db: &Database, result: AppResult<T>) -> AppResult<T> {
-    if result.as_ref().is_err_and(|e| e.code == "GOOGLE_REAUTH") {
-        if let Ok(Some(sub)) = db.get_meta("active_sync_account_sub") {
-            let _ = db.set_meta(&format!("reauth_{sub}"), "1");
-        }
+pub(crate) fn record_sync_error<T>(db:&Database,result:AppResult<T>)->AppResult<T> {
+    if let Err(ref error)=result {
+        let state=if error.code=="ICLOUD_WAITING"{"waiting_icloud"}else{"error"};
+        let _=db.conn.lock().unwrap().execute("UPDATE sync_stores SET state=?1 WHERE store_uuid=(SELECT value FROM app_meta WHERE key='active_sync_store_uuid')",[state]);
     }
     result
-}
-
-type ResetRecord = (CloudResetMarker, BTreeMap<String, String>, String, usize);
-
-// Keep the legacy marker tuple readable. Absence of a receipt means uncertain delivery.
-#[derive(Serialize, Deserialize)]
-struct ResetIntent {
-    paused: bool,
-    enabled: bool,
-    auto_sync: bool,
-    rejected: bool,
-}
-
-enum ResetState {
-    Absent,
-    Verified,
-    Superseded(i64),
-}
-
-async fn check_reset(
-    drive: &DriveClient,
-    files: &[DriveFileItem],
-    expected: &CloudResetMarker,
-) -> AppResult<ResetState> {
-    let mut found = false;
-    let mut newer = None;
-    for file in files
-        .iter()
-        .filter(|f| f.name.starts_with("reset-") && f.name.ends_with(".json"))
-    {
-        let remote: CloudResetMarker = serde_json::from_slice(&drive.download_bytes(&file.id).await?)?;
-        if file.name != format!("reset-{}.json", remote.new_epoch) || remote.schema_version != 1 {
-            return Err(AppError::validation("Không xác minh được dấu đặt lại."));
-        }
-        if remote == *expected {
-            found = true;
-        } else if remote.new_epoch >= expected.new_epoch {
-            newer = Some(remote.new_epoch.max(newer.unwrap_or(0)));
-        }
-    }
-    Ok(match newer {
-        Some(epoch) => ResetState::Superseded(epoch),
-        None if found => ResetState::Verified,
-        None => ResetState::Absent,
-    })
-}
-
-// Only restore after a complete Drive listing classified this exact marker as absent.
-fn clear_reset(db: &Database, key: &str, sub: &str, restore: Option<&CloudResetMarker>) -> AppResult<()> {
-    let mut conn = db.conn.lock().unwrap();
-    let tx = conn.transaction()?;
-    if let Some(marker) = restore {
-        let raw: String = tx.query_row("SELECT value FROM app_meta WHERE key=?1", [key], |r| r.get(0))?;
-        let (pending, _, _, _): ResetRecord = serde_json::from_str(&raw)?;
-        let intent: Option<String> = tx.query_row("SELECT value FROM app_meta WHERE key=?1",
-            [format!("{key}_intent")], |r| r.get(0)).optional()?;
-        let intent: Option<ResetIntent> = intent.map(|v| serde_json::from_str(&v)).transpose()?;
-        let Some(intent) = intent.filter(|i| i.rejected) else {
-            return Err(AppError::validation("Chưa xác minh được lần đặt lại Cloud. Dữ liệu được giữ nguyên để chờ xác minh."));
-        };
-        if pending != *marker || tx.execute(
-            "UPDATE sync_accounts SET paused=CASE WHEN paused=1 AND enabled=?1 THEN ?2 ELSE paused END
-             WHERE account_sub=?3 AND dataset_uuid=?4 AND device_uuid=?5 AND dataset_epoch+1=?6
-             AND account_sub=(SELECT value FROM app_meta WHERE key='active_sync_account_sub')",
-            params![intent.enabled, intent.paused, sub, marker.dataset_uuid, marker.device_uuid, marker.new_epoch],
-        )? != 1 {
-            return Err(AppError::revision_mismatch("Phiên đặt lại Cloud đã thay đổi."));
-        }
-    }
-    tx.execute(
-        "DELETE FROM app_meta WHERE key IN (?1,?2)",
-        params![key, format!("{key}_intent")],
-    )?;
-    tx.commit()?;
-    Ok(())
 }
 
 async fn sync_locked(
     db: &Database,
     ops: &OperationManager,
-    store: Arc<dyn TokenStore>,
     initial_mode: Option<&str>,
-    drive_cfg: Option<DriveConfig>,
-    oauth_cfg: Option<OAuthConfig>,
     choices: &[ReviewedChoice],
 ) -> AppResult<SyncNowOutcome> {
     if initial_mode.is_some_and(|m| !matches!(m, "merge" | "download_remote" | "upload_local")) {
         return Err(AppError::validation("Lựa chọn đồng bộ không hợp lệ."));
     }
-    let account = sync_account_status(db)?;
-    let Some(sub) = account.account_sub.clone() else {
-        return Err(AppError::validation("Chưa đăng nhập Google Drive."));
-    };
-    let dataset: String = db.conn.lock().unwrap().query_row(
-        "SELECT dataset_uuid FROM sync_accounts WHERE account_sub=?1", [&sub], |r| r.get(0))?;
-    let reset_key = format!("reset_pending_{sub}_{dataset}");
-    let pending_reset = db.get_meta(&reset_key)?.filter(|v| !v.is_empty());
-    if pending_reset.is_none() && account.needs_first_setup && initial_mode.is_none() {
-        return Ok(SyncNowOutcome {
-            status: "first_setup_required".into(),
-            message: "Cần xác nhận lựa chọn đồng bộ lần đầu trước khi truyền dữ liệu.".into(),
-            revision_id: None,
-            uploaded_packages: 0,
-            downloaded_packages: 0,
-            conflicts: Vec::new(),
-            account,
-        });
-    }
-    if pending_reset.is_none() && account.paused && initial_mode.is_none() {
-        return Ok(SyncNowOutcome {
-            status: "paused".into(),
-            message: "Đồng bộ đang tạm dừng.".into(),
-            revision_id: None,
-            uploaded_packages: 0,
-            downloaded_packages: 0,
-            conflicts: Vec::new(),
-            account,
-        });
-    }
-
-    let dcfg = drive_cfg.unwrap_or_else(DriveConfig::from_env);
-    let ocfg = match oauth_cfg {
-        Some(c) => c,
-        None => OAuthConfig::from_env()?,
-    };
-    let drive = DriveClient::new(dcfg, ocfg, store, sub.clone())?;
-
-    let (dataset_uuid, local_epoch, device_uuid, mut base_manifest_opt) = {
-        let conn = db.conn.lock().unwrap();
-        let row: (String, i64, String, Option<String>) = conn.query_row(
-            "SELECT dataset_uuid, dataset_epoch, device_uuid, base_manifest_json FROM sync_accounts WHERE account_sub = ?1",
-            params![sub],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-        )?;
-        let bm = row
-            .3
-            .as_deref()
-            .and_then(|j| serde_json::from_str::<CloudManifest>(j).ok());
-        (row.0, row.1, row.2, bm)
-    };
-
-    let mut account = account;
-    if let Some(raw) = pending_reset {
-        let (marker, _, _, _): ResetRecord = serde_json::from_str(&raw)?;
-        if marker.schema_version != 1 || marker.dataset_uuid != dataset_uuid || marker.device_uuid != device_uuid
-            || !(local_epoch..=local_epoch + 1).contains(&marker.new_epoch)
-        {
-            return Err(AppError::revision_mismatch("Phiên đặt lại Cloud không còn hợp lệ."));
-        }
-        let files = drive.list_appdata_files().await?;
-        match check_reset(&drive, &files, &marker).await? {
-            ResetState::Superseded(epoch) => {
-                archive_verified(db, &drive, &sub, local_epoch, &files).await?;
-                commit_reset(db, &sub, epoch)?;
-                clear_reset(db, &reset_key, &sub, None)?;
-                return Ok(SyncNowOutcome {
-                    status: "reset_detected".into(),
-                    message: "Thiết bị khác đã đặt lại Drive. Hãy kiểm tra lại đồng bộ.".into(),
-                    revision_id: None, uploaded_packages: 0, downloaded_packages: 0,
-                    conflicts: vec![], account: sync_account_status(db)?,
-                });
-            }
-            ResetState::Verified => {
-                commit_reset(db, &sub, marker.new_epoch)?;
-                return Err(AppError::validation("Đã xác minh đặt lại Cloud. Cần hoàn tất dọn dữ liệu đã xác nhận."));
-            }
-            ResetState::Absent => {}
-        }
-        clear_reset(db, &reset_key, &sub, Some(&marker))?;
-        account = sync_account_status(db)?;
-        if account.paused || account.needs_first_setup {
-            return Err(AppError::validation("Đã hủy đặt lại Cloud. Hãy kiểm tra cài đặt đồng bộ."));
+    if let Some(store)=db.get_meta("active_sync_store_uuid")? {
+        if db.get_meta(&format!("reset_pending_{store}"))?.is_some(){
+            let account=finish_reset(db,ops).await?;
+            return Ok(SyncNowOutcome {status:"reset_detected".into(),message:"Đã hoàn tất đặt lại kho; cần xác nhận cách đồng bộ.".into(),revision_id:None,uploaded_packages:0,downloaded_packages:0,conflicts:vec![],account});
         }
     }
+    let account = sync_status(db)?;
+    let Some(sub) = account.store_uuid.clone() else {
+        return Err(AppError::validation("Chưa kết nối thư mục đồng bộ."));
+    };
+    if account.needs_first_setup && initial_mode.is_none() {
+        return Ok(SyncNowOutcome {status:"first_setup_required".into(),message:"Cần xác nhận phương án đồng bộ.".into(),revision_id:None,uploaded_packages:0,downloaded_packages:0,conflicts:vec![],account});
+    }
+    if account.paused && initial_mode.is_none() {
+        return Ok(SyncNowOutcome {status:"paused".into(),message:"Đồng bộ đang tạm dừng.".into(),revision_id:None,uploaded_packages:0,downloaded_packages:0,conflicts:vec![],account});
+    }
+    let drive=FolderClient::new(db,&sub)?;
+    let (dataset_uuid,local_epoch,local_epoch_uuid,device_uuid,mut base_manifest_opt)={
+        let conn=db.conn.lock().unwrap();
+        let row=conn.query_row("SELECT dataset_uuid,dataset_epoch,epoch_uuid,device_uuid,base_manifest_json FROM sync_stores WHERE store_uuid=?1",[&sub],|r|Ok((r.get::<_,String>(0)?,r.get::<_,i64>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,Option<String>>(4)?)))?;
+        (row.0,row.1,row.2,row.3,row.4.and_then(|s|serde_json::from_str::<CloudManifest>(&s).ok()))
+    };
+    let mut account=account;
     let journal_key = format!("publishing_{sub}");
     let workspace = db.get_meta("workspace_uuid")?.unwrap_or_default();
     let pending: Option<(String, String, Option<String>, String, CloudRevisionDoc)> = db
@@ -1567,14 +993,14 @@ async fn sync_locked(
         .filter(|raw| !raw.is_empty())
         .map(|raw| serde_json::from_str(&raw))
         .transpose()?;
-    // 1. List Drive appDataFolder files
-    let files = drive.list_appdata_files().await?;
-    let snapshot = drive_snapshot(&files);
+    // 1. List kho đồng bộ thư mục đã chọn files
+    let files = drive.list_files().await?;
+    let snapshot = folder_snapshot(&files);
     let local_before = workspace_signature(db,&sub)?;
     let mut existing_pkg_names: HashSet<String> = HashSet::new();
     let mut pkg_file_ids: HashMap<String, String> = HashMap::new();
-    let mut rev_files: Vec<DriveFileItem> = Vec::new();
-    let mut reset_files: Vec<DriveFileItem> = Vec::new();
+    let mut rev_files: Vec<RemoteFileItem> = Vec::new();
+    let mut reset_files: Vec<RemoteFileItem> = Vec::new();
 
     for f in &files {
         if f.name.starts_with("pkg-") && f.name.ends_with(".zip") {
@@ -1593,56 +1019,32 @@ async fn sync_locked(
     }
 
     // 2. Check reset-<epoch>.json markers FIRST (§17.3, AC49, AC119: prevent offline device from resurrecting deleted cloud data!)
-    let mut highest_remote_epoch = local_epoch;
-    for rf in &reset_files {
-        let marker: CloudResetMarker = serde_json::from_slice(&drive.download_bytes(&rf.id).await?)?;
-        highest_remote_epoch = highest_remote_epoch.max(marker.new_epoch);
+    let remote_epoch=drive.active_epoch()?;
+    if (remote_epoch.number,remote_epoch.uuid.as_str())<(local_epoch,local_epoch_uuid.as_str()) {return Err(crate::services::folder_native::waiting("Chưa thấy epoch đã xác nhận trước đó; không khởi tạo lại kho."));}
+    let highest_remote_epoch=remote_epoch.number;
+    let epoch_uuid=remote_epoch.uuid.clone();
+    if highest_remote_epoch!=local_epoch || epoch_uuid!=local_epoch_uuid {
+        archive_verified(db,&drive,&sub,local_epoch,&files).await?;
+        let conn=db.conn.lock().unwrap();
+        conn.execute("UPDATE sync_stores SET dataset_epoch=?1,epoch_uuid=?2,enabled=0,paused=1,base_manifest_json=NULL,base_revision_id=NULL WHERE store_uuid=?3",params![highest_remote_epoch,epoch_uuid,sub])?;
+        conn.execute("DELETE FROM app_meta WHERE key=?1",[format!("publishing_{sub}")])?;
+        drop(conn);base_manifest_opt=None;account=sync_status(db)?;
+        if initial_mode.is_none(){return Ok(SyncNowOutcome {status:"reset_detected".into(),message:"Kho đã được đặt lại. Đồng bộ tạm dừng để xác nhận lại.".into(),revision_id:None,uploaded_packages:0,downloaded_packages:0,conflicts:vec![],account});}
     }
-    if highest_remote_epoch > local_epoch {
-        base_manifest_opt = None;
-        db.conn.lock().unwrap().execute(
-            "UPDATE sync_accounts SET paused=1,enabled=0 WHERE account_sub=?1",
-            params![sub],
-        )?;
-        archive_verified(db, &drive, &sub, local_epoch, &files).await?;
-    }
-    if highest_remote_epoch > local_epoch && initial_mode.is_none() {
-        let conn = db.conn.lock().unwrap();
-        conn.execute(
-            "UPDATE sync_accounts SET dataset_epoch = ?1, paused = 1, enabled = 0, base_revision_id = NULL, base_manifest_json = NULL WHERE account_sub = ?2",
-            params![highest_remote_epoch, sub],
-        )?;
-        drop(conn);
-        let updated_acc = sync_account_status(db)?;
-        db.append_log(
-            "sync_reset_detected",
-            "Phát hiện dữ liệu đám mây đã bị xóa từ thiết bị khác",
-            &format!("Đã tạm dừng đồng bộ ở epoch {} để tránh hồi sinh dữ liệu đã xóa.", highest_remote_epoch),
-        )?;
-        return Ok(SyncNowOutcome {
-            status: "reset_detected".into(),
-            message: "Dữ liệu đám mây đã được xóa từ một thiết bị khác. Đồng bộ đã tạm dừng để bạn xác nhận lại.".into(),
-            revision_id: None,
-            uploaded_packages: 0,
-            downloaded_packages: 0,
-            conflicts: Vec::new(),
-            account: updated_acc,
-        });
-    }
-
     // 3. Load remote revisions for current epoch and find immutable head(s)
     let mut remote_revs: Vec<CloudRevisionDoc> = Vec::new();
     for rf in &rev_files {
         let doc: CloudRevisionDoc = serde_json::from_slice(&drive.download_bytes(&rf.id).await?)?;
         if doc.dataset_epoch == highest_remote_epoch {
+            if doc.epoch_uuid!=epoch_uuid || doc.dataset_uuid!=dataset_uuid{return Err(AppError::validation("Phiên bản thuộc kho hoặc epoch khác."));}
             if manifest_hash(&doc.manifest)? != doc.manifest_hash {
-                return Err(AppError::validation("Phiên bản Drive sai mã băm."));
+                return Err(AppError::validation("Phiên bản kho đồng bộ sai mã băm."));
             }
             if doc.op_uuid.is_empty()
                 || doc.schema_version != 1
                 || rf.name != format!("rev-{}.json", doc.op_uuid)
             {
-                return Err(AppError::validation("Revision Drive không hợp lệ."));
+                return Err(AppError::validation("Revision kho đồng bộ không hợp lệ."));
             }
             if let Some(previous) = remote_revs.iter().find(|r| r.op_uuid == doc.op_uuid) {
                 if serde_json::to_vec(previous)? != serde_json::to_vec(&doc)? {
@@ -1654,13 +1056,14 @@ async fn sync_locked(
         }
     }
     validate_graph(&remote_revs)?;
-    // A previous request may have reached Drive even if the client never got its response.
+    // A previous request may have reached kho đồng bộ even if the client never got its response.
     // Only complete that exact operation under the same consent and unchanged workspace.
     if let Some((ws, local, mode, _, doc)) = &pending {
         if ws == &workspace
             && local == &local_before
             && mode.as_deref() == initial_mode
             && doc.dataset_epoch == highest_remote_epoch
+            && doc.epoch_uuid == epoch_uuid
             && doc.dataset_uuid == dataset_uuid
             && remote_revs.iter().any(|r| {
                 r.op_uuid == doc.op_uuid
@@ -1681,9 +1084,9 @@ async fn sync_locked(
                     }
                 }
             }
-            if drive_snapshot(&drive.list_appdata_files().await?) != snapshot {
+            if folder_snapshot(&drive.list_files().await?) != snapshot {
                 return Err(AppError::revision_mismatch(
-                    "Drive đã thay đổi. Hãy thử lại.",
+                    "kho đồng bộ đã thay đổi. Hãy thử lại.",
                 ));
             }
             finish_publication(
@@ -1702,19 +1105,19 @@ async fn sync_locked(
                 uploaded_packages: 0,
                 downloaded_packages: 0,
                 conflicts: vec![],
-                account: sync_account_status(db)?,
+                account: sync_status(db)?,
             });
         }
     }
     if initial_mode.is_some() {
-        if let Some(expected) = db.get_meta(&format!("drive_review_{}", sub))? {
+        if let Some(expected) = db.get_meta(&format!("folder_review_{}", sub))? {
             if !expected.is_empty()
                 && (expected != snapshot
                     || db.get_meta(&format!("local_review_{}", sub))?.as_deref()
                         != Some(&local_before))
             {
                 return Err(AppError::validation(
-                    "Dữ liệu Drive đã thay đổi. Vui lòng mở lại thiết lập.",
+                    "Dữ liệu kho đồng bộ đã thay đổi. Vui lòng mở lại thiết lập.",
                 ));
             }
         }
@@ -1732,10 +1135,10 @@ async fn sync_locked(
     heads.sort_by(|a, b| a.op_uuid.cmp(&b.op_uuid));
 
     if heads.is_empty() && (base_manifest_opt.is_some() || initial_mode == Some("download_remote") || !remote_revs.is_empty()) {
-        return Err(AppError::validation("Không xác minh được thư viện Drive. Đã dừng đồng bộ."));
+        return Err(AppError::validation("Không xác minh được thư viện kho đồng bộ. Đã dừng đồng bộ."));
     }
-    if initial_mode == Some("upload_local") && !heads.is_empty() {
-        return Err(AppError::validation("Drive đã có thư viện. Vui lòng chọn hợp nhất."));
+    if initial_mode == Some("upload_local") && heads.iter().any(|r|r.op_uuid!=remote_epoch.initial_revision_uuid) {
+        return Err(AppError::validation("kho đồng bộ đã có thư viện. Vui lòng chọn hợp nhất."));
     }
     // Reconcile a one-sided change against a shared parent. Never pick a package by clock time.
     let local_manifest = build_local_manifest(db, &sub)?;
@@ -1826,7 +1229,7 @@ async fn sync_locked(
                             let identity = if source_overlap { &right } else { sk };
                             let key = stable_uuid(&serde_json::to_vec(&(&snapshot, sid, identity))?);
                             pending_backups.push((key, "skill_metadata", sk.clone(),
-                                "Siêu dữ liệu từ nhánh Drive đồng thời"));
+                                "Siêu dữ liệu từ nhánh kho đồng bộ đồng thời"));
                         }
                         combined.skills.insert(sid.clone(), next);
                     }
@@ -1876,7 +1279,7 @@ async fn sync_locked(
                     id,
                     "skill",
                     version.clone(),
-                    "Bản khác từ nhánh Drive đồng thời",
+                    "Bản khác từ nhánh kho đồng bộ đồng thời",
                 ));
             }
         }
@@ -2257,14 +1660,14 @@ async fn sync_locked(
         c.total_conflicts = total_cf;
     }
 
-    // 5. Download missing CAS packages from Drive (verified by exact SHA-256!)
+    // 5. Download missing CAS packages from kho đồng bộ (verified by exact SHA-256!)
     let mut downloaded_packages = 0usize;
     for ph in packages_to_download {
         if let Some(fid) = pkg_file_ids.get(&ph) {
             let bytes = drive.download_bytes(fid).await?;
             install_downloaded_package_zip(db, &ph, &bytes)?;
             downloaded_packages += 1;
-        } else {return Err(AppError::validation("Thiếu gói trên Drive. Đã dừng đồng bộ."));}
+        } else {return Err(AppError::validation("Thiếu gói trên kho đồng bộ. Đã dừng đồng bộ."));}
     }
 
     // If content conflicts exist, pause before writing a new remote revision so user resolves cleanly
@@ -2274,7 +1677,7 @@ async fn sync_locked(
                 "Thư viện đã thay đổi. Vui lòng đồng bộ lại.",
             ));
         }
-        if drive_snapshot(&drive.list_appdata_files().await?) != snapshot
+        if folder_snapshot(&drive.list_files().await?) != snapshot
             || workspace_signature(db, &sub)? != local_before
         {
             return Err(AppError::revision_mismatch(
@@ -2294,7 +1697,7 @@ async fn sync_locked(
             };
             (cf.local_lines, cf.remote_lines) = compare_pair(db, &merged.groups, left, right)?;
         }
-        let updated_acc = sync_account_status(db)?;
+        let updated_acc = sync_status(db)?;
         return Ok(SyncNowOutcome {
             status: "conflicts".into(),
             message: format!(
@@ -2310,11 +1713,11 @@ async fn sync_locked(
     }
 
     if workspace_signature(db, &sub)? != local_before
-        || db.get_meta("active_sync_account_sub")?.as_deref() != Some(&sub)
-        || drive_snapshot(&drive.list_appdata_files().await?) != snapshot
+        || db.get_meta("active_sync_store_uuid")?.as_deref() != Some(&sub)
+        || folder_snapshot(&drive.list_files().await?) != snapshot
     {
         return Err(AppError::validation(
-            "Tài khoản hoặc phiên bản Drive đã thay đổi. Vui lòng đồng bộ lại.",
+            "Kho đồng bộ hoặc phiên bản đã thay đổi. Vui lòng đồng bộ lại.",
         ));
     }
     for (id, loser) in preserved {
@@ -2377,7 +1780,7 @@ async fn sync_locked(
     // SQLite changes and the baseline are committed together after publication.
 
 
-    // 7. Upload missing immutable `pkg-<sha256>.zip` blobs to Drive
+    // 7. Upload missing immutable `pkg-<sha256>.zip` blobs to kho đồng bộ
     let mut uploaded_packages = 0usize;
     let mut hashes_needed: HashSet<String> = HashSet::new();
     for sk in merged.skills.values() {
@@ -2395,10 +1798,10 @@ async fn sync_locked(
             let zip_bytes = zip_cas_package(db, &ph)?;
             let digest = Sha256::digest(&zip_bytes);
             let uploaded = drive
-                .upload_immutable_file(&fname, "application/zip", zip_bytes)
+                .write_immutable(&fname, "application/zip", zip_bytes)
                 .await?;
             if Sha256::digest(drive.download_bytes(&uploaded).await?) != digest {
-                return Err(AppError::validation("Không xác minh được gói vừa tải lên."));
+                install_downloaded_package_zip(db,&ph,&drive.download_bytes(&uploaded).await?)?;
             }
             uploaded_packages += 1;
         }
@@ -2423,7 +1826,7 @@ async fn sync_locked(
     }
     let mhash = manifest_hash(&merged)?;
     let same_as_single_head = heads.len() == 1 && heads[0].manifest_hash == mhash;
-    if workspace_signature(db,&sub)? != local_before || db.get_meta("active_sync_account_sub")?.as_deref()!=Some(&sub) || drive_snapshot(&drive.list_appdata_files().await?) != snapshot {
+    if workspace_signature(db,&sub)? != local_before || db.get_meta("active_sync_store_uuid")?.as_deref()!=Some(&sub) || folder_snapshot(&drive.list_files().await?) != snapshot {
         return Err(AppError::validation("Dữ liệu đã đổi trong khi tải lên. Vui lòng đồng bộ lại."));
     }
     if initial_mode == Some("download_remote") && !local_manifest.skills.is_empty() {
@@ -2457,6 +1860,7 @@ async fn sync_locked(
             schema_version: 1,
             dataset_uuid,
             dataset_epoch: highest_remote_epoch,
+            epoch_uuid: epoch_uuid.clone(),
             op_uuid: new_op.clone(),
             device_uuid,
             parents: parent_op_uuids,
@@ -2486,7 +1890,7 @@ async fn sync_locked(
         )?;
         let rev_bytes = serde_json::to_vec(&rev_doc)?;
         let uploaded = drive
-            .upload_immutable_file(
+            .write_immutable(
                 &format!("rev-{}.json", new_op),
                 "application/json",
                 rev_bytes.clone(),
@@ -2500,7 +1904,7 @@ async fn sync_locked(
         new_op
     };
 
-    let after = drive.list_appdata_files().await?;
+    let after = drive.list_files().await?;
     if !after
         .iter()
         .any(|f| f.name == format!("rev-{op_uuid}.json"))
@@ -2509,7 +1913,7 @@ async fn sync_locked(
             .any(|f| f.name.starts_with("reset-") && !reset_files.iter().any(|old| old.id == f.id))
     {
         return Err(AppError::revision_mismatch(
-            "Phiên bản hoặc dấu đặt lại Drive đã thay đổi.",
+            "Phiên bản hoặc dấu đặt lại kho đồng bộ đã thay đổi.",
         ));
     }
     finish_publication(
@@ -2527,16 +1931,18 @@ async fn sync_locked(
             && !rev_files.iter().any(|old| old.id == f.id)
     }) {
         db.conn.lock().unwrap().execute(
-            "UPDATE sync_accounts SET dirty_pending=1 WHERE account_sub=?1",
+            "UPDATE sync_stores SET dirty_pending=1 WHERE store_uuid=?1",
             params![sub],
         )?;
     }
-    let updated_acc = sync_account_status(db)?;
+    let uploaded=drive.all_uploaded().await.unwrap_or(false);
+    db.conn.lock().unwrap().execute("UPDATE sync_stores SET state=?1,last_icloud_upload_at=?2 WHERE store_uuid=?3",params![if uploaded{"up_to_date"}else{"waiting_icloud"},if uploaded{Some(Utc::now().to_rfc3339())}else{None},sub])?;
+    let updated_acc = sync_status(db)?;
     let msg = format!(
-        "Đồng bộ thành công (tải lên {} gói, tải xuống {} gói).",
+        "Đã cập nhật kho trên máy (công bố {} gói, đọc {} gói); iCloud chuyển tiếp giữa các Mac.",
         uploaded_packages, downloaded_packages
     );
-    db.append_log("sync_now", "Đồng bộ Google Drive", &msg)?;
+    db.append_log("sync_now", "Đồng bộ thư mục iCloud", &msg)?;
 
     Ok(SyncNowOutcome {
         status: "synced".into(),
@@ -2582,7 +1988,7 @@ fn finish_publication(
 ) -> AppResult<()> {
     let changes = db.conn.lock().unwrap().total_changes();
     if workspace_signature(db, sub)? != expected
-        || db.get_meta("active_sync_account_sub")?.as_deref() != Some(sub)
+        || db.get_meta("active_sync_store_uuid")?.as_deref() != Some(sub)
     {
         return Err(AppError::revision_mismatch(
             "Dữ liệu cục bộ đã thay đổi. Vui lòng đồng bộ lại.",
@@ -2600,7 +2006,7 @@ fn finish_publication(
 
 pub(super) fn apply_manifest_to_local_db(
     db: &Database,
-    account_sub: &str,
+    store_uuid: &str,
     manifest: &CloudManifest,
     replace_local: bool,
     checkpoint: Option<(i64, &str, u64, bool)>,
@@ -2614,7 +2020,7 @@ pub(super) fn apply_manifest_to_local_db(
     }
     let tx = conn.transaction()?;
 
-    let exclusion_key = format!("download_exclusions_{account_sub}");
+    let exclusion_key = format!("download_exclusions_{store_uuid}");
     if replace_local {
         let ids = |sql: &str| -> AppResult<Vec<String>> {
             let mut stmt = tx.prepare(sql)?;
@@ -2819,16 +2225,16 @@ pub(super) fn apply_manifest_to_local_db(
             0
         };
         tx.execute(
-            "INSERT INTO sync_device_profiles (account_sub, device_uuid, display_name, is_current, records_json, updated_at, deleted_at)
+            "INSERT INTO sync_device_profiles (store_uuid, device_uuid, display_name, is_current, records_json, updated_at, deleted_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-             ON CONFLICT(account_sub, device_uuid) DO UPDATE SET
+             ON CONFLICT(store_uuid, device_uuid) DO UPDATE SET
                 display_name = excluded.display_name,
                 is_current = excluded.is_current,
                 records_json = excluded.records_json,
                 updated_at = excluded.updated_at,
                 deleted_at = excluded.deleted_at",
             params![
-                account_sub,
+                store_uuid,
                 dp.device_uuid,
                 dp.display_name,
                 is_cur,
@@ -2841,12 +2247,12 @@ pub(super) fn apply_manifest_to_local_db(
 
     if let Some((epoch, op, _, first)) = checkpoint {
         if first {
-            tx.execute("UPDATE sync_accounts SET workspace_binding_uuid=(SELECT value FROM app_meta WHERE key='workspace_uuid'),enabled=1,paused=0 WHERE account_sub=?1",params![account_sub])?;
+            tx.execute("UPDATE sync_stores SET workspace_binding_uuid=(SELECT value FROM app_meta WHERE key='workspace_uuid'),enabled=1,paused=0 WHERE store_uuid=?1",params![store_uuid])?;
             for (k, v) in [
-                ("last_bound_sync_account_sub".to_string(), account_sub),
-                ("workspace_switched_account".into(), "0"),
-                (format!("drive_review_{account_sub}"), ""),
-                (format!("local_review_{account_sub}"), ""),
+                ("last_bound_sync_store_uuid".to_string(), store_uuid),
+                ("workspace_switched_store".into(), "0"),
+                (format!("folder_review_{store_uuid}"), ""),
+                (format!("local_review_{store_uuid}"), ""),
             ] {
                 tx.execute(
                     "INSERT OR REPLACE INTO app_meta(key,value) VALUES (?1,?2)",
@@ -2854,11 +2260,11 @@ pub(super) fn apply_manifest_to_local_db(
                 )?;
             }
         }
-        tx.execute("UPDATE sync_accounts SET dataset_epoch=?1,base_revision_id=?2,base_manifest_json=?3,last_sync_at=?4,dirty_pending=0 WHERE account_sub=?5",
-            params![epoch,op,serde_json::to_string(manifest)?,now,account_sub])?;
+        tx.execute("UPDATE sync_stores SET dataset_epoch=?1,base_revision_id=?2,base_manifest_json=?3,last_local_commit_at=?4,state='waiting_icloud',last_icloud_upload_at=NULL,dirty_pending=0 WHERE store_uuid=?5",
+            params![epoch,op,serde_json::to_string(manifest)?,now,store_uuid])?;
         tx.execute(
             "DELETE FROM app_meta WHERE key IN ('sync_dirty_since',?1)",
-            params![format!("publishing_{account_sub}")],
+            params![format!("publishing_{store_uuid}")],
         )?;
     }
     tx.commit()?;
@@ -2872,14 +2278,14 @@ fn valid_package(db: &Database, hash: &str) -> bool {
 
 async fn archive_verified(
     db: &Database,
-    drive: &DriveClient,
+    drive: &FolderClient,
     sub: &str,
     epoch: i64,
-    files: &[DriveFileItem],
+    files: &[RemoteFileItem],
 ) -> AppResult<usize> {
     let hashes = {
         let conn = db.conn.lock().unwrap();
-        let mut stmt=conn.prepare("SELECT DISTINCT package_hash FROM conflict_backups WHERE account_sub=?1 AND dataset_epoch=?2 AND entity_type IN ('skill','skill_metadata') AND package_hash IS NOT NULL")?;
+        let mut stmt=conn.prepare("SELECT DISTINCT package_hash FROM conflict_backups WHERE store_uuid=?1 AND dataset_epoch=?2 AND entity_type IN ('skill','skill_metadata') AND package_hash IS NOT NULL")?;
         let rows = stmt
             .query_map(params![sub, epoch], |r| r.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
@@ -2908,12 +2314,12 @@ async fn archive_verified(
                 // An unreadable file is not evidence of loss.
                 crate::core::cas::inspect_package_dir(&path, false)?;
             }
-            let second = drive.list_appdata_files().await?;
+            let second = drive.list_files().await?;
             if second.iter().any(|f| f.name == name)
-                || drive_snapshot(&second) != drive_snapshot(files)
+                || folder_snapshot(&second) != folder_snapshot(files)
             {
                 return Err(AppError::revision_mismatch(
-                    "Drive đã thay đổi. Hãy thử lại.",
+                    "kho đồng bộ đã thay đổi. Hãy thử lại.",
                 ));
             }
             missing.insert(hash);
@@ -2925,7 +2331,7 @@ async fn archive_verified(
             "sync_backup_missing",
             "Có bản sao cũ thiếu dữ liệu",
             &format!(
-                "Đã giữ metadata của {} gói không tìm thấy trong kho, backup và Drive.",
+                "Đã giữ metadata của {} gói không tìm thấy trong kho, backup và kho đồng bộ.",
                 missing.len()
             ),
         )?;
@@ -2933,252 +2339,37 @@ async fn archive_verified(
     Ok(missing.len())
 }
 
-fn commit_reset(db: &Database, sub: &str, new_epoch: i64) -> AppResult<()> {
-    let mut conn = db.conn.lock().unwrap();
-    let tx = conn.transaction()?;
-    if tx.execute("UPDATE sync_accounts SET dataset_epoch=?1,paused=1,enabled=0,
-        base_revision_id=NULL,base_manifest_json=NULL WHERE account_sub=?2 AND dataset_epoch<=?1
-        AND account_sub=(SELECT value FROM app_meta WHERE key='active_sync_account_sub')", params![new_epoch,sub])? != 1 {
-        return Err(AppError::revision_mismatch("Phiên đặt lại Cloud đã thay đổi."));
-    }
-    tx.execute("UPDATE conflict_backups SET storage_scope='local',remote_file_id=NULL
-                WHERE account_sub=?1 AND dataset_epoch<?2", params![sub,new_epoch])?;
-    tx.commit()?;
-    Ok(())
+pub async fn sync_delete_cloud_data(db:&Database,ops:&OperationManager)->AppResult<SyncStatusDto> {
+    let _single=ops.sync_lock.try_lock().map_err(|_|AppError::validation("Đang đồng bộ."))?;
+    finish_reset(db,ops).await
 }
 
-pub async fn sync_delete_cloud_data(
-    db: &Database,
-    ops: &OperationManager,
-    store: Arc<dyn TokenStore>,
-    drive_cfg: Option<DriveConfig>,
-    oauth_cfg: Option<OAuthConfig>,
-) -> AppResult<SyncAccountDto> {
-    let _single_flight = ops
-        .sync_lock
-        .try_lock()
-        .map_err(|_| AppError::validation("Đang đồng bộ. Vui lòng thử lại."))?;
-    let result = delete_cloud_data_inner(db, ops, store, drive_cfg, oauth_cfg).await;
-    let account = record_auth_error(db, result)?;
-    if let Some(sub) = &account.account_sub {
-        set_pending_conflict(db, sub, false)?;
-    }
-    sync_account_status(db).map(|mut updated| {
-        updated.status = account.status;
-        updated
-    })
-}
-
-async fn delete_cloud_data_inner(
-    db: &Database,
-    ops: &OperationManager,
-    store: Arc<dyn TokenStore>,
-    drive_cfg: Option<DriveConfig>,
-    oauth_cfg: Option<OAuthConfig>,
-) -> AppResult<SyncAccountDto> {
-    let sub = db
-        .get_meta("active_sync_account_sub")?
-        .filter(|s| !s.is_empty())
-        .ok_or_else(|| AppError::validation("Chưa đăng nhập Google Drive."))?;
-
-    let (dataset_uuid, old_epoch, device_uuid) = {
-        let conn = db.conn.lock().unwrap();
-        conn.query_row(
-            "SELECT dataset_uuid, dataset_epoch, device_uuid FROM sync_accounts WHERE account_sub = ?1",
-            params![sub],
-            |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?)),
-        )?
+async fn finish_reset(db:&Database,ops:&OperationManager)->AppResult<SyncStatusDto> {
+    let _publication=ops.publishing.lock().await;
+    let sub=db.get_meta("active_sync_store_uuid")?.filter(|s|!s.is_empty()).ok_or_else(||AppError::validation("Chưa kết nối kho."))?;
+    let client=FolderClient::new(db,&sub)?;
+    let key=format!("reset_pending_{sub}");
+    let marker=if let Some(raw)=db.get_meta(&key)? {serde_json::from_str::<CloudResetMarker>(&raw)?} else {
+        let active=client.active_epoch()?;
+        archive_verified(db,&client,&sub,active.number,&client.list_files().await?).await?;
+        let marker=CloudResetMarker {schema_version:1,dataset_uuid:sub.clone(),new_epoch:active.number+1,epoch_uuid:uuid::Uuid::new_v4().to_string(),initial_revision_uuid:uuid::Uuid::new_v4().to_string(),reset_at:Utc::now().to_rfc3339(),device_uuid:db.get_meta("local_device_uuid")?.unwrap_or_default()};
+        db.set_meta(&key,&serde_json::to_string(&marker)?)?;
+        marker
     };
-    let new_epoch = old_epoch + 1;
-
-    let dcfg = drive_cfg.unwrap_or_else(DriveConfig::from_env);
-    let ocfg = match oauth_cfg {
-        Some(c) => c,
-        None => OAuthConfig::from_env()?,
-    };
-    let drive = DriveClient::new(dcfg, ocfg, store, sub.clone())?;
-
-    let key = format!("reset_pending_{sub}_{dataset_uuid}");
-    let pending = db.get_meta(&key)?.filter(|v| !v.is_empty());
-    let files = drive.list_appdata_files().await?;
-    let retry = pending.is_some();
-    let (marker, targets, review, missing): ResetRecord = if let Some(raw) = pending {
-        serde_json::from_str(&raw)?
-    } else {
-        let mut targets = BTreeMap::new();
-        for f in &files {
-            if f.name.starts_with("reset-") && f.name.ends_with(".json") {
-                let existing: CloudResetMarker =
-                    serde_json::from_slice(&drive.download_bytes(&f.id).await?)?;
-                if existing.new_epoch > old_epoch {
-                    return Err(AppError::revision_mismatch(
-                        "Đã có lần đặt lại mới hơn. Hãy đồng bộ lại.",
-                    ));
-                }
-            } else if f.name.starts_with("rev-") && f.name.ends_with(".json") {
-                let doc: CloudRevisionDoc =
-                    serde_json::from_slice(&drive.download_bytes(&f.id).await?)?;
-                if doc.dataset_epoch > old_epoch
-                    || manifest_hash(&doc.manifest)? != doc.manifest_hash
-                    || f.name != format!("rev-{}.json", doc.op_uuid)
-                {
-                    return Err(AppError::validation(
-                        "Không xác minh được phiên bản cần xóa.",
-                    ));
-                }
-            } else if !f
-                .name
-                .strip_prefix("pkg-")
-                .and_then(|v| v.strip_suffix(".zip"))
-                .is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
-            {
-                continue;
-            }
-            targets.insert(f.id.clone(), f.name.clone());
-        }
-        let missing = archive_verified(db, &drive, &sub, old_epoch, &files).await?;
-        let marker = CloudResetMarker {
-            schema_version: 1,
-            dataset_uuid: dataset_uuid.clone(),
-            new_epoch,
-            reset_at: Utc::now().to_rfc3339(),
-            device_uuid: device_uuid.clone(),
-        };
-        (marker, targets, drive_snapshot(&files), missing)
-    };
-    if marker.dataset_uuid != dataset_uuid || marker.schema_version != 1 || marker.new_epoch < old_epoch
-        || marker.new_epoch > new_epoch
-        || marker.device_uuid != device_uuid
+    let before=client.active_epoch()?;
+    if (before.number,before.uuid.as_str())<=(marker.new_epoch,marker.epoch_uuid.as_str()){client.publish_reset(marker.clone()).await?;}
+    let active=client.active_epoch()?;
     {
-        return Err(AppError::revision_mismatch(
-            "Phiên đặt lại Cloud không còn hợp lệ.",
-        ));
+        let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+        tx.execute("UPDATE sync_stores SET dataset_epoch=?1,epoch_uuid=?2,paused=1,enabled=0,state='needs_setup',base_revision_id=NULL,base_manifest_json=NULL,last_icloud_upload_at=NULL WHERE store_uuid=?3",params![active.number,active.uuid,sub])?;
+        tx.execute("UPDATE conflict_backups SET storage_scope='local',remote_object_id=NULL WHERE store_uuid=?1",[&sub])?;
+        tx.execute("DELETE FROM app_meta WHERE key=?1",[format!("publishing_{sub}")])?;
+        tx.commit()?;
     }
-    let new_epoch = marker.new_epoch;
-    let reset_name = format!("reset-{new_epoch}.json");
-    let current = drive.list_appdata_files().await?;
-    let found = match check_reset(&drive, &current, &marker).await? {
-        ResetState::Verified => true,
-        ResetState::Absent => false,
-        ResetState::Superseded(_) => {
-            // Leave pending intact for sync to archive and adopt the newer epoch.
-            return Err(AppError::revision_mismatch("Thiết bị khác đã đặt lại Drive. Hãy đồng bộ lại."));
-        }
-    };
-    let _publication = ops.publishing.lock().await;
-    if !found {
-        if retry {
-            clear_reset(db, &key, &sub, Some(&marker))?;
-            return Err(AppError::validation("Lần đặt lại trước đã bị từ chối. Chưa xóa dữ liệu Cloud."));
-        }
-        if old_epoch >= new_epoch || drive_snapshot(&current) != review {
-            return Err(AppError::revision_mismatch("Drive đã thay đổi. Hãy kiểm tra lại trước khi xóa."));
-        }
-        let bytes = serde_json::to_vec(&marker)?;
-        let intent_key = format!("{key}_intent");
-        let record = serde_json::to_string(&(&marker, &targets, &review, missing))?;
-        {
-            let mut conn = db.conn.lock().unwrap();
-            let tx = conn.transaction()?;
-            let intent = tx.query_row(
-                "SELECT paused,enabled,auto_sync FROM sync_accounts WHERE account_sub=?1", [&sub],
-                |r| Ok(ResetIntent { paused:r.get(0)?, enabled:r.get(1)?, auto_sync:r.get(2)?, rejected:false }))?;
-            tx.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES(?1,?2),(?3,?4)",
-                params![key,record,
-                        intent_key,serde_json::to_string(&intent)?])?;
-            tx.execute("UPDATE sync_accounts SET paused=1 WHERE account_sub=?1", [&sub])?;
-            tx.commit()?;
-        }
-        let mut definitely_not_created = false;
-        let id = match drive.upload_tracked(&reset_name, "application/json", bytes.clone(), &mut definitely_not_created).await {
-            Ok(id) => id,
-            Err(e) => {
-                if definitely_not_created {
-                    // Preserve any settings changed while the request was in flight.
-                    db.conn.lock().unwrap().execute(
-                        "UPDATE app_meta SET value=json_set(value,'$.rejected',json('true'))
-                         WHERE key=?1 AND (SELECT value FROM app_meta WHERE key=?2)=?3",
-                        params![intent_key, key, record],
-                    )?;
-                    if let Ok(after) = drive.list_appdata_files().await {
-                        if matches!(check_reset(&drive, &after, &marker).await, Ok(ResetState::Absent)) {
-                            clear_reset(db, &key, &sub, Some(&marker))?;
-                        }
-                    }
-                }
-                return Err(e);
-            }
-        };
-        if drive.download_bytes(&id).await? != bytes {
-            return Err(AppError::validation("Không xác minh được dấu đặt lại."));
-        }
-    }
-    commit_reset(db, &sub, new_epoch)?;
-    drop(_publication);
-    // Never broaden the reviewed ID set on retry. A new branch may share old blobs.
-    let live = drive.list_appdata_files().await?;
-    if !matches!(check_reset(&drive, &live, &marker).await?, ResetState::Verified) {
-        return Err(AppError::validation("Thiếu dấu đặt lại trên Drive."));
-    }
-    let mut protected = HashSet::new();
-    for f in live.iter().filter(|f| !targets.contains_key(&f.id)) {
-        if f.name.starts_with("rev-") {
-            let rev: CloudRevisionDoc =
-                serde_json::from_slice(&drive.download_bytes(&f.id).await?)?;
-            for sk in rev.manifest.skills.values() {
-                if let Some(h) = &sk.package_hash {
-                    protected.insert(format!("pkg-{h}.zip"));
-                }
-            }
-        } else if f.name.starts_with("reset-") && f.name != reset_name {
-            return Err(AppError::revision_mismatch("Đã có lần đặt lại mới hơn."));
-        }
-    }
-    let eligible =
-        |f: &DriveFileItem| targets.get(&f.id) == Some(&f.name) && !protected.contains(&f.name);
-    for f in live
-        .iter()
-        .filter(|f| eligible(f) && !f.name.starts_with("pkg-"))
-    {
-        drive.delete_file(&f.id).await?;
-    }
-    let remaining = drive.list_appdata_files().await?;
-    if !matches!(check_reset(&drive, &remaining, &marker).await?, ResetState::Verified)
-        || remaining.iter().any(|f| {
-            (f.name.starts_with("rev-") || f.name.starts_with("reset-"))
-                && !live
-                    .iter()
-                    .any(|prior| prior.id == f.id && prior.name == f.name)
-        })
-    {
-        return Err(AppError::revision_mismatch(
-            "Nhánh Drive đã đổi. Đã dừng trước khi dọn gói.",
-        ));
-    }
-    for f in remaining
-        .iter()
-        .filter(|f| eligible(f) && f.name.starts_with("pkg-"))
-    {
-        drive.delete_file(&f.id).await?;
-    }
-    let after = drive.list_appdata_files().await?;
-    if after.iter().any(eligible) || !matches!(check_reset(&drive, &after, &marker).await?, ResetState::Verified) {
-        return Err(AppError::validation(
-            "Đã tạm dừng. Chưa xác minh xong việc dọn dữ liệu Drive.",
-        ));
-    }
-    clear_reset(db, &key, &sub, None)?;
-    db.append_log(
-        "sync_delete_cloud",
-        "Đã xóa dữ liệu trên Google Drive",
-        &format!("Đã ghi dấu reset epoch {} trước khi dọn gói đám mây; bản sao lưu xung đột cục bộ vẫn được giữ nguyên.", new_epoch),
-    )?;
-
-    let mut account = sync_account_status(db)?;
-    if missing > 0 {
-        account.status=format!("Đã đặt lại Cloud. Đã giữ thông tin của {missing} gói cũ bị thiếu, chưa thể phục hồi nội dung.");
-    }
-    Ok(account)
+    client.delete_old_epoch_files(&active.uuid).await?;
+    db.conn.lock().unwrap().execute("DELETE FROM app_meta WHERE key=?1",[key])?;
+    set_pending_conflict(db,&sub,false)?;
+    sync_status(db)
 }
 
 pub fn sync_list_conflict_backups(db: &Database) -> AppResult<Vec<ConflictBackupDto>> {
@@ -3204,7 +2395,7 @@ fn available_backups(
 fn backup_rows(conn: &rusqlite::Connection) -> AppResult<Vec<(ConflictBackupDto, String)>> {
     let mut stmt = conn.prepare(
         "SELECT backup_id, conflict_id, entity_uuid, display_name, storage_scope, context, created_at, package_hash
-         FROM conflict_backups WHERE package_hash IS NOT NULL AND account_sub = (SELECT value FROM app_meta WHERE key='active_sync_account_sub') AND dataset_epoch=(SELECT dataset_epoch FROM sync_accounts WHERE account_sub=conflict_backups.account_sub) ORDER BY created_at DESC",
+         FROM conflict_backups WHERE package_hash IS NOT NULL AND store_uuid IN (SELECT store_uuid FROM sync_stores) ORDER BY created_at DESC",
     )?;
     let rows = stmt
         .query_map([], |r| {
@@ -3230,7 +2421,7 @@ pub fn sync_restore_conflict_backup(db: &Database, backup_id: &str) -> AppResult
     let conn = db.conn.lock().unwrap();
     let row: Option<(String, Option<String>, String)> = conn
         .query_row(
-            "SELECT display_name, package_hash, metadata_snapshot_json FROM conflict_backups WHERE backup_id = ?1 AND account_sub = (SELECT value FROM app_meta WHERE key='active_sync_account_sub') AND dataset_epoch=(SELECT dataset_epoch FROM sync_accounts WHERE account_sub=conflict_backups.account_sub)",
+            "SELECT display_name, package_hash, metadata_snapshot_json FROM conflict_backups WHERE backup_id = ?1 AND store_uuid IN (SELECT store_uuid FROM sync_stores)",
             params![backup_id],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
         )
@@ -3270,7 +2461,7 @@ pub fn sync_restore_conflict_backup(db: &Database, backup_id: &str) -> AppResult
 pub fn sync_delete_conflict_backup(db: &Database, backup_id: &str) -> AppResult<()> {
     let conn = db.conn.lock().unwrap();
     let changed = conn.execute(
-        "DELETE FROM conflict_backups WHERE backup_id = ?1 AND account_sub = (SELECT value FROM app_meta WHERE key='active_sync_account_sub') AND dataset_epoch=(SELECT dataset_epoch FROM sync_accounts WHERE account_sub=conflict_backups.account_sub)",
+        "DELETE FROM conflict_backups WHERE backup_id = ?1 AND store_uuid IN (SELECT store_uuid FROM sync_stores)",
         params![backup_id],
     )?;
     if changed == 0 {
@@ -3331,6 +2522,7 @@ mod review_regressions {
             schema_version: 1,
             dataset_uuid: "qa".into(),
             dataset_epoch: 1,
+            epoch_uuid: "test-epoch".into(),
             op_uuid: id.into(),
             device_uuid: String::new(),
             parents: if parent.is_empty() {
@@ -3679,70 +2871,6 @@ mod review_regressions {
                 .unwrap(),
             3
         );
-    }
-}
-
-#[cfg(test)]
-mod ag_pending_tests {
-    use super::*;
-    #[tokio::test]
-    async fn conflict_scope_reopen_and_auth_failure() {
-        let t = tempfile::tempdir().unwrap();
-        let root = t.path().join("lib");
-        let db = Database::open(&root).unwrap();
-        let ws = db.get_meta("workspace_uuid").unwrap().unwrap();
-        db.set_meta("active_sync_account_sub", "qa").unwrap();
-        db.conn.lock().unwrap().execute(
-            "INSERT INTO sync_accounts(account_sub,email,display_name,dataset_uuid,workspace_binding_uuid,enabled,device_uuid,device_name)
-             VALUES ('qa','qa','qa','dataset',?1,1,'dev','QA')",[&ws]).unwrap();
-        set_pending_conflict(&db, "qa", true).unwrap();
-        assert!(sync_account_status(&db).unwrap().pending_conflict);
-        drop(db);
-        let db = Database::open(&root).unwrap();
-        assert!(sync_account_status(&db).unwrap().pending_conflict);
-        db.set_meta("workspace_uuid", "other").unwrap();
-        assert!(!sync_account_status(&db).unwrap().pending_conflict);
-        db.set_meta("workspace_uuid", &ws).unwrap();
-        db.conn
-            .lock()
-            .unwrap()
-            .execute("UPDATE sync_accounts SET dataset_epoch=2", [])
-            .unwrap();
-        assert!(!sync_account_status(&db).unwrap().pending_conflict);
-        set_pending_conflict(&db, "qa", true).unwrap();
-        let err = AppError::conflict("GOOGLE_REAUTH", "QA", "QA", None);
-        let _: AppResult<()> = record_auth_error(
-            &db,
-            Err(AppError::conflict("GOOGLE_REAUTH", "QA", "QA", None)),
-        );
-        assert_eq!(sync_account_status(&db).unwrap().status, "Cần kết nối lại");
-        db.conn.lock().unwrap().execute_batch("CREATE TEMP TRIGGER ag_auth_fail BEFORE INSERT ON app_meta BEGIN SELECT RAISE(ABORT,'qa'); END;").unwrap();
-        let result: AppResult<()> = record_auth_error(&db, Err(err));
-        assert_eq!(result.unwrap_err().code, "GOOGLE_REAUTH");
-        db.conn
-            .lock()
-            .unwrap()
-            .execute_batch("DROP TRIGGER ag_auth_fail")
-            .unwrap();
-        set_pending_conflict(&db, "qa", false).unwrap();
-        assert!(!sync_account_status(&db).unwrap().pending_conflict);
-        db.set_meta("reauth_qa", "0").unwrap();
-        for code in ["OAUTH_REFRESH_ERROR", "NETWORK_ERROR", "RATE_LIMITED"] {
-            let result: AppResult<()> =
-                record_auth_error(&db, Err(AppError::conflict(code, "QA", "QA", None)));
-            assert_eq!(result.unwrap_err().code, code);
-            assert_eq!(db.get_meta("reauth_qa").unwrap().as_deref(), Some("0"));
-        }
-        set_pending_conflict(&db, "qa", true).unwrap();
-        let store: Arc<dyn TokenStore> =
-            Arc::new(super::super::token_store::InMemoryTokenStore::new());
-        super::super::oauth::oauth_sign_out(&db, &OperationManager::new(), &store, None, |_| {})
-            .await
-            .unwrap();
-        assert!(db
-            .get_meta(&conflict_state_key("qa", &ws))
-            .unwrap()
-            .is_none());
     }
 }
 
