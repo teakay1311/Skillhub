@@ -24,4 +24,4 @@ Bản cài ký ad-hoc, chưa được Apple notarize. Nếu macOS chặn mở, v
 
 Đã kiểm tra hồi quy 100 bài Rust (1 bài bỏ qua từ trước), 38 bài giao diện và typecheck. Kiểm tra Google token endpoint bằng token giả phát hiện yêu cầu Desktop client secret; khi có secret, endpoint chuyển sang lỗi `invalid_grant` đúng với token giả. Kiểm tra này không phải đăng nhập hoặc đồng bộ thật. Không chạy lại luồng QA đồng bộ và không thay đổi thư viện người dùng.
 
-Trạng thái Production khác với xác minh thương hiệu Google. Tại thời điểm đóng gói, Google chưa duyệt Branding và báo tên/logo chưa được hiển thị; phần Data Access xác nhận không cần xác minh quyền nhạy cảm/hạn chế. Chưa kiểm chứng đăng nhập và đồng bộ thật trong bản cài này.
+Trạng thái Production khác với xác minh thương hiệu Google. Tại thời điểm đóng gói, Google chưa duyệt Branding vì chưa xác nhận quyền sở hữu trang chủ; phần Data Access xác nhận không cần xác minh quyền nhạy cảm/hạn chế. Còn cần xác minh URL trong Search Console và chờ 24 giờ theo thông báo Google trước khi gửi lại Branding. Chưa kiểm chứng đăng nhập và đồng bộ thật trong bản cài này.
