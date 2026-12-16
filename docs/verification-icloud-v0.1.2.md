@@ -43,3 +43,21 @@ Rust: **99 passed, 0 failed, 1 ignored** (ca bỏ qua là benchmark `bench_m1`, 
 Chưa có Mac thứ hai nên **chưa kiểm chứng truyền và áp dụng trên hai Mac vật lý**. Mô phỏng dùng thư mục bản sao độc lập, không coi thư mục dùng chung hoặc kết quả unit test là bằng chứng hai Mac thật. Xác nhận upload của macOS không phải xác nhận mọi thiết bị đã áp dụng.
 
 DMG Universal ký ad-hoc, chưa notarize. Không bật billing hoặc mua gói iCloud; dung lượng dùng chung tùy tài khoản Apple. Các mốc bàn giao DMG, checksum và đóng project Google được ghi trong biên bản bàn giao cục bộ kèm installer.
+
+## Bàn giao và dọn Google
+
+DMG được build từ commit `2f9651d5c6085e3066f49ee9413e1a08a7ad6328`, phiên bản 0.1.2, kiến trúc `x86_64 arm64`. Chữ ký ad-hoc `codesign --verify --deep --strict` và kiểm tra toàn vẹn DMG đạt; icon và LICENSE khớp mã nguồn. Binary không chứa Client ID, Desktop client secret hoặc endpoint OAuth/Drive cũ.
+
+SHA-256 `Skillhub_0.1.2_universal.dmg`:
+
+```text
+874dd0a17662d3582b9ba0d458bb58f3e7c45a7fba0d4bed9206d3ca637244db
+```
+
+Lượt mở app QA qua Computer Use bị lỗi công cụ `unknown or expired node_repl continuation`; không có cửa sổ app QA được xác nhận. Vì vậy **không coi lượt này là smoke test thao tác trực tiếp trên DMG**. Kiểm chứng giao diện hiện là render/typecheck; kiểm chứng iCloud thật dùng harness gọi mã production. Thư viện mặc định của người dùng không bị tạo hoặc mở.
+
+Ngày 16/12/2026: Firebase Hosting của Skillhub đã disable thành công; Google project `skillhub-desktop-1311` (709122339123) đã chuyển `DELETE_REQUESTED`, billing trước khi đóng là false và không liên kết billing account. Project `hoideyeu-1311` (54843307591) vẫn ACTIVE trước/sau. Chỉ gửi lệnh xóa tới Skillhub. [Google giữ thời gian khôi phục project 30 ngày](https://docs.cloud.google.com/resource-manager/docs/delete-restore-projects?hl=en); đây chưa phải xác nhận xóa vĩnh viễn đã hoàn tất.
+
+Đã dọn hai DMG v0.1.1 cục bộ, ba executable build cũ có cấu hình Google và JSON Desktop client riêng của Skillhub. Giữ báo cáo v0.1.1, lịch sử Git/Release và phiên Firebase CLI dùng chung. Không có mục Keychain `com.skillmanager.desktop` để xóa; không đọc mật khẩu Keychain.
+
+Mã nguồn/chính sách mới nằm trên nhánh `codex/icloud-folder-sync`. Không tự merge main hoặc xuất bản GitHub Release mới.
