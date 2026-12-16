@@ -9,6 +9,8 @@ src-tauri/target
 *.tsbuildinfo
 *.dmg
 *.app/
+.firebase/
+firebase-debug.log*
 
 # Local credentials and private data
 .env
