@@ -1,0 +1,15 @@
+import React from 'react';
+import ReactDOM from 'react-dom/client';
+import './styles';
+import { App } from './App';
+
+const rootEl = document.getElementById('app');
+if (!rootEl) {
+  throw new Error('Root element #app not found');
+}
+
+ReactDOM.createRoot(rootEl).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

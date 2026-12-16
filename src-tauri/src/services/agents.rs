@@ -1,0 +1,1055 @@
+use chrono::Utc;
+use rusqlite::{params, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+use crate::core::db::Database;
+use crate::core::error::{AppError, AppResult};
+use crate::core::fs_atomic::{canonicalize_best_effort, expand_user_path};
+use crate::core::models::{AgentDto, InstallRecordDto, ScanRootDto};
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AgentSaveInput {
+    pub agent_uuid: Option<String>,
+    pub display_name: String,
+    pub global_root: String,
+    #[serde(default)]
+    pub supports_project: bool,
+    #[serde(default)]
+    pub project_subdir: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AgentRootSpec {
+    pub agent_uuid: String,
+    pub adapter_key: String,
+    pub agent_name: String,
+    pub path: PathBuf,
+    pub scope: String,
+    pub project_uuid: Option<String>,
+    pub project_path: String,
+    pub location_type: String,
+    pub read_only: bool,
+    pub root_uuid: Option<String>,
+}
+
+/// Safe non-destructive CLI version probe with 2-second timeout (§6.1, §16.2).
+fn detect_cli_version(binary_names: &[&str]) -> Option<String> {
+    for bin in binary_names {
+        let mut child = match Command::new(bin)
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let deadline = Instant::now() + Duration::from_secs(2);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    if status.success() {
+                        if let Ok(output) = child.wait_with_output() {
+                            let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
+                            if !s.is_empty() {
+                                return Some(s.lines().next().unwrap_or(&s).chars().take(64).collect());
+                            }
+                            let e = String::from_utf8_lossy(&output.stderr).trim().to_string();
+                            if !e.is_empty() {
+                                return Some(e.lines().next().unwrap_or(&e).chars().take(64).collect());
+                            }
+                            return Some("installed".into());
+                        }
+                    }
+                    break;
+                }
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(_) => {
+                    let _ = child.kill();
+                    break;
+                }
+            }
+        }
+    }
+    None
+}
+
+fn binaries_for_adapter(adapter_key: &str) -> &'static [&'static str] {
+    match adapter_key {
+        "claude-code" => &["claude"],
+        "codex" => &["codex"],
+        "opencode" => &["opencode"],
+        "gemini-cli" => &["gemini"],
+        _ => &[],
+    }
+}
+
+pub(crate) fn project_root(base: &Path, sub: &str) -> AppResult<PathBuf> {
+    if sub.is_empty() || sub.split('/').any(|s| matches!(s, "" | ".." | ".")) || sub.contains('\\')
+    {
+        return Err(AppError::validation(
+            "Thư mục con của Project không hợp lệ.",
+        ));
+    }
+    let root = canonicalize_best_effort(&base.join(sub));
+    if !root.starts_with(base) || root == base {
+        return Err(AppError::validation("Thư mục Agent nằm ngoài Project."));
+    }
+    Ok(root)
+}
+
+pub fn project_subdir_for_adapter(adapter_key: &str, caps_json: &str) -> Option<String> {
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(caps_json) {
+        if let Some(sub) = v.get("project_subdir").and_then(|s| s.as_str()) {
+            if !sub.trim().is_empty() {
+                return Some(sub.trim().to_string());
+            }
+        }
+    }
+    match adapter_key {
+        "claude-code" => Some(".claude/skills".into()),
+        "codex" => Some(".agents/skills".into()),
+        "opencode" => Some(".opencode/skills".into()),
+        "gemini-cli" => Some(".gemini/skills".into()),
+        _ => None,
+    }
+}
+
+fn is_forbidden_system_root(path: &Path) -> bool {
+    let s = path.to_string_lossy();
+    let trimmed = s.trim_end_matches('/');
+    matches!(
+        trimmed,
+        "" | "/"
+            | "/System"
+            | "/usr"
+            | "/bin"
+            | "/sbin"
+            | "/etc"
+            | "/Applications"
+            | "/Library"
+            | "/var"
+            | "/private"
+            | "/private/etc"
+            | "/private/var"
+    )
+}
+
+/// Returns all configured agents with live presence, CLI version, and installed count (§6.1, §16.2).
+pub fn agents_list(db: &Database, probe_cli: bool) -> AppResult<Vec<AgentDto>> {
+    let conn = db.conn.lock().unwrap();
+    let mut stmt = conn.prepare(
+        "SELECT agent_uuid, adapter_key, display_name, global_root, is_custom, detected, detected_version, ready, capabilities_json
+         FROM agents
+         ORDER BY is_custom ASC, display_name ASC",
+    )?;
+
+    let raw_rows: Vec<(String, String, String, String, bool, bool, Option<String>, bool, String)> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)? != 0,
+                r.get::<_, i64>(5)? != 0,
+                r.get::<_, Option<String>>(6)?,
+                r.get::<_, i64>(7)? != 0,
+                r.get::<_, String>(8)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    {
+        let mut cstmt = conn.prepare(
+            "SELECT ac.agent_uuid, COUNT(DISTINCT ac.physical_key)
+             FROM agent_consumers ac
+             JOIN physical_installations pi ON pi.physical_key = ac.physical_key
+             WHERE pi.presence = 'present'
+             GROUP BY ac.agent_uuid",
+        )?;
+        let iter = cstmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize)))?;
+        for item in iter {
+            let (aid, cnt) = item?;
+            counts.insert(aid, cnt);
+        }
+    }
+    drop(stmt);
+    drop(conn);
+
+    let mut out = Vec::with_capacity(raw_rows.len());
+    for (agent_uuid, adapter_key, display_name, global_root, is_custom, mut detected, mut version, _ready, caps_json) in raw_rows {
+        let expanded = expand_user_path(&global_root).unwrap_or_else(|_| PathBuf::from(&global_root));
+        let root_exists = expanded.exists() || expanded.parent().map(|p| p.exists()).unwrap_or(false);
+        if probe_cli && !is_custom {
+            if let Some(ver) = detect_cli_version(binaries_for_adapter(&adapter_key)) {
+                detected = true;
+                version = Some(ver);
+            } else {
+                detected = expanded.exists();
+                version = None;
+            }
+        } else if expanded.exists() {
+            detected = true;
+        }
+        let ready = detected || root_exists;
+        let supports_project = serde_json::from_str::<serde_json::Value>(&caps_json)
+            .ok()
+            .and_then(|v| v.get("supports_project").and_then(|b| b.as_bool()))
+            .unwrap_or(!is_custom);
+
+        {
+            let conn = db.conn.lock().unwrap();
+            let _ = conn.execute(
+                "UPDATE agents SET detected = ?1, detected_version = ?2, ready = ?3 WHERE agent_uuid = ?4",
+                params![if detected { 1 } else { 0 }, version, if ready { 1 } else { 0 }, agent_uuid],
+            );
+        }
+
+        out.push(AgentDto {
+            installed_count: *counts.get(&agent_uuid).unwrap_or(&0),
+            agent_uuid,
+            adapter_key,
+            display_name,
+            global_root,
+            is_custom,
+            detected,
+            detected_version: version,
+            ready,
+            supports_project,
+        });
+    }
+
+    Ok(out)
+}
+
+/// Creates a custom agent or updates an agent's display name / path (§6.1, §16.2, GAP-04).
+/// Blocks changing global_root while active installations exist at the old root.
+pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
+    let display_name = input.display_name.trim().to_string();
+    if display_name.is_empty() || display_name.chars().count() > 80 {
+        return Err(AppError::validation_field(
+            "display_name",
+            "Tên AI Agent phải từ 1 đến 80 ký tự.",
+        ));
+    }
+
+    if let Some(sub) = input.project_subdir.as_deref().filter(|s| !s.is_empty()) {
+        if sub.trim() != sub {
+            return Err(AppError::validation(
+                "Đường dẫn Project có khoảng trắng thừa.",
+            ));
+        }
+        project_root(Path::new("/"), sub)?;
+    }
+    let raw_root = input.global_root.trim().to_string();
+    if raw_root.is_empty() {
+        return Err(AppError::validation_field(
+            "global_root",
+            "Vui lòng nhập đường dẫn thư mục skill của AI Agent.",
+        ));
+    }
+    let expanded = expand_user_path(&raw_root)?;
+    let normalized = canonicalize_best_effort(&expanded);
+    if is_forbidden_system_root(&normalized) {
+        return Err(AppError::validation_field(
+            "global_root",
+            "Không thể chọn thư mục gốc của hệ điều hành làm thư mục skill.",
+        ));
+    }
+
+    let mut guard = db.conn.lock().unwrap();
+    let conn = guard.transaction()?;
+    let duplicate = {
+        let mut stmt = conn.prepare("SELECT agent_uuid,display_name FROM agents")?;
+        let names = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut duplicate = false;
+        for row in names {
+            let (id, name) = row?;
+            if Some(&id) != input.agent_uuid.as_ref()
+                && crate::core::validation::normalize_key(&display_name)
+                    == crate::core::validation::normalize_key(&name)
+            {
+                duplicate = true;
+                break;
+            }
+        }
+        duplicate
+    };
+    if duplicate {
+        return Err(AppError::validation_field(
+            "display_name",
+            "Tên AI Agent đã tồn tại.",
+        ));
+    }
+
+    if let Some(ref agent_uuid) = input.agent_uuid {
+        let existing: Option<(String, String, bool, String)> = conn
+            .query_row(
+                "SELECT adapter_key, global_root, is_custom, capabilities_json FROM agents WHERE agent_uuid = ?1",
+                params![agent_uuid],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?)),
+            )
+            .optional()?;
+        let (adapter_key, old_root, is_custom, old_caps) =
+            existing.ok_or_else(|| AppError::not_found("Không tìm thấy AI Agent cần cập nhật."))?;
+
+        let old_norm = canonicalize_best_effort(&expand_user_path(&old_root).unwrap_or_else(|_| PathBuf::from(&old_root)));
+        if old_norm != normalized {
+            // §6.1: Block changing path while active installations exist at the old root
+            let active_cnt: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM agent_consumers ac
+                 JOIN physical_installations pi ON pi.physical_key = ac.physical_key
+                 WHERE ac.agent_uuid = ?1 AND ac.scope = 'Global' AND pi.presence IN ('present','missing')
+                   AND pi.ownership IN ('managed','adopted')",
+                params![agent_uuid],
+                |r| r.get(0),
+            )?;
+            if active_cnt > 0 {
+                return Err(AppError::validation_field(
+                    "global_root",
+                    format!(
+                        "Không thể đổi đường dẫn Global khi đang có {} bản cài đang hoạt động ở thư mục cũ. Hãy gỡ cài đặt hoặc di chuyển trước.",
+                        active_cnt
+                    ),
+                ));
+            }
+        }
+
+        let caps_json = if is_custom && input.project_subdir.is_some() {
+            serde_json::json!({
+                "supports_project": input.supports_project,
+                "project_subdir": input.project_subdir.as_deref().unwrap_or("")
+            })
+            .to_string()
+        } else {
+            old_caps
+        };
+
+        conn.execute(
+            "UPDATE agents SET display_name = ?1, global_root = ?2, capabilities_json = ?3, ready = 1 WHERE agent_uuid = ?4",
+            params![display_name, raw_root, caps_json, agent_uuid],
+        )?;
+
+        if is_custom && old_norm != normalized {
+            // Keep custom Global root synced in scan_roots (GAP-04)
+            let canonical_str = normalized.to_string_lossy().to_string();
+            conn.execute(
+                "DELETE FROM scan_roots WHERE agent_uuid = ?1 AND scope = 'Global' AND canonical_path=?2",
+                params![agent_uuid,old_norm.to_string_lossy()],
+            )?;
+            conn.execute(
+                "INSERT OR IGNORE INTO scan_roots (root_uuid, agent_uuid, scope, project_uuid, canonical_path, enabled, permission_state)
+                 VALUES (?1, ?2, 'Global', NULL, ?3, 1, 'ok')",
+                params![uuid::Uuid::new_v4().to_string(), agent_uuid, canonical_str],
+            )?;
+        }
+
+        conn.commit()?;
+        drop(guard);
+        db.append_log(
+            "agent_edit",
+            "Đã cập nhật AI Agent",
+            &format!("{} ({}) -> {}", display_name, adapter_key, raw_root),
+        )?;
+        let list = agents_list(db, false)?;
+        return list
+            .into_iter()
+            .find(|a| &a.agent_uuid == agent_uuid)
+            .ok_or_else(|| AppError::internal("Không thể đọc lại AI Agent sau khi lưu."));
+    }
+
+    // Create new custom:<uuid> agent
+    let agent_uuid = uuid::Uuid::new_v4().to_string();
+    let adapter_key = format!("custom:{}", agent_uuid);
+    let caps_json = serde_json::json!({
+        "supports_project": input.supports_project,
+        "project_subdir": input.project_subdir.as_deref().unwrap_or("")
+    })
+    .to_string();
+    let detected = normalized.exists();
+
+    conn.execute(
+        "INSERT INTO agents (agent_uuid, adapter_key, display_name, global_root, is_custom, detected, ready, capabilities_json)
+         VALUES (?1, ?2, ?3, ?4, 1, ?5, 1, ?6)",
+        params![
+            agent_uuid,
+            adapter_key,
+            display_name,
+            raw_root,
+            if detected { 1 } else { 0 },
+            caps_json
+        ],
+    )?;
+
+    // Register custom Global root in scan_roots immediately (GAP-04)
+    conn.execute(
+        "INSERT OR IGNORE INTO scan_roots (root_uuid, agent_uuid, scope, project_uuid, canonical_path, enabled, permission_state)
+         VALUES (?1, ?2, 'Global', NULL, ?3, 1, 'ok')",
+        params![
+            uuid::Uuid::new_v4().to_string(),
+            agent_uuid,
+            normalized.to_string_lossy().to_string()
+        ],
+    )?;
+    conn.commit()?;
+    drop(guard);
+
+    db.append_log(
+        "agent_add",
+        "Đã thêm AI Agent tùy chỉnh",
+        &format!("{} -> {}", display_name, raw_root),
+    )?;
+
+    let list = agents_list(db, false)?;
+    list.into_iter()
+        .find(|a| a.agent_uuid == agent_uuid)
+        .ok_or_else(|| AppError::internal("Không thể đọc lại AI Agent mới tạo."))
+}
+
+pub fn agent_delete(
+    db: &Database,
+    ops: &crate::core::ops::OperationManager,
+    agent_uuid: &str,
+) -> AppResult<()> {
+    let _data = ops
+        .dataset_lock_sync
+        .try_lock()
+        .map_err(|_| AppError::validation("Đang quét hoặc tiếp quản Skill. Vui lòng thử lại."))?;
+    let mut guard = db.conn.lock().unwrap();
+    let conn = guard.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let is_custom: Option<bool> = conn
+        .query_row(
+            "SELECT is_custom FROM agents WHERE agent_uuid = ?1",
+            params![agent_uuid],
+            |r| Ok(r.get::<_, i64>(0)? != 0),
+        )
+        .optional()?;
+    match is_custom {
+        None => return Err(AppError::not_found("Không tìm thấy AI Agent.")),
+        Some(false) => {
+            return Err(AppError::validation(
+                "Không thể xóa AI Agent mặc định của hệ thống.",
+            ))
+        }
+        Some(true) => {}
+    }
+
+    let active_cnt: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM agent_consumers ac
+         JOIN physical_installations pi ON pi.physical_key = ac.physical_key
+         WHERE ac.agent_uuid = ?1 AND pi.presence != 'uninstalled' AND pi.ownership IN ('managed','adopted')",
+        params![agent_uuid],
+        |r| r.get(0),
+    )?;
+    if active_cnt > 0 {
+        return Err(AppError::validation(format!(
+            "Không thể xóa AI Agent khi còn {} bản cài đặt đang quản lý. Hãy gỡ cài đặt trước.",
+            active_cnt
+        )));
+    }
+
+    let name: String = conn.query_row(
+        "SELECT display_name FROM agents WHERE agent_uuid=?1",
+        [agent_uuid],
+        |r| r.get(0),
+    )?;
+    let mut keys = {
+        let mut stmt = conn.prepare(
+            "SELECT physical_key FROM agent_consumers WHERE agent_uuid=?1
+             UNION SELECT physical_key FROM observations WHERE root_uuid IN
+             (SELECT root_uuid FROM scan_roots WHERE agent_uuid=?1)",
+        )?;
+        let rows = stmt.query_map([agent_uuid], |r| r.get::<_, String>(0))?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    // Deletion must also work for disabled/unavailable roots. Read only this
+    // Agent's stored root context without requiring successful scan authorization.
+    let roots = {
+        let mut stmt = conn.prepare(
+            "SELECT global_root,'Global','' FROM agents WHERE agent_uuid=?1
+             UNION SELECT sr.canonical_path,sr.scope,COALESCE(p.canonical_path,'')
+             FROM scan_roots sr LEFT JOIN projects p ON p.project_uuid=sr.project_uuid
+             WHERE sr.agent_uuid=?1",
+        )?;
+        let rows = stmt.query_map([agent_uuid], |r| {
+            let raw: String = r.get(0)?;
+            let path = expand_user_path(&raw).unwrap_or_else(|_| PathBuf::from(&raw));
+            Ok((
+                canonicalize_best_effort(&path),
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+            ))
+        })?;
+        rows.collect::<Result<Vec<_>, _>>()?
+    };
+    let cache_keys =
+        super::scanner::invalidate_agent_sources(&conn, agent_uuid, &name, &keys, &roots)?;
+    keys.extend(cache_keys);
+    keys.sort();
+    keys.dedup();
+    conn.execute(
+        "DELETE FROM agent_consumers WHERE agent_uuid = ?1",
+        params![agent_uuid],
+    )?;
+    conn.execute(
+        "DELETE FROM scan_roots WHERE agent_uuid = ?1",
+        params![agent_uuid],
+    )?;
+    conn.execute(
+        "DELETE FROM agents WHERE agent_uuid = ?1",
+        params![agent_uuid],
+    )?;
+    for key in keys {
+        let names: Vec<String> = {
+            let mut stmt = conn.prepare("SELECT DISTINCT a.display_name FROM agent_consumers ac
+                JOIN agents a ON a.agent_uuid=ac.agent_uuid WHERE ac.physical_key=?1 ORDER BY a.display_name")?;
+            let rows = stmt.query_map([&key], |r| r.get(0))?;
+            rows.collect::<Result<_, _>>()?
+        };
+        if names.is_empty() {
+            conn.execute("DELETE FROM observations WHERE physical_key=?1", [&key])?;
+        } else {
+            conn.execute(
+                "UPDATE observations SET agents_json=?1 WHERE physical_key=?2",
+                params![serde_json::to_string(&names)?, key],
+            )?;
+        }
+        conn.execute(
+            "DELETE FROM physical_installations WHERE physical_key=?1
+             AND ownership IN ('unmanaged','protected') AND owner_skill_uuid IS NULL
+             AND NOT EXISTS(SELECT 1 FROM agent_consumers WHERE physical_key=?1)
+             AND NOT EXISTS(SELECT 1 FROM observations WHERE physical_key=?1)",
+            [key],
+        )?;
+    }
+    conn.execute("INSERT INTO logs(timestamp,op_type,title,message) VALUES (?1,'agent_delete','Đã xóa AI Agent tùy chỉnh',?2)",
+        params![chrono::Utc::now().to_rfc3339(), agent_uuid])?;
+    conn.commit()?;
+    Ok(())
+}
+
+/// Lists all registered scan roots (projects and custom roots).
+pub fn scan_roots_list(db: &Database) -> AppResult<Vec<ScanRootDto>> {
+    let conn = db.conn.lock().unwrap();
+    let mut stmt = conn.prepare(
+        "SELECT sr.root_uuid, sr.agent_uuid, a.display_name, sr.scope, sr.project_uuid, sr.canonical_path, sr.enabled, sr.permission_state
+         FROM scan_roots sr
+         JOIN agents a ON a.agent_uuid = sr.agent_uuid
+         ORDER BY sr.scope ASC, a.display_name ASC, sr.canonical_path ASC",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            Ok(ScanRootDto {
+                root_uuid: r.get(0)?,
+                agent_uuid: r.get(1)?,
+                agent_name: r.get(2)?,
+                scope: r.get(3)?,
+                project_uuid: r.get(4)?,
+                canonical_path: r.get(5)?,
+                enabled: r.get::<_, i64>(6)? != 0,
+                permission_state: r.get(7)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+/// Adds an authorized project directory or explicit scan root (§7.1, §16.2).
+pub fn scan_root_add(
+    db: &Database,
+    raw_path: &str,
+    scope: &str,
+    agent_uuid: Option<&str>,
+) -> AppResult<Vec<ScanRootDto>> {
+    let expanded = expand_user_path(raw_path.trim())?;
+    let canonical = canonicalize_best_effort(&expanded);
+    if is_forbidden_system_root(&canonical) {
+        return Err(AppError::validation("Không thể thêm thư mục hệ thống làm phạm vi quét."));
+    }
+    let canonical_str = canonical.to_string_lossy().to_string();
+    let now = Utc::now().to_rfc3339();
+
+    let mut guard = db.conn.lock().unwrap();
+    let conn = guard.transaction()?;
+    let mut added = Vec::new();
+
+    if scope == "Project" {
+        let project_name = canonical
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("project")
+            .to_string();
+        let existing_proj: Option<String> = conn
+            .query_row(
+                "SELECT project_uuid FROM projects WHERE canonical_path = ?1",
+                params![canonical_str],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let project_uuid = match existing_proj {
+            Some(id) => id,
+            None => {
+                let id = uuid::Uuid::new_v4().to_string();
+                conn.execute(
+                    "INSERT INTO projects (project_uuid, display_name, canonical_path, created_at) VALUES (?1, ?2, ?3, ?4)",
+                    params![id, project_name, canonical_str, now],
+                )?;
+                id
+            }
+        };
+
+        // Attach project skill subdirs for built-in (or selected) agents that support Project scope
+        let mut stmt = conn.prepare(
+            "SELECT agent_uuid, adapter_key, display_name, capabilities_json FROM agents",
+        )?;
+        let agents: Vec<(String, String, String, String)> = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+            .collect::<Result<Vec<_>, _>>()?;
+
+        for (aid, akey, aname, caps) in agents {
+            if let Some(target_aid) = agent_uuid {
+                if target_aid != aid {
+                    continue;
+                }
+            }
+            let supports = serde_json::from_str::<serde_json::Value>(&caps)
+                .ok()
+                .and_then(|v| v.get("supports_project").and_then(|b| b.as_bool()))
+                .unwrap_or(false);
+            if !supports {
+                continue;
+            }
+            let Some(sub) = project_subdir_for_adapter(&akey, &caps) else {
+                continue;
+            };
+            let root_path = project_root(&canonical, &sub)?;
+            let root_str = root_path.to_string_lossy().to_string();
+            if conn.query_row(
+                "SELECT EXISTS(SELECT 1 FROM scan_roots WHERE agent_uuid=?1 AND canonical_path=?2)",
+                params![aid, root_str],
+                |r| r.get::<_, bool>(0),
+            )? {
+                continue;
+            }
+            let root_uuid = uuid::Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT OR IGNORE INTO scan_roots (root_uuid, agent_uuid, scope, project_uuid, canonical_path, enabled, permission_state)
+                 VALUES (?1, ?2, 'Project', ?3, ?4, 1, 'ok')",
+                params![root_uuid, aid, project_uuid, root_str],
+            )?;
+            added.push(ScanRootDto {
+                root_uuid,
+                agent_uuid: aid,
+                agent_name: aname,
+                scope: "Project".into(),
+                project_uuid: Some(project_uuid.clone()),
+                canonical_path: root_str,
+                enabled: true,
+                permission_state: "ok".into(),
+            });
+        }
+    } else {
+        let target_aid = match agent_uuid {
+            Some(id) => id.to_string(),
+            None => conn
+                .query_row("SELECT agent_uuid FROM agents ORDER BY is_custom ASC LIMIT 1", [], |r| {
+                    r.get::<_, String>(0)
+                })?,
+        };
+        let aname: String = conn.query_row(
+            "SELECT display_name FROM agents WHERE agent_uuid = ?1",
+            params![target_aid],
+            |r| r.get(0),
+        )?;
+        if conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM scan_roots WHERE agent_uuid=?1 AND canonical_path=?2)",
+            params![target_aid, canonical_str],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Ok(added);
+        }
+        let root_uuid = uuid::Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT OR IGNORE INTO scan_roots (root_uuid, agent_uuid, scope, project_uuid, canonical_path, enabled, permission_state)
+             VALUES (?1, ?2, 'Global', NULL, ?3, 1, 'ok')",
+            params![root_uuid, target_aid, canonical_str],
+        )?;
+        added.push(ScanRootDto {
+            root_uuid,
+            agent_uuid: target_aid,
+            agent_name: aname,
+            scope: "Global".into(),
+            project_uuid: None,
+            canonical_path: canonical_str,
+            enabled: true,
+            permission_state: "ok".into(),
+        });
+    }
+    conn.commit()?;
+    drop(guard);
+
+    db.append_log("scan_root_add", "Đã thêm thư mục quét", raw_path)?;
+    Ok(added)
+}
+
+pub fn scan_root_remove(db: &Database, root_uuid: &str) -> AppResult<()> {
+    let conn = db.conn.lock().unwrap();
+    let changed = conn.execute("DELETE FROM scan_roots WHERE root_uuid = ?1", params![root_uuid])?;
+    if changed == 0 {
+        return Err(AppError::not_found("Không tìm thấy thư mục quét cần xóa."));
+    }
+    Ok(())
+}
+
+/// Resolves all physical roots to scan (including built-in shared/read-only roots, custom Global roots GAP-04, and project roots).
+pub fn collect_authorized_scan_roots(
+    db: &Database,
+    filter_agent_uuids: Option<&[String]>,
+    include_projects: bool,
+) -> AppResult<Vec<AgentRootSpec>> {
+    let conn = db.conn.lock().unwrap();
+    authorized_roots(&conn, filter_agent_uuids, include_projects)
+}
+
+pub(crate) fn authorized_roots(
+    conn: &rusqlite::Connection,
+    filter_agent_uuids: Option<&[String]>,
+    include_projects: bool,
+) -> AppResult<Vec<AgentRootSpec>> {
+    let mut stmt = conn.prepare(
+        "SELECT agent_uuid, adapter_key, display_name, global_root, is_custom, capabilities_json FROM agents",
+    )?;
+    let agents: Vec<(String, String, String, String, bool, String)> = stmt
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get::<_, i64>(4)? != 0,
+                r.get(5)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let filter_set: Option<HashSet<String>> =
+        filter_agent_uuids.map(|s| s.iter().cloned().collect());
+
+    let mut specs = Vec::new();
+    let mut seen_key: HashSet<(String, String)> = HashSet::new();
+
+    for (aid, akey, aname, groot, _is_custom, _caps) in &agents {
+        if let Some(ref fs) = filter_set {
+            if !fs.is_empty() && !fs.contains(aid) && !fs.contains(akey) && !fs.contains(aname) {
+                continue;
+            }
+        }
+        let primary = canonicalize_best_effort(
+            &expand_user_path(groot).unwrap_or_else(|_| PathBuf::from(groot)),
+        );
+        if seen_key.insert((aid.clone(), primary.to_string_lossy().to_string())) {
+            specs.push(AgentRootSpec {
+                agent_uuid: aid.clone(),
+                adapter_key: akey.clone(),
+                agent_name: aname.clone(),
+                path: primary,
+                scope: "Global".into(),
+                project_uuid: None,
+                project_path: String::new(),
+                location_type: "personal".into(),
+                read_only: false,
+                root_uuid: None,
+            });
+        }
+
+        // Secondary shared / system roots per §16.2
+        let extra: Vec<(&str, &str, bool)> = match akey.as_str() {
+            "codex" => vec![("/etc/codex/skills", "system", true)],
+            "opencode" => vec![
+                ("~/.claude/skills", "personal", false),
+                ("~/.agents/skills", "personal", false),
+            ],
+            "gemini-cli" => vec![("~/.agents/skills", "personal", false)],
+            _ => vec![],
+        };
+        for (raw, loc_type, ro) in extra {
+            let p = canonicalize_best_effort(
+                &expand_user_path(raw).unwrap_or_else(|_| PathBuf::from(raw)),
+            );
+            if seen_key.insert((aid.clone(), p.to_string_lossy().to_string())) {
+                specs.push(AgentRootSpec {
+                    agent_uuid: aid.clone(),
+                    adapter_key: akey.clone(),
+                    agent_name: aname.clone(),
+                    path: p,
+                    scope: "Global".into(),
+                    project_uuid: None,
+                    project_path: String::new(),
+                    location_type: loc_type.into(),
+                    read_only: ro,
+                    root_uuid: None,
+                });
+            }
+        }
+    }
+
+    // Registered scan_roots (custom roots & authorized projects)
+    let mut rstmt = conn.prepare(
+        "SELECT sr.root_uuid, sr.agent_uuid, a.adapter_key, a.display_name, sr.scope, sr.project_uuid,
+                COALESCE(p.canonical_path, ''), sr.canonical_path
+         FROM scan_roots sr
+         JOIN agents a ON a.agent_uuid = sr.agent_uuid
+         LEFT JOIN projects p ON p.project_uuid = sr.project_uuid
+         WHERE sr.enabled = 1",
+    )?;
+    let reg_rows: Vec<(String, String, String, String, String, Option<String>, String, String)> = rstmt
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+                r.get(6)?,
+                r.get(7)?,
+            ))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+
+    for (root_uuid, aid, akey, aname, scope, proj_uuid, proj_path, cpath) in reg_rows {
+        if scope == "Project" && !include_projects {
+            continue;
+        }
+        if let Some(ref fs) = filter_set {
+            if !fs.is_empty() && !fs.contains(&aid) && !fs.contains(&akey) && !fs.contains(&aname) {
+                continue;
+            }
+        }
+        let p = canonicalize_best_effort(
+            &expand_user_path(&cpath).unwrap_or_else(|_| PathBuf::from(&cpath)),
+        );
+        if scope == "Project"
+            && (proj_path.is_empty()
+                || !p.starts_with(Path::new(&proj_path))
+                || p == Path::new(&proj_path))
+        {
+            return Err(AppError::validation(
+                "Thư mục quét nằm ngoài Project đã chọn.",
+            ));
+        }
+        if seen_key.insert((aid.clone(), p.to_string_lossy().to_string())) {
+            specs.push(AgentRootSpec {
+                agent_uuid: aid,
+                adapter_key: akey,
+                agent_name: aname,
+                path: p,
+                scope,
+                project_uuid: proj_uuid,
+                project_path: proj_path,
+                location_type: "personal".into(),
+                read_only: false,
+                root_uuid: Some(root_uuid),
+            });
+        }
+    }
+
+    Ok(specs)
+}
+
+/// Reads `~/.codex/config.toml` strictly READ-ONLY to identify disabled skills (§16.2, AC69).
+/// Never modifies config.toml.
+pub fn read_codex_disabled_skills(codex_config_override: Option<&Path>) -> HashSet<String> {
+    let mut disabled = HashSet::new();
+    let config_path = match codex_config_override {
+        Some(p) => p.to_path_buf(),
+        None => match expand_user_path("~/.codex/config.toml") {
+            Ok(p) => p,
+            Err(_) => return disabled,
+        },
+    };
+    let Ok(content) = fs::read_to_string(&config_path) else {
+        return disabled;
+    };
+    let Ok(value) = toml::from_str::<toml::Value>(&content) else {
+        return disabled;
+    };
+    if let Some(entries) = value
+        .get("skills")
+        .and_then(|s| s.get("config"))
+        .and_then(|c| c.as_array())
+    {
+        for entry in entries {
+            let enabled = entry
+                .get("enabled")
+                .and_then(|b| b.as_bool())
+                .unwrap_or(true);
+            let key = if let Some(path) = entry.get("path").and_then(|v| v.as_str()) {
+                expand_user_path(path).ok().map(|p| canonicalize_best_effort(&p).to_string_lossy().into_owned())
+            } else {entry.get("name").and_then(|v|v.as_str()).map(|name|name.trim().to_lowercase())};
+            if let Some(key) = key {
+                if enabled {disabled.remove(&key);} else {disabled.insert(key);}
+            }
+        }
+    }
+    disabled
+}
+
+/// Checks if a directory path is considered protected/read-only per §16.2 & §16.3.
+pub fn is_protected_path(path: &Path, explicit_read_only: bool) -> (bool, &'static str) {
+    if explicit_read_only {
+        return (true, "system");
+    }
+    let lower = format!("{}/", path.to_string_lossy().to_lowercase());
+    if lower.starts_with("/private/etc/codex/")
+        || lower.starts_with("/etc/codex/")
+        || lower.starts_with("/library/")
+    {
+        return (true, "system");
+    }
+    if lower.contains("/plugins/") || lower.contains("/extensions/") {
+        return (true, "plugin");
+    }
+    if lower.contains("/enterprise/") || lower.contains("/managed/") {
+        return (true, "enterprise");
+    }
+    if lower.contains("/bundled/") || lower.contains("/builtin/") {
+        return (true, "bundled");
+    }
+    // Check OS read-only permission on the directory or its parent
+    if let Ok(meta) = fs::metadata(path) {
+        if meta.permissions().readonly() {
+            return (true, "system");
+        }
+    } else if let Some(parent) = path.parent() {
+        if let Ok(meta) = fs::metadata(parent) {
+            if meta.permissions().readonly() {
+                return (true, "system");
+            }
+        }
+    }
+    (false, "personal")
+}
+
+/// Lists all tracked physical installations joined with agent consumers (including orphan installs after purge §22.3).
+pub fn installations_list(db: &Database) -> AppResult<Vec<InstallRecordDto>> {
+    let conn = db.conn.lock().unwrap();
+    let mut stmt = conn.prepare(
+        "SELECT pi.physical_key, pi.canonical_path, pi.owner_skill_uuid, pi.owner_snapshot_name,
+                ac.agent_uuid, a.display_name, ac.scope, ac.project_uuid, COALESCE(p.canonical_path, ''),
+                pi.ownership, pi.presence, pi.integrity, pi.safety, ac.availability, pi.observed_hash
+         FROM physical_installations pi
+         JOIN agent_consumers ac ON ac.physical_key = pi.physical_key
+         JOIN agents a ON a.agent_uuid = ac.agent_uuid
+         LEFT JOIN projects p ON p.project_uuid = ac.project_uuid
+         WHERE pi.presence != 'uninstalled'
+         ORDER BY a.display_name ASC, pi.canonical_path ASC",
+    )?;
+    let rows = stmt
+        .query_map([], |r| {
+            let integrity: String = r.get(11)?;
+            let presence: String = r.get(10)?;
+            let safety: String = r.get(12)?;
+            let status = if presence != "present" || safety != "valid" || integrity == "modified" {
+                "conflict".to_string()
+            } else if integrity == "old" {
+                "update".to_string()
+            } else {
+                "ok".to_string()
+            };
+            Ok(InstallRecordDto {
+                physical_key: r.get(0)?,
+                canonical_path: r.get(1)?,
+                owner_skill_uuid: r.get(2)?,
+                owner_snapshot_name: r.get(3)?,
+                agent_uuid: r.get(4)?,
+                agent_name: r.get(5)?,
+                scope: r.get(6)?,
+                project_uuid: r.get(7)?,
+                project_path: r.get(8)?,
+                ownership: r.get(9)?,
+                presence,
+                integrity,
+                safety,
+                availability: r.get(13)?,
+                observed_hash: r.get(14)?,
+                status,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(rows)
+}
+
+#[cfg(test)]
+mod review_regressions {
+    use super::*;
+    #[test]
+    fn rename_preserves_custom_roots_and_project_capabilities() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Database::open(&tmp.path().join("db")).unwrap();
+        let input = AgentSaveInput {
+            agent_uuid: None,
+            display_name: "QA".into(),
+            global_root: tmp.path().join("agent").to_string_lossy().into_owned(),
+            supports_project: true,
+            project_subdir: Some(".qa/skills".into()),
+        };
+        let agent = agent_save(&db, input.clone()).unwrap();
+        let extra = tmp.path().join("other");
+        let add = || {
+            scan_root_add(
+                &db,
+                extra.to_str().unwrap(),
+                "Global",
+                Some(&agent.agent_uuid),
+            )
+            .unwrap()
+        };
+        assert_eq!(add().len(), 1);
+        assert!(add().is_empty());
+        let edited = agent_save(
+            &db,
+            AgentSaveInput {
+                agent_uuid: Some(agent.agent_uuid.clone()),
+                display_name: "Renamed".into(),
+                project_subdir: None,
+                ..input
+            },
+        )
+        .unwrap();
+        assert!(edited.supports_project);
+        assert_eq!(
+            scan_roots_list(&db)
+                .unwrap()
+                .iter()
+                .filter(|r| r.agent_uuid == agent.agent_uuid)
+                .count(),
+            2
+        );
+        let project = tmp.path().canonicalize().unwrap().join("project");
+        fs::create_dir(&project).unwrap();
+        std::os::unix::fs::symlink(tmp.path(), project.join("outside")).unwrap();
+        for sub in ["../outside", "/outside", "outside/skills"] {
+            assert!(project_root(&project, sub).is_err());
+        }
+        assert_eq!(
+            project_root(&project, ".qa/skills").unwrap(),
+            project.join(".qa/skills")
+        );
+    }
+}
