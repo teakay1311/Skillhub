@@ -34,7 +34,7 @@ shasum -a 256 Skillhub_0.1.0_universal.dmg
 - **Dữ liệu:** nhập/xuất ZIP, sao lưu và khôi phục thư viện.
 - **An toàn khi thao tác:** xem trước thay đổi, kiểm tra nội dung nhạy cảm và bảo vệ vị trí chỉ đọc.
 
-Mã nguồn có hỗ trợ đồng bộ Google Drive. Chức năng này cần cấu hình Google OAuth Desktop riêng khi build; **DMG v0.1.0 không kèm cấu hình đăng nhập Google**. Các chức năng quản lý Skill cục bộ dùng được độc lập.
+Mã nguồn v0.1.1 có cấu hình đăng nhập Google cho bản phân phối chính thức. **DMG v0.1.0 trên GitHub Releases chưa có cấu hình này**. Khi dùng bản v0.1.1 được đóng gói chính thức, người dùng không phải nhập Client ID hoặc thiết lập biến môi trường. Các chức năng quản lý Skill cục bộ dùng được độc lập. Xem [cấu hình OAuth](docs/google-oauth.md) và [chính sách quyền riêng tư](https://skillhub-desktop-1311.web.app/privacy.html).
 
 ## Giao diện
 
@@ -65,6 +65,14 @@ Build DMG Universal:
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 APPLE_SIGNING_IDENTITY=- pnpm tauri build --target universal-apple-darwin --bundles dmg -- --locked
 ```
+
+Để build bản phân phối chính thức có đầy đủ Google OAuth Desktop, dùng JSON Desktop client của project Skillhub đã tải từ Google Console:
+
+```sh
+python3 scripts/build-macos-release.py /duong/dan/client.json
+```
+
+Script kiểm tra đúng Client ID/project và truyền cấu hình bằng môi trường tiến trình build. Giữ JSON ngoài kho mã nguồn; không commit file này hoặc token người dùng. Client secret của Desktop client được đóng gói trong binary để Google chấp nhận token exchange/refresh; nó không phải cơ chế giữ bí mật trên thiết bị người dùng. Các bản fork cần dùng cấu hình OAuth riêng. Xem [chi tiết cấu hình](docs/google-oauth.md).
 
 Kiểm tra mã nguồn:
 

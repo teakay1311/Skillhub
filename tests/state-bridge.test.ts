@@ -724,3 +724,24 @@ it('preserves drafts while refreshing pending conflict and defaults legacy statu
   delete dto.sync_account.pending_conflict;
   expect(bootstrapDtoToAppState(dto, state).cloud.conflict).toBe(false);
 });
+
+it('Google sign-in follows packaged OAuth capability without exposing setup variables', () => {
+  for (const configured of [false, true]) {
+    const dto = makeEmptyBootstrap();
+    dto.capabilities.google_oauth_configured = configured;
+    const state = bootstrapDtoToAppState(dto);
+    state.modal = 'cloudLogin';
+    state.draft = {};
+    const html = renderToStaticMarkup(
+      React.createElement(
+        AppContext.Provider,
+        { value: { state, closeModal: () => {} } as unknown as AppActions },
+        React.createElement(ModalHost),
+      ),
+    );
+    expect(html).toContain('Tiếp tục với Google');
+    expect(html.includes('disabled=""')).toBe(!configured);
+    expect(html.includes('Vui lòng cập nhật ứng dụng')).toBe(!configured);
+    expect(html).not.toContain('SKILL_MANAGER_GOOGLE_CLIENT_ID');
+  }
+});

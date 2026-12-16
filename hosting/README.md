@@ -24,7 +24,7 @@ Chạy lệnh từ thư mục gốc dự án. Cấu hình khóa đúng site; kh�
 
 ## Google Auth Platform
 
-Website đã được công bố không đồng nghĩa OAuth đã ở Production hoặc đã được Google xác minh. Lần quan sát Console ngày 16/12/2026 vẫn hiển thị **Testing**, đối tượng **External** và yêu cầu hoàn thiện Branding. Công cụ giao diện hiện có đọc được Console nhưng không cung cấp thao tác nhấn/lưu cho các trường web này.
+Website đã được công bố không đồng nghĩa OAuth đã được Google xác minh. Sau khi chủ dự án lưu cấu hình ngày 16/12/2026, đã đọc lại Console xác nhận **In production / External** và đủ 4 quyền không nhạy cảm. Verification Center xác nhận các quyền này không cần xác minh quyền nhạy cảm/hạn chế. Branding đã trả **Your branding is not being shown to users**; còn cần đọc **View issues** để biết nguyên nhân. Công cụ giao diện hiện có đọc được Console nhưng không cung cấp thao tác nhấn/lưu cho các trường web này. Chưa ghi nhận Google duyệt xác minh thương hiệu.
 
 Giá trị để nhập ở Branding:
 

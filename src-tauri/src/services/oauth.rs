@@ -16,6 +16,8 @@ use crate::core::error::{AppError, AppResult};
 use crate::services::token_store::{TokenBundle, TokenStore};
 
 pub const GOOGLE_DRIVE_APPDATA_SCOPE: &str = "https://www.googleapis.com/auth/drive.appdata";
+// Desktop client IDs are public app identifiers, not user credentials.
+const BUNDLED_GOOGLE_CLIENT_ID: &str = include_str!("../../google-oauth-client-id.txt");
 
 #[derive(Debug, Clone)]
 pub struct OAuthConfig {
@@ -33,6 +35,19 @@ fn configured_secret(runtime: Option<&str>, compiled: Option<&str>) -> Option<St
         .or(compiled)
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+fn configured_client_id(
+    runtime: Option<&str>,
+    compiled: Option<&str>,
+    bundled: &str,
+) -> Option<String> {
+    [runtime, compiled, Some(bundled)]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|id| !id.is_empty())
         .map(str::to_owned)
 }
 
@@ -64,17 +79,16 @@ where
 
 impl OAuthConfig {
     pub fn from_env() -> AppResult<Self> {
-        let client_id = std::env::var("SKILL_MANAGER_GOOGLE_CLIENT_ID")
-            .ok()
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| option_env!("SKILL_MANAGER_GOOGLE_CLIENT_ID").map(str::to_owned))
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                AppError::validation(
-                    "Chưa cấu hình SKILL_MANAGER_GOOGLE_CLIENT_ID cho Google OAuth Desktop.",
-                )
-            })?;
+        let client_id = configured_client_id(
+            std::env::var("SKILL_MANAGER_GOOGLE_CLIENT_ID").ok().as_deref(),
+            option_env!("SKILL_MANAGER_GOOGLE_CLIENT_ID"),
+            BUNDLED_GOOGLE_CLIENT_ID,
+        )
+        .ok_or_else(|| {
+            AppError::validation(
+                "Chưa cấu hình SKILL_MANAGER_GOOGLE_CLIENT_ID cho Google OAuth Desktop.",
+            )
+        })?;
         let client_secret = configured_secret(
             std::env::var("SKILL_MANAGER_GOOGLE_CLIENT_SECRET").ok().as_deref(),
             option_env!("SKILL_MANAGER_GOOGLE_CLIENT_SECRET"),
@@ -793,6 +807,26 @@ pub fn hostname_fallback() -> String {
 #[cfg(test)]
 mod ag_callback_tests {
     use super::*;
+    #[test]
+    fn bundled_client_id_and_existing_overrides() {
+        assert_eq!(
+            configured_client_id(None, None, " desktop-client \n"),
+            Some("desktop-client".into())
+        );
+        assert_eq!(
+            configured_client_id(Some(" runtime "), Some("compiled"), "bundled"),
+            Some("runtime".into())
+        );
+        assert_eq!(
+            configured_client_id(Some(" "), Some(" compiled "), "bundled"),
+            Some("compiled".into())
+        );
+        assert_eq!(
+            configured_client_id(Some(" "), Some("\n"), " bundled "),
+            Some("bundled".into())
+        );
+        assert_eq!(configured_client_id(None, None, "\n"), None);
+    }
     #[test]
     fn secret_precedence() {
         assert_eq!(

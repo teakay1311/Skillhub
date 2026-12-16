@@ -93,7 +93,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
           </Note>
           {s.productionMode && !oauthConfigured ? (
             <Note>
-              Chưa cấu hình biến môi trường SKILL_MANAGER_GOOGLE_CLIENT_ID cho OAuth Desktop.
+              Đăng nhập Google chưa sẵn sàng trong bản cài đặt này. Vui lòng cập nhật ứng dụng.
             </Note>
           ) : null}
           <Button

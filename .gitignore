@@ -19,3 +19,4 @@ firebase-debug.log*
 *.pem
 *.p12
 *.p8
+client_secret*.json
