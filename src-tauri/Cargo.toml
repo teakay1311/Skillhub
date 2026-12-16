@@ -4,6 +4,8 @@ version = "0.1.0"
 description = "Skill Manager Desktop App (V9 2.1)"
 authors = ["Skill Manager"]
 edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/teakay1311/Skillhub"
 
 [lib]
 name = "skill_manager_lib"

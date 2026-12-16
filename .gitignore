@@ -4,3 +4,16 @@ dist-ssr
 *.local
 src-tauri/target
 .DS_Store
+
+# Generated files and release installers
+*.tsbuildinfo
+*.dmg
+*.app/
+
+# Local credentials and private data
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.p8
