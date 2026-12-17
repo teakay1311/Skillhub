@@ -1,0 +1,6 @@
+
+running 2 tests
+test services::tests_gate_b::m3_final_sql_failure_then_activation_failure_keeps_recovery ... ok
+test services::tests_gate_b::m3_unverified_staging_blocks_repeated_moves_and_preserves_other_journals ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 158 filtered out; finished in 0.16s

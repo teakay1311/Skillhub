@@ -1,0 +1,188 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.33s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-281d29077f525043)
+
+running 159 tests
+test core::cas::review_regressions::full_scan_depth_and_repair ... ok
+test core::cas::tests::test_folder_slug_mismatch_rejected_ac63 ... ok
+test core::cas::tests::test_package_hash_detects_byte_change_same_size_ac67 ... ok
+test core::db::tests::test_db_init_fts5_and_journal_recovery_ac28 ... ok
+test core::fs_atomic::tests::test_atomic_publish_no_replace_and_swap_ac25_ac107 ... ok
+test core::ops::cloud_tests::publication_blocks_swap_but_not_library_reads ... ok
+test core::ops::cloud_tests::suspended_network_releases_dataset_and_rejects_late_result ... ok
+test core::sync_migration::tests::migration_failure_rolls_back_schema_and_keeps_full_recovery ... ok
+test core::sync_migration::tests::migration_preserves_linked_rows_and_is_idempotent ... ok
+test core::sync_migration::tests::pending_operation_prevents_migration ... ok
+test core::validation::tests::test_github_url_parsing_ac35 ... ok
+test core::validation::tests::test_secret_scanner_and_redaction_ac08 ... ok
+test core::validation::tests::test_slug_validation_ac61 ... ok
+test core::validation::tests::test_yaml_multiline_and_extended_fields_ac13_ac62 ... ok
+test services::agents::review_regressions::rename_preserves_custom_roots_and_project_capabilities ... ok
+test services::bench_m1_suite::bench_m1 ... ignored
+test services::cloud_sync::review_regressions::common_revision_across_unequal_depths ... ok
+test services::cloud_sync::review_regressions::compare_assets_and_unicode_limits ... ok
+test services::cloud_sync::review_regressions::group_collision_swap_and_download_exclusions ... ok
+test services::cloud_sync::review_regressions::ic1_checkpoint_rejects_new_heads_and_disappearing_ack_before_commit ... ok
+test services::cloud_sync::review_regressions::merge_distinct_fields_and_restore_losing_group ... ok
+test services::cloud_sync::review_regressions::rejected_cloud_archive_leaves_no_staging ... ok
+test services::cloud_sync::review_regressions::revision_tracks_effective_fields_once_and_exclusions_only_once ... ok
+test services::cloud_sync::review_regressions::source_merge_distinguishes_absence_from_removal ... ok
+test services::cloud_sync::review_regressions::stable_copy_and_delete_choice ... ok
+test services::cloud_sync::review_regressions::verified_local_repair_and_missing_legacy_backup ... ok
+test services::completion_tests::completion_cache_v1_legacy_and_bad_payload ... ok
+test services::completion_tests::completion_delete_autolinked_orphan_and_reject_unsupported_project ... ok
+test services::completion_tests::completion_external_symlink_is_visible_without_content ... ok
+test services::completion_tests::completion_late_library_edit_and_failed_draft_keep_existing_data ... ok
+test services::completion_tests::completion_long_draft_roundtrip ... ok
+test services::completion_tests::completion_replace_preserves_metadata_and_rolls_back_fts_failure ... ok
+test services::completion_tests::completion_sensitive_batch_and_late_secret_never_publish ... ok
+test services::completion_tests::completion_stale_trash_and_purge_cannot_be_adopted ... ok
+test services::completion_tests::completion_symlink_aliases_cache_revoke_and_inspection_boundary ... ok
+test services::completion_tests::followup_cancelled_root_and_legacy_error_replay_remain_local ... ok
+test services::completion_tests::followup_corrupt_registry_is_local_and_explicit_rescan_recovers ... ok
+test services::completion_tests::followup_failed_root_warning_survives_other_agent_scan ... ok
+test services::completion_tests::followup_late_scan_cannot_replace_newer_registry_or_clear_error ... ok
+test services::completion_tests::followup_missing_direct_install_retains_reinstall_relationships ... ok
+test services::completion_tests::followup_multiple_bindings_and_removed_root_keep_correct_consumer_state ... ok
+test services::completion_tests::followup_registry_survives_uninstalling_old_target_and_deleting_alias_agent ... ok
+test services::completion_tests::followup_removed_alias_reconciles_consumers_without_poisoning_direct_target ... ok
+test services::completion_tests::followup_retargeted_alias_blocks_update_and_uninstall_of_new_target ... ok
+test services::completion_tests::followup_scan_reconciliation_failure_rolls_back_linked_data ... ok
+test services::completion_tests::followup_unreadable_child_keeps_failure_local_to_its_physical_target ... ok
+test services::completion_tests::postreview_consumer_reconciliation_preserves_other_projects_and_failed_roots ... ok
+test services::completion_tests::postreview_empty_or_legacy_checkpoint_cannot_clear_global_warning ... ok
+test services::completion_tests::postreview_historical_direct_and_ambiguous_consumers_keep_unknown_intent ... ok
+test services::completion_tests::postreview_removed_root_does_not_keep_phantom_consumer ... ok
+test services::completion_tests::postreview_rescan_checkpoint_preserves_new_causes_and_configuration_changes ... ok
+test services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery ... ok
+test services::completion_tests::postreview_unscoped_warning_write_is_atomic ... ok
+test services::completion_tests::review_fix_acl_denial_and_swapped_skill_md_hide_cached_content ... ok
+test services::completion_tests::review_fix_alias_agent_deletion_update_and_policy_migration ... ok
+test services::completion_tests::review_fix_corrupt_policy_blocks_only_its_installation ... ok
+test services::completion_tests::review_fix_effective_read_permission_for_v1_and_v2_cache ... ok
+test services::completion_tests::review_fix_historical_invalidation_and_empty_roots_have_precise_scope ... ok
+test services::completion_tests::review_fix_invalidated_latest_never_falls_back ... ok
+test services::completion_tests::review_fix_legacy_lost_grant_is_not_inferred_from_owner ... ok
+test services::completion_tests::review_fix_legacy_missing_bindings_keep_consumer_source_context ... ok
+test services::completion_tests::review_fix_partial_scan_retains_alias_protection_and_grant ... ok
+test services::completion_tests::review_fix_policy_write_failure_rolls_back_swap_and_relationships ... ok
+test services::completion_tests::review_fix_scoped_rescan_preserves_independent_import_and_watcher_warning ... ok
+test services::completion_tests::review_fix_v1_source_history_can_be_rescanned_and_preserves_grant ... ok
+test services::fix_regressions::archived_backup_is_available_and_restorable_without_connection ... ok
+test services::fix_regressions::bug46_deleting_auto_linked_agent_cleans_only_unshared_rows ... ok
+test services::fix_regressions::bug59_project_for_global_only_agent_rolls_back_without_false_success ... ok
+test services::fix_regressions::bug_r2_01_unicode_draft_copy_survives_backup_restore_and_storage_move ... ok
+test services::fix_regressions::bug_r2_02_replace_fts_preserves_live_name_and_description_override ... ok
+test services::fix_regressions::bug_r2_02_stale_adoption_never_mutates_trash_purged_or_changed_target ... ok
+test services::fix_regressions::ic1_missing_acknowledged_revision_waits_without_rollback ... ok
+test services::fix_regressions::ic2_reset_never_regresses_acknowledged_epoch ... ok
+test services::fix_regressions::ic3_failed_backup_never_replaces_local_groups ... ok
+test services::fix_regressions::ic3_full_snapshot_change_requires_new_review_even_if_sync_signature_is_unchanged ... ok
+test services::fix_regressions::ic3_interrupted_publication_reuses_one_backup_after_restart ... ok
+test services::fix_regressions::ic3_metadata_only_replacement_has_restorable_full_backup ... ok
+test services::fix_regressions::ic4_tilde_and_inverse_overlap_are_rejected ... ok
+test services::fix_regressions::ic5_oversized_transport_rejected_before_staging_allocation ... ok
+test services::fix_regressions::related_agent_update_trash_purge_preserves_disk_and_exact_identity ... ok
+test services::folder_tests::descriptor_pin_disconnect_and_selection_overlap ... ok
+test services::folder_tests::immutable_publication_retry_and_cancel_are_idempotent ... ok
+test services::folder_tests::missing_parent_package_and_corruption_never_apply_or_publish ... ok
+test services::folder_tests::replica_concurrent_edits_review_and_backup_restore_converge ... ok
+test services::folder_tests::replica_roundtrip_preserves_ids_hash_group_draft_and_no_agent_install ... ok
+test services::folder_tests::reset_resume_offline_device_and_future_epoch_are_safe ... ok
+test services::folder_tests::simultaneous_reset_uses_uuid_tie_break_and_rejects_regression ... ok
+test services::installer::journal_regressions::interrupted_swap_and_uninstall_restore_old_package ... ok
+test services::installer::replacement_regression::unmanaged_replacement_checks_actual_owner_and_confirmation ... ok
+test services::marketplace::category_tests::metadata_and_cached_categories_follow_section_16_5 ... ok
+test services::marketplace::review_regressions::raw_segments_and_removed_cache ... ok
+test services::tests_gate_b::a1_invalidation_rollback_and_busy_publication ... ok
+test services::tests_gate_b::a1_real_scan_delete_reopen_rejects_candidate_and_name_reuse ... ok
+test services::tests_gate_b::a1_root_removal_is_visible_but_not_adoptable_and_publish_is_atomic ... ok
+test services::tests_gate_b::a1_scan_publication_and_delete_are_serialized ... ok
+test services::tests_gate_b::a1_shared_locations_rename_and_mixed_batch ... ok
+test services::tests_gate_b::a1_shared_physical_and_unrelated_legacy_cache_survive ... ok
+test services::tests_gate_b::ag_agent_delete_is_scoped_atomic_and_keeps_disk ... ok
+test services::tests_gate_b::ag_scanner_keeps_root_boundary_and_sensitive_guard ... ok
+test services::tests_gate_b::b1_legacy_invalidation_preserves_other_locations_and_nested_roots ... ok
+test services::tests_gate_b::b1_renamed_legacy_shared_source_cannot_revive_after_reopen_and_link ... ok
+test services::tests_gate_b::b2_bad_cache_is_unavailable_without_fallback_and_does_not_block_delete ... ok
+test services::tests_gate_b::b2_sql_read_and_write_errors_propagate_and_rollback ... ok
+test services::tests_gate_b::deleted_import_target_does_not_redirect_new_skills_or_block_replace ... ok
+test services::tests_gate_b::hreview_backup_registration_failure ... ok
+test services::tests_gate_b::hreview_live_session ... ok
+test services::tests_gate_b::hreview_managed_archives ... ok
+test services::tests_gate_b::hreview_migration_rollback_and_history ... ok
+test services::tests_gate_b::hreview_move_storage ... ok
+test services::tests_gate_b::hreview_preexisting_file ... ok
+test services::tests_gate_b::hreview_process_exit ... ok
+test services::tests_gate_b::hreview_untrusted_temp ... ok
+test services::tests_gate_b::import_backup_failure_isolated_and_sql_races_guarded ... ok
+test services::tests_gate_b::import_one_verified_archive_restores_batch_and_preserves_links ... ok
+test services::tests_gate_b::import_rejects_edited_deleted_duplicate_and_replayed_targets ... ok
+test services::tests_gate_b::k1_rollback_preserves_changed_entries ... ok
+test services::tests_gate_b::k2_cancel_commit_race ... ok
+test services::tests_gate_b::k2_lost_or_replaced_preview_and_sql_retry ... ok
+test services::tests_gate_b::l1_lost_owner_after_cleanup_failure ... ok
+test services::tests_gate_b::l2_missing_backups_without_managed_zip ... ok
+test services::tests_gate_b::l2_missing_referenced_backups_and_invalid_sources_are_blocked ... ok
+test services::tests_gate_b::l3_recheck_before_persist_preserves_source_and_external_writes ... ok
+test services::tests_gate_b::m2_guard_write_failure_and_live_recreation ... ok
+test services::tests_gate_b::m2_loss_survives_restart_new_archives_and_failed_activation ... ok
+test services::tests_gate_b::m2_no_retroactive_guard_for_legacy_empty_folder ... ok
+test services::tests_gate_b::m3_final_sql_failure_then_activation_failure_keeps_recovery ... ok
+test services::tests_gate_b::m3_unverified_staging_blocks_repeated_moves_and_preserves_other_journals ... ok
+test services::tests_gate_b::n2_only_previously_observed_absences_are_exempt ... ok
+test services::tests_gate_b::n2_returned_file_is_protected_again ... ok
+test services::tests_gate_b::n3_foreign_commit_requires_move_evidence_and_leaves_source_alone ... ok
+test services::tests_gate_b::n3_missing_preview_requires_matching_workspace_and_no_temp ... ok
+test services::tests_gate_b::n_linked_backups_allow_library_but_block_io ... ok
+test services::tests_gate_b::o1_restore_required_before_accepting_separate_absence ... ok
+test services::tests_gate_b::o2_aliases_preserve_external_destination_and_repair_fallback ... ok
+test services::tests_gate_b::o3_retention_proof_is_atomic_bound_and_consumed ... ok
+test services::tests_gate_b::qa_j_missing_preview ... ok
+test services::tests_gate_b::qa_j_rollback_foreign ... ok
+test services::tests_gate_b::qa_j_zip_payload ... ok
+test services::tests_gate_b::reinstall_missing_preserves_shared_consumers ... ok
+test services::tests_gate_b::stale_group_and_partial_moves_are_atomic ... ok
+test services::tests_gate_b::test_export_and_local_backup_restore_roundtrip ... ok
+test services::tests_gate_b::test_library_import_editor_conflict_trash_purge_orphan_ac01_to_ac114 ... ok
+test services::tests_gate_b::test_scanner_unmanaged_autolink_protected_codex_disabled_permission_denied ... ok
+test services::tests_gate_c::test_cloud_restore_exact_pairs_partial_projects_and_agent_filter ... ok
+test services::tests_gate_c::test_library_get_skill_by_uuid_and_fts_batch ... ok
+test services::tests_gate_c::test_marketplace_github_mock_index_branch_slash_status_and_download ... ok
+test services::tests_gate_c::test_marketplace_update_on_master_default_branch ... ok
+test services::tests_gate_c::test_scan_unmanaged_tracked_and_root_removal_path_component_safe ... ok
+test services::tests_gate_c::test_sync_resolve_keep_remote_updates_all_fields_and_missing_row ... ok
+test services::tests_gate_c::test_update_conflict_swap_followed_by_scan_no_unique_error ... ok
+test services::transfer::archive_tests::archive_publish_never_overwrites_and_copy_fallback_preserves_bytes ... ok
+test services::transfer::archive_tests::k1_partial_publication_and_k3_changed_archive ... ok
+test services::transfer::archive_tests::k3_insufficient_space_and_incompatible_manifest ... ok
+test services::transfer::pre_download_tests::backup_changed_snapshot_and_tampered_or_missing_zip_fail_closed ... ok
+test services::transfer::pre_download_tests::backup_retry_and_restart_reuse_the_exact_verified_archive ... ok
+test services::transfer::pre_download_tests::recorded_partial_backup_can_be_rebuilt_without_deleting_unknown_files ... ok
+test services::transfer::pre_download_tests::verified_replacement_backup_keeps_its_identity_after_storage_move ... ok
+test services::transfer::recovery_regressions::import_claim_cancel_and_interrupted_cleanup ... ok
+test services::transfer::recovery_regressions::partial_import_then_restore_damaged_store ... ok
+
+test result: ok. 158 passed; 0 failed; 1 ignored; 0 measured; 1 filtered out; finished in 23.72s
+
+     Running unittests src/main.rs (src-tauri/target/debug/deps/skill_manager-0b8d7dbc5644714f)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+     Running unittests examples/repair_local_data.rs (src-tauri/target/debug/examples/repair_local_data-4a21680fdff620e2)
+
+running 5 tests
+test tests::repair_audit_apply_repeat_rollback_and_newer_data ... ok
+test tests::repair_busy_stale_edited_and_sql_failure_are_safe ... ok
+test tests::repair_explicit_name_pause_sync_and_checksum_rollback ... ok
+test tests::repair_invalid_cache_barrier_apply_and_exact_rollback ... ok
+test tests::repair_unscoped_warning_epoch_roundtrip_with_existing_root_requirements ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.07s
+
+     Running unittests examples/verify_icloud.rs (src-tauri/target/debug/examples/verify_icloud-0d25cd4ad7f11eb3)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
