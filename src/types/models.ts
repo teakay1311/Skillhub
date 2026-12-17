@@ -89,6 +89,11 @@ export interface MarketplaceRepo {
   state: string;
   count: number;
   repoId?: string;
+  dataOrigin?: string | null;
+  snapshotBuiltAt?: string | null;
+  lastCheckedAt?: string | null;
+  nextRefreshAt?: string | null;
+  lastErrorCode?: string | null;
 }
 
 export interface MarketplaceSkill {
@@ -126,6 +131,7 @@ export interface MarketplaceState {
   repos: MarketplaceRepo[];
   catalog: MarketplaceSkill[];
   connection: MarketplaceConnection;
+  refreshing?: boolean;
   refreshed: boolean;
   limit: number;
 }

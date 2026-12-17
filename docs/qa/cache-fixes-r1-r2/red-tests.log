@@ -1,0 +1,55 @@
+   Compiling skill-manager v0.1.3 (/Users/teakay/.codex/worktrees/marketplace-ready/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.86s
+     Running unittests src/lib.rs (/Users/teakay/.codex/worktrees/release-v0.1.3/Skillhub/src-tauri/target/debug/deps/skill_manager_lib-281d29077f525043)
+
+running 5 tests
+test services::catalog_ready_tests::cache_fix_r1_eviction_resets_unusable_metadata_but_preserves_active_rate_limit ... FAILED
+test services::catalog_ready_tests::cache_fix_r1_successful_304_keeps_old_content_fresh_for_prune ... FAILED
+test services::catalog_ready_tests::cache_fix_r2_304_rechecks_representation_after_eviction_or_same_commit_fallback ... FAILED
+test services::catalog_ready_tests::cache_fix_r2_second_cache_change_is_not_success_and_keeps_current_provenance ... FAILED
+test services::catalog_ready_tests::cache_fix_reconciliation_is_atomic_idempotent_and_preserves_entries_hash_and_source_config ... FAILED
+
+failures:
+
+---- services::catalog_ready_tests::cache_fix_r1_eviction_resets_unusable_metadata_but_preserves_active_rate_limit stdout ----
+
+thread 'services::catalog_ready_tests::cache_fix_r1_eviction_resets_unusable_metadata_but_preserves_active_rate_limit' (2455034) panicked at src/services/catalog_ready_tests.rs:686:9:
+assertion failed: meta.last_checked_at.is_none() && meta.commit_etag.is_none() &&
+        meta.reference.is_none() && meta.md_blobs.is_empty()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- services::catalog_ready_tests::cache_fix_r1_successful_304_keeps_old_content_fresh_for_prune stdout ----
+
+thread 'services::catalog_ready_tests::cache_fix_r1_successful_304_keeps_old_content_fresh_for_prune' (2455035) panicked at src/services/catalog_ready_tests.rs:662:5:
+assertion `left == right` failed: A just-verified cache is not expired content
+  left: 1
+ right: 0
+
+---- services::catalog_ready_tests::cache_fix_r2_304_rechecks_representation_after_eviction_or_same_commit_fallback stdout ----
+
+thread 'services::catalog_ready_tests::cache_fix_r2_304_rechecks_representation_after_eviction_or_same_commit_fallback' (2455036) panicked at src/services/catalog_ready_tests.rs:713:9:
+assertion `left == right` failed: 304 cannot verify a cache removed while HTTP waited
+  left: 0
+ right: 1
+
+---- services::catalog_ready_tests::cache_fix_r2_second_cache_change_is_not_success_and_keeps_current_provenance stdout ----
+
+thread 'services::catalog_ready_tests::cache_fix_r2_second_cache_change_is_not_success_and_keeps_current_provenance' (2455037) panicked at src/services/catalog_ready_tests.rs:734:93:
+called `Result::unwrap()` on an `Err` value: Elapsed(())
+
+---- services::catalog_ready_tests::cache_fix_reconciliation_is_atomic_idempotent_and_preserves_entries_hash_and_source_config stdout ----
+
+thread 'services::catalog_ready_tests::cache_fix_reconciliation_is_atomic_idempotent_and_preserves_entries_hash_and_source_config' (2455105) panicked at src/services/catalog_ready_tests.rs:760:5:
+Metadata repair failure must roll back its marker
+
+
+failures:
+    services::catalog_ready_tests::cache_fix_r1_eviction_resets_unusable_metadata_but_preserves_active_rate_limit
+    services::catalog_ready_tests::cache_fix_r1_successful_304_keeps_old_content_fresh_for_prune
+    services::catalog_ready_tests::cache_fix_r2_304_rechecks_representation_after_eviction_or_same_commit_fallback
+    services::catalog_ready_tests::cache_fix_r2_second_cache_change_is_not_success_and_keeps_current_provenance
+    services::catalog_ready_tests::cache_fix_reconciliation_is_atomic_idempotent_and_preserves_entries_hash_and_source_config
+
+test result: FAILED. 0 passed; 5 failed; 0 ignored; 0 measured; 170 filtered out; finished in 5.09s
+
+error: test failed, to rerun pass `--lib`

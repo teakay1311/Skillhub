@@ -1,0 +1,142 @@
+--- before/src-tauri/src/services/marketplace.rs
++++ after/src-tauri/src/services/marketplace.rs
+@@ -370,18 +370,18 @@
+     let client = build_http_client()?;
+     let root = db.root_path();
+     let workspace = db.get_meta("workspace_uuid")?;
+-    let targets: Vec<(String, String, Option<String>, i64)> = {
++    let targets: Vec<(String, String, i64)> = {
+         let conn = db.conn.lock().unwrap();
+-        let mut stmt=conn.prepare("SELECT repo_id,canonical_repo,etag,revision FROM catalog_repos WHERE enabled=1 AND deleted_at IS NULL AND (?1 IS NULL OR repo_id=?1)")?;
++        let mut stmt=conn.prepare("SELECT repo_id,canonical_repo,revision FROM catalog_repos WHERE enabled=1 AND deleted_at IS NULL AND (?1 IS NULL OR repo_id=?1)")?;
+         let rows = stmt
+             .query_map(params![repo_id_opt], |r| {
+-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
++                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+             })?
+             .collect::<Result<_, _>>()?;
+         rows
+     };
+     let mut first_error = None;
+-    for (repo_id, canonical_repo, previous_etag, revision) in targets {
++    for (repo_id, canonical_repo, revision) in targets {
+         let still_current = |conn: &rusqlite::Connection| -> AppResult<bool> {
+             let same:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM catalog_repos WHERE repo_id=?1 AND canonical_repo=?2 AND enabled=1 AND deleted_at IS NULL AND revision=?3)",params![repo_id,canonical_repo,revision],|r|r.get(0))?;
+             let current: Option<String> = conn
+@@ -393,20 +393,24 @@
+                 .optional()?;
+             Ok(same && current == workspace)
+         };
+-        let result:AppResult<()>=async {
++        let mut result = Ok(());
++        for attempt in 0..2 {
++            result = async {
+             validate_repo(&canonical_repo)?;
+-            let (mut meta,old_commit,complete,old_md)={
++            let (mut meta,old_commit,complete,old_md,previous_etag,cache_before)={
+                 let conn=db.conn.lock().unwrap();
+                 if !still_current(&conn)? {return Ok(());}
+                 let meta=catalog_cache::state(&conn,&repo_id)?;
+                 if meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).is_some_and(|t|t>Utc::now()) && meta.last_error_code.as_deref()==Some("RATE_LIMITED") {
+                     return Err(AppError::network("RATE_LIMITED","Đạt giới hạn truy cập GitHub API","Đang chờ thời điểm thử lại do GitHub cung cấp.",meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|t|(t.timestamp()-Utc::now().timestamp()).max(1) as u64)));
+                 }
+-                let (commit,count):(Option<String>,i64)=conn.query_row("SELECT indexed_commit,entry_count FROM catalog_repos WHERE repo_id=?1",[&repo_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
++                let cache = catalog_cache::representation(&conn, &repo_id, &meta)?;
++                let previous_etag: Option<String> = conn.query_row("SELECT etag FROM catalog_repos WHERE repo_id=?1", [&repo_id], |r| r.get(0))?;
+                 let mut stmt=conn.prepare("SELECT skill_dir,COALESCE(skill_md_cache,'') FROM catalog_entries WHERE repo_id=?1")?;
+                 let old:HashMap<String,String>=stmt.query_map([&repo_id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<Result<_,_>>()?;
+-                let complete=meta.complete && count==old.len() as i64 && commit.is_some();
+-                (meta,commit,complete,old)
++                let complete = cache.is_complete();
++                let commit = cache.commit.clone();
++                (meta,commit,complete,old,previous_etag,cache)
+             };
+             let response=client.get(format!("{}/repos/{}",config.api_base,canonical_repo)).send().await
+                 .map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể kết nối GitHub",e.to_string(),None))?;
+@@ -433,10 +437,6 @@
+             meta.reference=Some(info.default_branch.clone());
+             // Validate even when a complete cache lets us avoid downloading the tree.
+             github_raw_url(&config.raw_base,&canonical_repo,&commit_sha,"SKILL.md")?;
+-            let now=Utc::now().to_rfc3339();
+-            meta.last_checked_at=Some(now.clone());
+-            meta.next_refresh_at=Some((Utc::now()+chrono::Duration::hours(24)).to_rfc3339());
+-            meta.last_error_code=None;
+             let mut unchanged=complete && old_commit.as_deref()==Some(commit_sha.as_str());
+             let mut new_etag=previous_etag.clone();
+             let mut entries=Vec::new();
+@@ -496,20 +496,47 @@
+             if db.root_path()!=root{return Err(AppError::cancelled());}
+             let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+             if !still_current(&tx)? {return Ok(());}
++            let mut published = catalog_cache::state(&tx, &repo_id)?;
++            if catalog_cache::representation(&tx, &repo_id, &published)? != cache_before {
++                return Err(AppError::conflict("CATALOG_CACHE_CHANGED", "Danh mục đã thay đổi", "Cache đã được dọn hoặc thay thế trong lúc kiểm tra. Vui lòng thử lại.", None));
++            }
++            let checked_at = Utc::now();
++            let now = checked_at.to_rfc3339();
++            published.commit_etag = meta.commit_etag;
++            published.reference = meta.reference;
++            published.last_checked_at = Some(now.clone());
++            published.next_refresh_at = Some((checked_at + chrono::Duration::hours(24)).to_rfc3339());
++            published.last_error_code = None;
+             if !unchanged {
+                 catalog_cache::write_entries(&tx,&repo_id,&canonical_repo,&commit_sha,&now,&entries)?;
+-                meta.origin=if entries.is_empty(){"live_empty"}else{"live"}.into();
+-                meta.snapshot_version=None;meta.snapshot_built_at=None;meta.complete=true;
++                published.origin=if entries.is_empty(){"live_empty"}else{"live"}.into();
++                published.snapshot_version=None;published.snapshot_built_at=None;published.complete=true;
++                published.md_blobs = meta.md_blobs;
+                 tx.execute("UPDATE catalog_repos SET etag=?1,indexed_commit=?2,entry_count=?3,index_state='Đã cập nhật',updated_at=?4 WHERE repo_id=?5",params![new_etag,commit_sha,entries.len(),now,repo_id])?;
+             } else {
+                 tx.execute("UPDATE catalog_repos SET index_state='Đã kiểm tra' WHERE repo_id=?1",[&repo_id])?;
+             }
+-            catalog_cache::save_state(&tx,&repo_id,&meta)?;
++            catalog_cache::save_state(&tx,&repo_id,&published)?;
+             tx.commit()?;Ok(())
+         }.await;
++            if attempt == 0
++                && result
++                    .as_ref()
++                    .is_err_and(|e: &AppError| e.code == "CATALOG_CACHE_CHANGED")
++            {
++                // Re-read only this source after the transaction/HTTP state has been dropped.
++                continue;
++            }
++            break;
++        }
+         if let Err(error) = result {
+             if db.root_path() != root {
+                 return Err(AppError::cancelled());
++            }
++            if error.code == "CATALOG_CACHE_CHANGED" {
++                // No stale success/error metadata may replace the cache that won this race.
++                first_error.get_or_insert(error);
++                continue;
+             }
+             let mut conn = db.conn.lock().unwrap();
+             let tx = conn.transaction()?;
+@@ -517,14 +544,16 @@
+                 continue;
+             }
+             let mut meta = catalog_cache::state(&tx, &repo_id)?;
+-            meta.last_error_code = Some(error.code.clone());
+-            meta.next_refresh_at = Some(
+-                (Utc::now()
+-                    + chrono::Duration::seconds(
+-                        error.retry_after_secs.unwrap_or(300).min(i64::MAX as u64) as i64,
+-                    ))
+-                .to_rfc3339(),
+-            );
++            if meta.rate_limit_deadline(Utc::now()).is_none() {
++                meta.last_error_code = Some(error.code.clone());
++                meta.next_refresh_at = Some(
++                    (Utc::now()
++                        + chrono::Duration::seconds(
++                            error.retry_after_secs.unwrap_or(300).min(i64::MAX as u64) as i64,
++                        ))
++                    .to_rfc3339(),
++                );
++            }
+             catalog_cache::save_state(&tx, &repo_id, &meta)?;
+             tx.execute(
+                 "UPDATE catalog_repos SET index_state=?1 WHERE repo_id=?2",

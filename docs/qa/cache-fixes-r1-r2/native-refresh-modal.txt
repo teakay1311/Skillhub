@@ -1,0 +1,18 @@
+The following is a diff from the previous accessibility tree for Window: "Skill Manager" with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+Removed element IDs: 123-145
+~	118 scroll area
+~		119 HTML content Description: Skill Manager, URL: tauri://localhost/
+~			120 container Bộ lọc Marketplace
+~				121 heading Bộ lọc Marketplace, Value: 2
+~					122 text Bộ lọc Marketplace
++				123 button Đóng hộp thoại
++				124 text Danh mục
++				125 pop up button (collapsed) Danh mục, Value: Coding, Secondary Actions: Expand
++				126 text Trạng thái
++				127 pop up button (collapsed) Trạng thái, Value: Tất cả, Secondary Actions: Expand
++				128 text Sắp xếp
++				129 pop up button (collapsed) Sắp xếp, Value: Mặc định, Secondary Actions: Expand
++				130 button Đặt lại
++				131 button Hủy
++				132 button Áp dụng
+The focused UI element is 125 pop up button (collapsed) Danh mục, Value: Coding, Secondary Actions: Expand

@@ -1,0 +1,16 @@
+{
+  "snapshot_sha256": "514c5afe5ee9102649142d913be78dac760a268f3d4fb9d44891e94100ae67cb",
+  "entries": 643,
+  "tracked_diff_check": "passed",
+  "new_source_whitespace_issues": [],
+  "original_license_notice_trailing_whitespace_preserved": [
+    "src-tauri/resources/marketplace-NOTICES.txt:7622",
+    "src-tauri/resources/marketplace-NOTICES.txt:7644"
+  ],
+  "native_marketplace_navigation": {
+    "elapsed_ms": 620.1299428939819,
+    "kind": "click",
+    "label": "Marketplace"
+  },
+  "all_targets_cargo_check": "passed"
+}

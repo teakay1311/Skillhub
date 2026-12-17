@@ -155,6 +155,11 @@ export interface CatalogRepoDto {
   state: string;
   count: number;
   updated_at?: string | null;
+  data_origin?: string | null;
+  snapshot_built_at?: string | null;
+  last_checked_at?: string | null;
+  next_refresh_at?: string | null;
+  last_error_code?: string | null;
 }
 
 export interface CatalogEntryDto {

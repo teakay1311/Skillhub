@@ -1,0 +1,5 @@
+{
+  "status": "unverified",
+  "reason": "AX timing observer did not finish producing a timing result; UI interaction tool independently verified offline browsing. No claim that cold start meets 5s or navigation meets 2s.",
+  "timing_probe_stopped": true
+}

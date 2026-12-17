@@ -1,0 +1,11 @@
+{
+  "branch": "codex/marketplace-ready",
+  "base": "4182dce224ad8ae38a896973f92257711993fbab",
+  "original_main": "4182dce224ad8ae38a896973f92257711993fbab",
+  "original_checkout_clean": true,
+  "existing_dmg_sha256": "b1951eafb578aaec79a01c64830548562d3daf3bed819f405e9a1ef396b43389",
+  "owned_qa_processes_remaining": [],
+  "merged": false,
+  "pushed": false,
+  "release_created": false
+}

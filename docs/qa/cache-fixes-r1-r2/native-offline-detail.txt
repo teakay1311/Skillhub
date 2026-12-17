@@ -1,0 +1,14 @@
+The following is a diff from the previous accessibility tree for Window: "Skill Manager" with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
++				78 text Chi tiết Skill
++				79 button Đóng chi tiết Marketplace
++				80 heading web-design-guidelines, Value: 2
++					81 text web-design-guidelines
++				82 text vercel-labs/agent-skills
++				83 toggle button Tổng quan, Value: on
++				84 toggle button SKILL.md, Value: off
++				85 toggle button Tệp, Value: off
++				86 text Review UI code for Web Interface Guidelines compliance. Use when asked to "review my UI", "check accessibility", "audit design", "review UX", or "check my site against best practices".
++				87 text Đường dẫn skills/web-design-guidelines Bản nguồn 18e8440 Ngày cập nhật 2026-12-17T14:02:24.501167+00:00 Danh mục Coding Giấy phép MIT Yêu cầu Không khai báo Tương thích Đã xác minh chuẩn SKILL.md Bảo mật Cần xem xét script
++				88 button Thông tin nguồn GitHub
++				89 button Tải vào thư viện
+The focused UI element is 2 HTML content Description: Skill Manager, URL: tauri://localhost/

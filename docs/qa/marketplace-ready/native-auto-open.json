@@ -1,0 +1,1058 @@
+{
+  "action" : {
+    "elapsed_ms" : 620.12994289398193,
+    "kind" : "click",
+    "label" : "Marketplace"
+  },
+  "captured_at" : "2026-12-17T14:17:19Z",
+  "nodes" : [
+    {
+      "path" : [
+
+      ],
+      "role" : "AXWindow",
+      "title" : "Skill Manager"
+    },
+    {
+      "path" : [
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "path" : [
+        0,
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0
+      ],
+      "role" : "AXScrollArea",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "Skill Manager",
+      "path" : [
+        0,
+        0,
+        0,
+        0
+      ],
+      "role" : "AXWebArea",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Skill Manager"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "Thu gọn \/ mở sidebar",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "role" : "AXButton",
+      "title" : "Thu gọn \/ mở sidebar",
+      "value" : ""
+    },
+    {
+      "description" : "Thư viện",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ],
+      "role" : "AXButton",
+      "title" : "Thư viện",
+      "value" : ""
+    },
+    {
+      "description" : "Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        2
+      ],
+      "role" : "AXButton",
+      "title" : "Marketplace",
+      "value" : ""
+    },
+    {
+      "description" : "AI Agents",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        3
+      ],
+      "role" : "AXButton",
+      "title" : "AI Agents",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        4
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Nhóm Skill"
+    },
+    {
+      "description" : "Thêm nhóm",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        5
+      ],
+      "role" : "AXButton",
+      "title" : "Thêm nhóm",
+      "value" : ""
+    },
+    {
+      "description" : "Chưa phân nhóm",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        6
+      ],
+      "role" : "AXButton",
+      "title" : "Chưa phân nhóm",
+      "value" : ""
+    },
+    {
+      "description" : "Cài đặt",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        7
+      ],
+      "role" : "AXButton",
+      "title" : "Cài đặt",
+      "value" : ""
+    },
+    {
+      "description" : "Kết nối",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        8
+      ],
+      "role" : "AXButton",
+      "title" : "Kết nối",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "Tìm kiếm Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0
+      ],
+      "role" : "AXTextField",
+      "title" : "Tìm kiếm Marketplace",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0,
+        0
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "Bộ lọc Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        1
+      ],
+      "role" : "AXButton",
+      "title" : "Bộ lọc Marketplace",
+      "value" : ""
+    },
+    {
+      "description" : "Làm mới danh mục",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        2
+      ],
+      "role" : "AXButton",
+      "title" : "Làm mới danh mục",
+      "value" : ""
+    },
+    {
+      "description" : "Thao tác Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        3
+      ],
+      "role" : "AXButton",
+      "title" : "Thao tác Marketplace",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        4
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        4,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Khám phá Skill"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        5
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        5,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "643 Skill"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        6
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "GitHub"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        7
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        7,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Đang kiểm tra cập nhật GitHub. Bạn vẫn có thể duyệt danh mục."
+    },
+    {
+      "description" : "Xem academy-guide",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        8
+      ],
+      "role" : "AXButton",
+      "title" : "Xem academy-guide",
+      "value" : ""
+    },
+    {
+      "description" : "Tải academy-guide",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        9
+      ],
+      "role" : "AXButton",
+      "title" : "Tải academy-guide",
+      "value" : ""
+    },
+    {
+      "description" : "Xem acreadiness-assess",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        10
+      ],
+      "role" : "AXButton",
+      "title" : "Xem acreadiness-assess",
+      "value" : ""
+    },
+    {
+      "description" : "Tải acreadiness-assess",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        11
+      ],
+      "role" : "AXButton",
+      "title" : "Tải acreadiness-assess",
+      "value" : ""
+    },
+    {
+      "description" : "Xem acreadiness-generate-instructions",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        12
+      ],
+      "role" : "AXButton",
+      "title" : "Xem acreadiness-generate-instructions",
+      "value" : ""
+    },
+    {
+      "description" : "Tải acreadiness-generate-instructions",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        13
+      ],
+      "role" : "AXButton",
+      "title" : "Tải acreadiness-generate-instructions",
+      "value" : ""
+    },
+    {
+      "description" : "Xem acreadiness-policy",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        14
+      ],
+      "role" : "AXButton",
+      "title" : "Xem acreadiness-policy",
+      "value" : ""
+    },
+    {
+      "description" : "Tải acreadiness-policy",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        15
+      ],
+      "role" : "AXButton",
+      "title" : "Tải acreadiness-policy",
+      "value" : ""
+    },
+    {
+      "description" : "Xem activity-log",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        16
+      ],
+      "role" : "AXButton",
+      "title" : "Xem activity-log",
+      "value" : ""
+    },
+    {
+      "description" : "Tải activity-log",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        17
+      ],
+      "role" : "AXButton",
+      "title" : "Tải activity-log",
+      "value" : ""
+    },
+    {
+      "description" : "Xem ad-campaign-analyzer",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        18
+      ],
+      "role" : "AXButton",
+      "title" : "Xem ad-campaign-analyzer",
+      "value" : ""
+    },
+    {
+      "description" : "Tải ad-campaign-analyzer",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        19
+      ],
+      "role" : "AXButton",
+      "title" : "Tải ad-campaign-analyzer",
+      "value" : ""
+    },
+    {
+      "description" : "Xem add-educational-comments",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        20
+      ],
+      "role" : "AXButton",
+      "title" : "Xem add-educational-comments",
+      "value" : ""
+    },
+    {
+      "description" : "Tải add-educational-comments",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        21
+      ],
+      "role" : "AXButton",
+      "title" : "Tải add-educational-comments",
+      "value" : ""
+    },
+    {
+      "description" : "Xem adobe-after-effects-integrations",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        22
+      ],
+      "role" : "AXButton",
+      "title" : "Xem adobe-after-effects-integrations",
+      "value" : ""
+    },
+    {
+      "description" : "Tải adobe-after-effects-integrations",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        23
+      ],
+      "role" : "AXButton",
+      "title" : "Tải adobe-after-effects-integrations",
+      "value" : ""
+    },
+    {
+      "description" : "Xem adobe-after-effects-scripting",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        24
+      ],
+      "role" : "AXButton",
+      "title" : "Xem adobe-after-effects-scripting",
+      "value" : ""
+    },
+    {
+      "description" : "Tải adobe-after-effects-scripting",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        25
+      ],
+      "role" : "AXButton",
+      "title" : "Tải adobe-after-effects-scripting",
+      "value" : ""
+    },
+    {
+      "description" : "Xem adobe-illustrator-integrations",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        26
+      ],
+      "role" : "AXButton",
+      "title" : "Xem adobe-illustrator-integrations",
+      "value" : ""
+    },
+    {
+      "description" : "Tải adobe-illustrator-integrations",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        27
+      ],
+      "role" : "AXButton",
+      "title" : "Tải adobe-illustrator-integrations",
+      "value" : ""
+    },
+    {
+      "description" : "Xem adobe-illustrator-scripting",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        28
+      ],
+      "role" : "AXButton",
+      "title" : "Xem adobe-illustrator-scripting",
+      "value" : ""
+    },
+    {
+      "description" : "Tải adobe-illustrator-scripting",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        29
+      ],
+      "role" : "AXButton",
+      "title" : "Tải adobe-illustrator-scripting",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agent-architecture",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        30
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agent-architecture",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agent-architecture",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        31
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agent-architecture",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agent-governance",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        32
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agent-governance",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agent-governance",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        33
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agent-governance",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agent-owasp-compliance",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        34
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agent-owasp-compliance",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agent-owasp-compliance",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        35
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agent-owasp-compliance",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agent-skill-stack",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        36
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agent-skill-stack",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agent-skill-stack",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        37
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agent-skill-stack",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agent-supply-chain",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        38
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agent-supply-chain",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agent-supply-chain",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        39
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agent-supply-chain",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agentic-eval",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        40
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agentic-eval",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agentic-eval",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        41
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agentic-eval",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agentic-workflows",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        42
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agentic-workflows",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agentic-workflows",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        43
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agentic-workflows",
+      "value" : ""
+    },
+    {
+      "description" : "Xem agents-sdk",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        44
+      ],
+      "role" : "AXButton",
+      "title" : "Xem agents-sdk",
+      "value" : ""
+    },
+    {
+      "description" : "Tải agents-sdk",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        45
+      ],
+      "role" : "AXButton",
+      "title" : "Tải agents-sdk",
+      "value" : ""
+    },
+    {
+      "description" : "Xem ai-prompt-engineering-safety-review",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        46
+      ],
+      "role" : "AXButton",
+      "title" : "Xem ai-prompt-engineering-safety-review",
+      "value" : ""
+    },
+    {
+      "description" : "Tải ai-prompt-engineering-safety-review",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        47
+      ],
+      "role" : "AXButton",
+      "title" : "Tải ai-prompt-engineering-safety-review",
+      "value" : ""
+    },
+    {
+      "description" : "Hiển thị thêm",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        48
+      ],
+      "role" : "AXButton",
+      "title" : "Hiển thị thêm",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        49
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        49,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "20 \/ 643"
+    },
+    {
+      "path" : [
+        1
+      ],
+      "role" : "AXButton"
+    },
+    {
+      "path" : [
+        2
+      ],
+      "role" : "AXButton"
+    },
+    {
+      "path" : [
+        2,
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "path" : [
+        2,
+        0,
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "path" : [
+        3
+      ],
+      "role" : "AXButton"
+    }
+  ],
+  "pid" : 88342,
+  "window_title" : "Skill Manager"
+}

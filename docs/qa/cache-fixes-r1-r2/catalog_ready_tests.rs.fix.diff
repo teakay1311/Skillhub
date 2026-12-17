@@ -1,0 +1,538 @@
+--- before/src-tauri/src/services/catalog_ready_tests.rs
++++ after/src-tauri/src/services/catalog_ready_tests.rs
+@@ -304,6 +304,7 @@
+     phase: Arc<AtomicUsize>,
+     paths: Arc<Mutex<Vec<String>>>,
+     hold: Arc<AtomicBool>,
++    hold_commit: Arc<AtomicBool>,
+     entered: Arc<Notify>,
+     release: Arc<Notify>,
+ }
+@@ -314,6 +315,7 @@
+     let phase = Arc::new(AtomicUsize::new(1));
+     let paths = Arc::new(Mutex::new(vec![]));
+     let hold = Arc::new(AtomicBool::new(false));
++    let hold_commit = Arc::new(AtomicBool::new(false));
+     let entered = Arc::new(Notify::new());
+     let release = Arc::new(Notify::new());
+     let (p, history, blocked, signal, resume) = (
+@@ -323,6 +325,7 @@
+         entered.clone(),
+         release.clone(),
+     );
++    let commit_blocked = hold_commit.clone();
+     tokio::spawn(async move {
+         loop {
+             let Ok((mut stream, _)) = listener.accept().await else {
+@@ -335,6 +338,7 @@
+                 signal.clone(),
+                 resume.clone(),
+             );
++            let commit_blocked = commit_blocked.clone();
+             tokio::spawn(async move {
+                 let mut request = vec![];
+                 let mut buf = [0; 4096];
+@@ -368,6 +372,10 @@
+                             .to_string(),
+                     )
+                 } else if path == "/repos/qa/catalog/commits/main" {
++                    if commit_blocked.load(Ordering::SeqCst) {
++                        signal.notify_one();
++                        resume.notified().await;
++                    }
+                     if request
+                         .to_ascii_lowercase()
+                         .contains(&format!("if-none-match: {etag}"))
+@@ -414,6 +422,7 @@
+         phase,
+         paths,
+         hold,
++        hold_commit,
+         entered,
+         release,
+     }
+@@ -474,14 +483,8 @@
+     // Pruning back to an older bundled commit must clear the live HEAD ETag.
+     let mut fallback = fixture();
+     fallback.repos[0].repo = "qa/catalog".into();
+-    db.conn
+-        .lock()
+-        .unwrap()
+-        .execute(
+-            "UPDATE catalog_entries SET updated_at='2000-01-01T00:00:00Z' WHERE repo_id=?1",
+-            [&repo.repo_id],
+-        )
+-        .unwrap();
++    // Expire both the content and its last successful verification.
++    expire_catalog(&db, &repo.repo_id);
+     assert!(prune_with(&db, &fallback, 1).unwrap() > 0);
+     assert_eq!(
+         marketplace_list_entries(&db, "", None, Some("qa/catalog")).unwrap()[0].commit_sha,
+@@ -633,3 +636,467 @@
+     worker.join().unwrap();
+     integrity(&db);
+ }
++
++fn expire_catalog(db: &Database, id: &str) {
++    let conn = db.conn.lock().unwrap();
++    conn.execute(
++        "UPDATE catalog_entries SET updated_at='2000-01-01T00:00:00Z' WHERE repo_id=?1",
++        [id],
++    )
++    .unwrap();
++    let mut meta = state(&conn, id).unwrap();
++    meta.last_checked_at = Some("2000-01-01T00:00:00Z".into());
++    save_state(&conn, id, &meta).unwrap();
++}
++
++#[tokio::test]
++async fn cache_fix_r1_successful_304_keeps_old_content_fresh_for_prune() {
++    let server = server().await;
++    let t = tempfile::tempdir().unwrap();
++    let db = Database::open(t.path()).unwrap();
++    let repo = marketplace_add_repo(&db, "qa/catalog").unwrap();
++    marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++        .await
++        .unwrap();
++    expire_catalog(&db, &repo.repo_id);
++    marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++        .await
++        .unwrap();
++    assert_eq!(
++        prune_with(&db, &fixture(), 1).unwrap(),
++        0,
++        "A just-verified cache is not expired content"
++    );
++    assert_eq!(
++        marketplace_list_entries(&db, "", None, None).unwrap().len(),
++        1
++    );
++    let conn = db.conn.lock().unwrap();
++    let content_date: String = conn
++        .query_row(
++            "SELECT updated_at FROM catalog_entries WHERE repo_id=?1",
++            [&repo.repo_id],
++            |r| r.get(0),
++        )
++        .unwrap();
++    assert_eq!(content_date, "2000-01-01T00:00:00Z");
++}
++
++#[tokio::test]
++async fn cache_fix_r1_eviction_resets_unusable_metadata_but_preserves_active_rate_limit() {
++    let server = server().await;
++    for rate in [false, true] {
++        let t = tempfile::tempdir().unwrap();
++        let db = Database::open(t.path()).unwrap();
++        let repo = marketplace_add_repo(&db, "qa/catalog").unwrap();
++        marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++            .await
++            .unwrap();
++        expire_catalog(&db, &repo.repo_id);
++        let deadline = (chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339();
++        {
++            let conn = db.conn.lock().unwrap();
++            let mut meta = state(&conn, &repo.repo_id).unwrap();
++            meta.next_refresh_at = Some(deadline.clone());
++            meta.last_error_code = rate.then(|| "RATE_LIMITED".into());
++            save_state(&conn, &repo.repo_id, &meta).unwrap();
++        }
++        assert_eq!(prune_with(&db, &fixture(), 1).unwrap(), 1);
++        let conn = db.conn.lock().unwrap();
++        let meta = state(&conn, &repo.repo_id).unwrap();
++        assert!(!meta.complete);
++        assert_eq!(meta.origin, "pruned");
++        assert!(
++            meta.last_checked_at.is_none()
++                && meta.commit_etag.is_none()
++                && meta.reference.is_none()
++                && meta.md_blobs.is_empty()
++        );
++        assert_eq!(meta.next_refresh_at, rate.then(|| deadline.clone()));
++        assert_eq!(meta.last_error_code, rate.then(|| "RATE_LIMITED".into()));
++        drop(conn);
++        integrity(&db);
++    }
++}
++
++#[tokio::test]
++async fn cache_fix_r2_304_rechecks_representation_after_eviction_or_same_commit_fallback() {
++    for fallback in [false, true] {
++        let server = server().await;
++        let t = tempfile::tempdir().unwrap();
++        let db = Arc::new(Database::open(t.path()).unwrap());
++        seed_catalog(&db, &fixture()).unwrap();
++        let repo = marketplace_add_repo(&db, "qa/catalog").unwrap();
++        marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++            .await
++            .unwrap();
++        expire_catalog(&db, &repo.repo_id);
++        server.hold_commit.store(true, Ordering::SeqCst);
++        let (worker_db, config, id) = (db.clone(), server.config.clone(), repo.repo_id.clone());
++        let ops = Arc::new(OperationManager::new());
++        let worker_ops = ops.clone();
++        let worker = tokio::spawn(async move {
++            worker_ops
++                .cloud_scope(marketplace_refresh_index(
++                    &worker_db,
++                    Some(&id),
++                    Some(config),
++                ))
++                .await
++        });
++        tokio::time::timeout(std::time::Duration::from_secs(5), server.entered.notified())
++            .await
++            .unwrap();
++        let mut snapshot = fixture();
++        if fallback {
++            snapshot.repos[0].repo = "qa/catalog".into();
++        }
++        assert_eq!(prune_with(&db, &snapshot, 1).unwrap(), 1);
++        server.hold_commit.store(false, Ordering::SeqCst);
++        server.release.notify_one();
++        worker.await.unwrap().unwrap();
++        let (repos, entries) = marketplace_catalog_snapshot(&db).unwrap();
++        let current = repos.iter().find(|r| r.repo_id == repo.repo_id).unwrap();
++        assert_eq!(
++            current.count, 1,
++            "304 cannot verify a cache removed while HTTP waited"
++        );
++        assert_eq!(entries.iter().filter(|e| e.repo == "qa/catalog").count(), 1);
++        assert_eq!(
++            current.data_origin.as_deref(),
++            Some(if fallback { "bundled" } else { "live" })
++        );
++        assert!(current.last_checked_at.is_some());
++        let requests = server.paths.lock().unwrap();
++        assert_eq!(
++            requests.iter().filter(|p| p.contains("/commits/")).count(),
++            3,
++            "Only this source is retried once"
++        );
++        drop(requests);
++        integrity(&db);
++    }
++}
++
++#[tokio::test]
++async fn cache_fix_r2_second_cache_change_is_not_success_and_keeps_current_provenance() {
++    let server = server().await;
++    let t = tempfile::tempdir().unwrap();
++    let db = Arc::new(Database::open(t.path()).unwrap());
++    seed_catalog(&db, &fixture()).unwrap();
++    let repo = marketplace_add_repo(&db, "qa/catalog").unwrap();
++    marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++        .await
++        .unwrap();
++    expire_catalog(&db, &repo.repo_id);
++    server.hold_commit.store(true, Ordering::SeqCst);
++    let (worker_db, config, id) = (db.clone(), server.config.clone(), repo.repo_id.clone());
++    let worker = tokio::spawn(async move {
++        marketplace_refresh_index(&worker_db, Some(&id), Some(config)).await
++    });
++    tokio::time::timeout(std::time::Duration::from_secs(5), server.entered.notified())
++        .await
++        .unwrap();
++    assert_eq!(prune_with(&db, &fixture(), 1).unwrap(), 1);
++    server.release.notify_one();
++    tokio::time::timeout(std::time::Duration::from_secs(5), server.entered.notified())
++        .await
++        .unwrap();
++    let mut fallback = fixture();
++    fallback.repos[0].repo = "qa/catalog".into();
++    seed_catalog(&db, &fallback).unwrap();
++    server.hold_commit.store(false, Ordering::SeqCst);
++    server.release.notify_one();
++    assert_eq!(
++        worker.await.unwrap().unwrap_err().code,
++        "CATALOG_CACHE_CHANGED"
++    );
++    let conn = db.conn.lock().unwrap();
++    let meta = state(&conn, &repo.repo_id).unwrap();
++    assert_eq!(meta.origin, "bundled");
++    assert!(meta.last_checked_at.is_none());
++    assert!(meta.next_refresh_at.is_none());
++    assert!(meta.snapshot_version.is_some());
++    assert!(meta.last_error_code.is_none());
++    drop(conn);
++    assert_eq!(
++        server
++            .paths
++            .lock()
++            .unwrap()
++            .iter()
++            .filter(|p| p.contains("/commits/"))
++            .count(),
++        3
++    );
++    integrity(&db);
++}
++
++#[test]
++fn cache_fix_reconciliation_is_atomic_idempotent_and_preserves_entries_hash_and_source_config() {
++    let t = tempfile::tempdir().unwrap();
++    let db = Database::open(t.path()).unwrap();
++    let snapshot = fixture();
++    seed_catalog(&db, &snapshot).unwrap();
++    let id = marketplace_list_repos(&db)
++        .unwrap()
++        .into_iter()
++        .find(|r| r.repo == CURATED_REPOS[0])
++        .unwrap()
++        .repo_id;
++    {
++        let conn = db.conn.lock().unwrap();
++        conn.execute(
++            "DELETE FROM app_meta WHERE key='catalog_cache_prune_fix_v1'",
++            [],
++        )
++        .unwrap();
++        conn.execute(
++            "UPDATE catalog_entries SET package_hash=?1 WHERE repo_id=?2",
++            params!["c".repeat(64), id],
++        )
++        .unwrap();
++        let mut meta = state(&conn, &id).unwrap();
++        meta.origin = "live".into();
++        meta.last_checked_at = Some(chrono::Utc::now().to_rfc3339());
++        meta.next_refresh_at =
++            Some((chrono::Utc::now() + chrono::Duration::hours(24)).to_rfc3339());
++        meta.commit_etag = Some("wrong-live-head".into());
++        meta.reference = Some("main".into());
++        save_state(&conn, &id, &meta).unwrap();
++        conn.execute_batch("CREATE TEMP TRIGGER reject_repair BEFORE UPDATE ON app_meta WHEN NEW.key GLOB 'catalog_cache_v1:*' BEGIN SELECT RAISE(ABORT,'repair QA failure'); END;").unwrap();
++    }
++    assert!(
++        seed_catalog(&db, &snapshot).is_err(),
++        "Metadata repair failure must roll back its marker"
++    );
++    assert!(db.get_meta("catalog_cache_prune_fix_v1").unwrap().is_none());
++    db.conn
++        .lock()
++        .unwrap()
++        .execute_batch("DROP TRIGGER reject_repair")
++        .unwrap();
++    seed_catalog(&db, &snapshot).unwrap();
++    let conn = db.conn.lock().unwrap();
++    let mut meta = state(&conn, &id).unwrap();
++    assert!(meta.complete);
++    assert!(
++        meta.last_checked_at.is_none()
++            && meta.next_refresh_at.is_none()
++            && meta.commit_etag.is_none()
++            && meta.md_blobs.is_empty()
++    );
++    let entry:(String,String,i64)=conn.query_row("SELECT ce.skill_md_cache,ce.package_hash,cr.revision FROM catalog_entries ce JOIN catalog_repos cr ON cr.repo_id=ce.repo_id WHERE ce.repo_id=?1",[&id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
++    assert_eq!(entry.0, snapshot.repos[0].entries[0].skill_md);
++    assert_eq!(entry.1, "c".repeat(64));
++    meta.last_checked_at = Some(chrono::Utc::now().to_rfc3339());
++    save_state(&conn, &id, &meta).unwrap();
++    let date = meta.last_checked_at.clone();
++    drop(conn);
++    seed_catalog(&db, &snapshot).unwrap();
++    assert_eq!(
++        state(&db.conn.lock().unwrap(), &id)
++            .unwrap()
++            .last_checked_at,
++        date
++    );
++    integrity(&db);
++}
++
++#[test]
++fn cache_fix_freshness_dates_and_expired_rate_limits_are_conservative() {
++    let now = chrono::DateTime::parse_from_rfc3339("2026-12-17T12:00:00Z")
++        .unwrap()
++        .with_timezone(&chrono::Utc);
++    let mut meta = CatalogState::default();
++    assert!(cache_freshness(&meta, "invalid", now).is_none());
++    meta.last_checked_at = Some("2026-12-18T12:00:00Z".into());
++    assert_eq!(
++        cache_freshness(&meta, "2000-01-01T00:00:00Z", now)
++            .unwrap()
++            .to_rfc3339(),
++        "2000-01-01T00:00:00+00:00"
++    );
++    meta.last_checked_at = Some("2026-12-17T11:59:00Z".into());
++    assert_eq!(
++        cache_freshness(&meta, "2000-01-01T00:00:00Z", now)
++            .unwrap()
++            .timestamp(),
++        now.timestamp() - 60
++    );
++    meta.last_error_code = Some("RATE_LIMITED".into());
++    for date in ["invalid", "2026-12-17T11:59:00Z", "2026-12-17T12:00:00Z"] {
++        meta.next_refresh_at = Some(date.into());
++        assert!(meta.rate_limit_deadline(now).is_none());
++    }
++    meta.next_refresh_at = Some("2026-12-17T12:01:00Z".into());
++    assert!(meta.rate_limit_deadline(now).is_some());
++}
++
++#[tokio::test]
++async fn cache_fix_legacy_blob_map_cannot_relabel_bundled_markdown_as_new_live_commit() {
++    let server = server().await;
++    let t = tempfile::tempdir().unwrap();
++    let db = Database::open(t.path()).unwrap();
++    seed_catalog(&db, &fixture()).unwrap();
++    let repo = marketplace_add_repo(&db, "qa/catalog").unwrap();
++    marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++        .await
++        .unwrap();
++    let old = marketplace_list_entries(&db, "", None, Some("qa/catalog"))
++        .unwrap()
++        .remove(0);
++    {
++        let conn = db.conn.lock().unwrap();
++        conn.execute(
++            "DELETE FROM app_meta WHERE key='catalog_cache_prune_fix_v1'",
++            [],
++        )
++        .unwrap();
++        conn.execute("UPDATE catalog_entries SET skill_md_cache=replace(skill_md_cache,'Safe body','Old bundled body'),package_hash=?1 WHERE repo_id=?2",params!["c".repeat(64),repo.repo_id]).unwrap();
++        let mut meta = state(&conn, &repo.repo_id).unwrap();
++        meta.commit_etag = Some("\"head-2\"".into());
++        save_state(&conn, &repo.repo_id, &meta).unwrap();
++    }
++    seed_catalog(&db, &fixture()).unwrap();
++    assert_eq!(
++        marketplace_list_entries(&db, "", None, Some("qa/catalog")).unwrap()[0].package_hash,
++        Some("c".repeat(64))
++    );
++    server.phase.store(2, Ordering::SeqCst);
++    marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++        .await
++        .unwrap();
++    let current = marketplace_list_entries(&db, "", None, Some("qa/catalog"))
++        .unwrap()
++        .remove(0);
++    assert_eq!(current.entry_id, old.entry_id);
++    assert_eq!(current.commit_sha, "2".repeat(40));
++    assert!(
++        current.skill_md.contains("Safe body") && !current.skill_md.contains("Old bundled body")
++    );
++    assert_eq!(
++        server
++            .paths
++            .lock()
++            .unwrap()
++            .iter()
++            .filter(|p| p.starts_with("/raw/"))
++            .count(),
++        2
++    );
++    let checked = state(&db.conn.lock().unwrap(), &repo.repo_id)
++        .unwrap()
++        .last_checked_at;
++    seed_catalog(&db, &fixture()).unwrap();
++    assert_eq!(
++        state(&db.conn.lock().unwrap(), &repo.repo_id)
++            .unwrap()
++            .last_checked_at,
++        checked
++    );
++    integrity(&db);
++}
++
++#[test]
++fn cache_fix_repair_preserves_live_empty_disabled_sources_and_rate_deadlines() {
++    let t = tempfile::tempdir().unwrap();
++    let db = Database::open(t.path()).unwrap();
++    let snapshot = fixture();
++    seed_catalog(&db, &snapshot).unwrap();
++    let repo = marketplace_add_repo(&db, "qa/evicted").unwrap();
++    let empty = marketplace_add_repo(&db, "qa/empty").unwrap();
++    let deadline = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
++    {
++        let conn = db.conn.lock().unwrap();
++        conn.execute(
++            "DELETE FROM app_meta WHERE key='catalog_cache_prune_fix_v1'",
++            [],
++        )
++        .unwrap();
++        conn.execute(
++            "UPDATE catalog_repos SET enabled=0 WHERE repo_id=?1",
++            [&repo.repo_id],
++        )
++        .unwrap();
++        let mut meta = CatalogState {
++            origin: "live".into(),
++            complete: true,
++            commit_etag: Some("wrong".into()),
++            last_checked_at: Some(chrono::Utc::now().to_rfc3339()),
++            next_refresh_at: Some(deadline.clone()),
++            last_error_code: Some("RATE_LIMITED".into()),
++            ..Default::default()
++        };
++        save_state(&conn, &repo.repo_id, &meta).unwrap();
++        conn.execute(
++            "UPDATE catalog_repos SET indexed_commit=?1 WHERE repo_id=?2",
++            params!["1".repeat(40), empty.repo_id],
++        )
++        .unwrap();
++        meta.origin = "live_empty".into();
++        meta.last_error_code = None;
++        save_state(&conn, &empty.repo_id, &meta).unwrap();
++    }
++    seed_catalog(&db, &snapshot).unwrap();
++    let conn = db.conn.lock().unwrap();
++    let reset = state(&conn, &repo.repo_id).unwrap();
++    assert!(!reset.complete && reset.last_checked_at.is_none());
++    assert_eq!(reset.origin, "pruned");
++    assert_eq!(reset.last_error_code.as_deref(), Some("RATE_LIMITED"));
++    assert_eq!(reset.next_refresh_at, Some(deadline));
++    assert!(!conn
++        .query_row(
++            "SELECT enabled FROM catalog_repos WHERE repo_id=?1",
++            [&repo.repo_id],
++            |r| r.get::<_, bool>(0)
++        )
++        .unwrap());
++    let kept = state(&conn, &empty.repo_id).unwrap();
++    assert!(kept.complete);
++    assert_eq!(kept.origin, "live_empty");
++    drop(conn);
++    integrity(&db);
++}
++
++#[tokio::test]
++async fn cache_fix_publication_sql_failure_keeps_old_entries_hash_and_verification() {
++    let server = server().await;
++    let t = tempfile::tempdir().unwrap();
++    let db = Database::open(t.path()).unwrap();
++    let repo = marketplace_add_repo(&db, "qa/catalog").unwrap();
++    marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++        .await
++        .unwrap();
++    let old_checked = state(&db.conn.lock().unwrap(), &repo.repo_id)
++        .unwrap()
++        .last_checked_at;
++    db.conn
++        .lock()
++        .unwrap()
++        .execute(
++            "UPDATE catalog_entries SET package_hash=?1 WHERE repo_id=?2",
++            params!["c".repeat(64), repo.repo_id],
++        )
++        .unwrap();
++    db.conn.lock().unwrap().execute_batch("CREATE TEMP TRIGGER fail_publication BEFORE UPDATE ON catalog_repos WHEN NEW.index_state='Đã cập nhật' BEGIN SELECT RAISE(ABORT,'publication failure'); END;").unwrap();
++    server.phase.store(2, Ordering::SeqCst);
++    assert!(
++        marketplace_refresh_index(&db, Some(&repo.repo_id), Some(server.config.clone()))
++            .await
++            .is_err()
++    );
++    let entry = marketplace_list_entries(&db, "", None, Some("qa/catalog"))
++        .unwrap()
++        .remove(0);
++    assert_eq!(entry.commit_sha, "1".repeat(40));
++    assert_eq!(entry.package_hash, Some("c".repeat(64)));
++    assert!(!entry.files.iter().any(|p| p == "tool.py"));
++    assert_eq!(
++        state(&db.conn.lock().unwrap(), &repo.repo_id)
++            .unwrap()
++            .last_checked_at,
++        old_checked
++    );
++    integrity(&db);
++}

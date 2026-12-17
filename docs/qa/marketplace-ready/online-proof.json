@@ -1,0 +1,76 @@
+{
+  "agent_installation_performed": false,
+  "download": {
+    "commit": "18e8440f8e9eebe072fe1617bf19af957e942a97",
+    "installed_agents": [],
+    "package_hash": "bbeb8e009c0af62cde5f3955e88fd177b53c2eacdf75a25638a981f1c716a0a7",
+    "path": "skills/deploy-to-vercel",
+    "repo": "vercel-labs/agent-skills",
+    "skill_uuid": "93d89c13-bb7d-4464-9490-2b437c6e8d24",
+    "status": "Đã tải"
+  },
+  "foreign_key_violations": 0,
+  "initial_catalog_entries": 643,
+  "local_startup_ms": 1037,
+  "native_auto_refresh_observed_before_harness": false,
+  "phase": "online",
+  "qa_root": "/private/tmp/skillhub-marketplace-implementation-20261217/Skillhub-QA-marketplace-native",
+  "real_refresh_ms": 3387,
+  "reopen_preserves_uuid_hash_status": true,
+  "sources": [
+    {
+      "count": 17,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE",
+      "next_refresh_at": "2026-12-17T14:17:59.636907+00:00",
+      "repo": "anthropics/skills",
+      "repo_id": "00000000-0000-4000-8000-00000000r001",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Lỗi: Không thể kết nối GitHub",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    },
+    {
+      "count": 486,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE",
+      "next_refresh_at": "2026-12-17T14:17:59.654264+00:00",
+      "repo": "github/awesome-copilot",
+      "repo_id": "00000000-0000-4000-8000-00000000r004",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Lỗi: Không thể kết nối GitHub",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    },
+    {
+      "count": 131,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE",
+      "next_refresh_at": "2026-12-17T14:17:59.643436+00:00",
+      "repo": "openai/plugins",
+      "repo_id": "00000000-0000-4000-8000-00000000r002",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Lỗi: Không thể kết nối GitHub",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    },
+    {
+      "count": 9,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE",
+      "next_refresh_at": "2026-12-17T14:17:59.646422+00:00",
+      "repo": "vercel-labs/agent-skills",
+      "repo_id": "00000000-0000-4000-8000-00000000r003",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Lỗi: Không thể kết nối GitHub",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    }
+  ],
+  "sqlite_integrity": "ok",
+  "user_library_used": false
+}

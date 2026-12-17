@@ -1,0 +1,495 @@
+{
+  "action" : {
+    "elapsed_ms" : 846.11499309539795,
+    "kind" : "search",
+    "label" : "web-design"
+  },
+  "captured_at" : "2026-12-17T14:17:41Z",
+  "nodes" : [
+    {
+      "path" : [
+
+      ],
+      "role" : "AXWindow",
+      "title" : "Skill Manager"
+    },
+    {
+      "path" : [
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "path" : [
+        0,
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0
+      ],
+      "role" : "AXScrollArea",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "Skill Manager",
+      "path" : [
+        0,
+        0,
+        0,
+        0
+      ],
+      "role" : "AXWebArea",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Skill Manager"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "Thu gọn \/ mở sidebar",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        0
+      ],
+      "role" : "AXButton",
+      "title" : "Thu gọn \/ mở sidebar",
+      "value" : ""
+    },
+    {
+      "description" : "Thư viện",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        1
+      ],
+      "role" : "AXButton",
+      "title" : "Thư viện",
+      "value" : ""
+    },
+    {
+      "description" : "Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        2
+      ],
+      "role" : "AXButton",
+      "title" : "Marketplace",
+      "value" : ""
+    },
+    {
+      "description" : "AI Agents",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        3
+      ],
+      "role" : "AXButton",
+      "title" : "AI Agents",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        4
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Nhóm Skill"
+    },
+    {
+      "description" : "Thêm nhóm",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        5
+      ],
+      "role" : "AXButton",
+      "title" : "Thêm nhóm",
+      "value" : ""
+    },
+    {
+      "description" : "Chưa phân nhóm",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        6
+      ],
+      "role" : "AXButton",
+      "title" : "Chưa phân nhóm",
+      "value" : ""
+    },
+    {
+      "description" : "Cài đặt",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        7
+      ],
+      "role" : "AXButton",
+      "title" : "Cài đặt",
+      "value" : ""
+    },
+    {
+      "description" : "Kết nối",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        1,
+        8
+      ],
+      "role" : "AXButton",
+      "title" : "Kết nối",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        0
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "Tìm kiếm Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        0,
+        0
+      ],
+      "role" : "AXTextField",
+      "title" : "Tìm kiếm Marketplace",
+      "value" : "web-design"
+    },
+    {
+      "description" : "Bộ lọc Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        1
+      ],
+      "role" : "AXButton",
+      "title" : "Bộ lọc Marketplace",
+      "value" : ""
+    },
+    {
+      "description" : "Làm mới danh mục",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        2
+      ],
+      "role" : "AXButton",
+      "title" : "Làm mới danh mục",
+      "value" : ""
+    },
+    {
+      "description" : "Thao tác Marketplace",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        3
+      ],
+      "role" : "AXButton",
+      "title" : "Thao tác Marketplace",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        4
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        4,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Khám phá Skill"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        5
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        5,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "2 Skill"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        6
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "GitHub"
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        7
+      ],
+      "role" : "AXGroup",
+      "title" : "",
+      "value" : ""
+    },
+    {
+      "description" : "",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        7,
+        0
+      ],
+      "role" : "AXStaticText",
+      "title" : "",
+      "value" : "Danh mục đi kèm ứng dụng đã được đối chiếu với phiên bản GitHub."
+    },
+    {
+      "description" : "Xem web-design-guidelines",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        8
+      ],
+      "role" : "AXButton",
+      "title" : "Xem web-design-guidelines",
+      "value" : ""
+    },
+    {
+      "description" : "Tải web-design-guidelines",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        9
+      ],
+      "role" : "AXButton",
+      "title" : "Tải web-design-guidelines",
+      "value" : ""
+    },
+    {
+      "description" : "Xem web-design-reviewer",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        10
+      ],
+      "role" : "AXButton",
+      "title" : "Xem web-design-reviewer",
+      "value" : ""
+    },
+    {
+      "description" : "Tải web-design-reviewer",
+      "path" : [
+        0,
+        0,
+        0,
+        0,
+        2,
+        11
+      ],
+      "role" : "AXButton",
+      "title" : "Tải web-design-reviewer",
+      "value" : ""
+    },
+    {
+      "path" : [
+        1
+      ],
+      "role" : "AXButton"
+    },
+    {
+      "path" : [
+        2
+      ],
+      "role" : "AXButton"
+    },
+    {
+      "path" : [
+        2,
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "path" : [
+        2,
+        0,
+        0
+      ],
+      "role" : "AXGroup"
+    },
+    {
+      "path" : [
+        3
+      ],
+      "role" : "AXButton"
+    }
+  ],
+  "pid" : 88342,
+  "window_title" : "Skill Manager"
+}

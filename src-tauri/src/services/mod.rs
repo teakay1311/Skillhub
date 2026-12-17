@@ -4,6 +4,7 @@ pub mod cloud_sync;
 pub mod installer;
 pub mod library;
 pub mod marketplace;
+pub mod catalog_cache;
 pub mod folder_native;
 pub mod folder_store;
 pub mod scanner;
@@ -13,6 +14,8 @@ pub(crate) mod source_registry;
 pub mod transfer;
 pub mod watcher;
 
+#[cfg(test)]
+mod catalog_ready_tests;
 #[cfg(test)]
 mod fix_regressions;
 #[cfg(test)]
@@ -3647,7 +3650,11 @@ mod tests_gate_c {
                     ])
                     .to_string();
                     write_http_response(&mut stream, "200 OK", "application/json", &[], body.as_bytes()).await;
-                } else if path.starts_with("/repos/demo/skills/git/trees/main") {
+                } else if path.starts_with("/repos/demo/skills/commits/") {
+                    let sha=if path.contains("feature%2Fv2") || path.contains("feature/v2") {"sha_feat_222"} else {"sha_main_111"};
+                    let body=serde_json::json!({"sha":sha}).to_string();
+                    write_http_response(&mut stream,"200 OK","application/json",&[],body.as_bytes()).await;
+                } else if path.starts_with("/repos/demo/skills/git/trees/main") || path.starts_with("/repos/demo/skills/git/trees/sha_main_111") {
                     if headers.get("if-none-match").map(String::as_str) == Some("\"etag-v1\"") {
                         write_http_response(&mut stream, "304 Not Modified", "application/json", &[], b"").await;
                     } else {
@@ -3662,7 +3669,7 @@ mod tests_gate_c {
                         .to_string();
                         write_http_response(&mut stream, "200 OK", "application/json", &[("ETag", "\"etag-v1\"")], body.as_bytes()).await;
                     }
-                } else if path.starts_with("/repos/demo/skills/git/trees/feature/v2") {
+                } else if path.starts_with("/repos/demo/skills/git/trees/feature/v2") || path.starts_with("/repos/demo/skills/git/trees/sha_feat_222") {
                     let body = serde_json::json!({
                         "sha":"sha_feat_222",
                         "truncated":false,
@@ -3895,7 +3902,10 @@ mod tests_gate_c {
                 if path == "/repos/org/master-repo" {
                     let body = serde_json::json!({"default_branch": "master", "license": {"spdx_id": "MIT"}}).to_string();
                     write_http_response(&mut stream, "200 OK", "application/json", &[], body.as_bytes()).await;
-                } else if path.starts_with("/repos/org/master-repo/git/trees/master") {
+                } else if path.starts_with("/repos/org/master-repo/commits/") {
+                    let body=serde_json::json!({"sha":sha}).to_string();
+                    write_http_response(&mut stream,"200 OK","application/json",&[],body.as_bytes()).await;
+                } else if path.starts_with("/repos/org/master-repo/git/trees/master") || path.starts_with("/repos/org/master-repo/git/trees/sha_master_") {
                     let body = serde_json::json!({
                         "sha": sha,
                         "truncated": false,

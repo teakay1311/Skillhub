@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { useApp } from '../../state/AppContext';
 import { mpGet, mpStatus, mpVisible } from '../../services/mock/marketplaceService';
 import { norm } from '../../services/validation';
@@ -14,6 +14,7 @@ export const MarketplacePage: React.FC = () => {
     mpOpen,
     mpAction,
     mpRefresh,
+    mpEnsureCatalog,
     mpFilter,
     mpResetFilter,
   } = useApp();
@@ -21,6 +22,14 @@ export const MarketplacePage: React.FC = () => {
   const m = s.mp;
   const vs = mpVisible(s);
   const selectedSkill = mpGet(s, m.selected);
+  const sourceSchedule = m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}:${r.nextRefreshAt || ''}`).join('|');
+  useEffect(() => {
+    if (!s.productionMode) return;
+    mpEnsureCatalog?.();
+    const online = () => mpEnsureCatalog?.();
+    window.addEventListener('online', online);
+    return () => window.removeEventListener('online', online);
+  }, [s.productionMode, s.backendMeta?.workspaceUuid, s.library, sourceSchedule]);
   const activeFilter =
     m.category !== 'Tất cả' || m.status !== 'Tất cả' || m.sort !== 'Mặc định';
 
@@ -59,7 +68,7 @@ export const MarketplacePage: React.FC = () => {
             onClick={mpFilter}
             className={activeFilter ? 'mp-active' : ''}
           />
-          <IconButton icon="refresh" label="Làm mới danh mục" onClick={mpRefresh} />
+          <IconButton icon="refresh" label="Làm mới danh mục" onClick={mpRefresh} disabled={Boolean(m.refreshing)} />
           <IconButton
             icon="more"
             label="Thao tác Marketplace"
@@ -80,6 +89,17 @@ export const MarketplacePage: React.FC = () => {
           ) : null}
           <span className="muted mp-source">GitHub</span>
         </div>
+
+        {s.productionMode && (m.refreshing || m.repos.some(r => r.enabled && r.dataOrigin === 'bundled')) ? (
+          <div className="mp-notice" role="status" aria-live="polite">
+            <Icon name="info" />
+            <span>{m.refreshing
+              ? 'Đang kiểm tra cập nhật GitHub. Bạn vẫn có thể duyệt danh mục.'
+              : m.repos.filter(r => r.enabled && r.dataOrigin === 'bundled').every(r => r.lastCheckedAt)
+                ? 'Danh mục đi kèm ứng dụng đã được đối chiếu với phiên bản GitHub.'
+                : 'Đang hiển thị danh mục đi kèm ứng dụng; nội dung sẽ được kiểm tra từ GitHub khi có kết nối.'}</span>
+          </div>
+        ) : null}
 
         {m.connection !== 'ready' ? (
           <div className="mp-notice" role="status">
@@ -213,7 +233,7 @@ export const MarketplacePage: React.FC = () => {
             <div className="empty">
               <Icon name={m.catalog.length ? 'search' : 'library'} />
               <strong>
-                {m.catalog.length ? 'Không tìm thấy Skill' : 'Chưa có danh mục'}
+                {m.catalog.length ? 'Không tìm thấy Skill' : s.productionMode && !s.backendMeta ? 'Đang mở danh mục' : m.repos.length && !m.repos.some(r => r.enabled) ? 'Các nguồn Skill đang tắt' : 'Chưa có danh mục'}
               </strong>
               <Muted>
                 {m.catalog.length

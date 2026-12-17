@@ -1,0 +1,53 @@
+{
+  "root": "/private/tmp/skillhub-cache-fixes-20261217/Skillhub-QA-marketplace-upgrade",
+  "source_is_previous_owned_QA_fixture": true,
+  "skills": [
+    [
+      "93d89c13-bb7d-4464-9490-2b437c6e8d24",
+      "bbeb8e009c0af62cde5f3955e88fd177b53c2eacdf75a25638a981f1c716a0a7",
+      "00000000-0000-4000-8000-000000000001",
+      "active",
+      "{\"provider\":\"GitHub\",\"repo\":\"vercel-labs/agent-skills\",\"path\":\"skills/deploy-to-vercel\",\"ref\":\"\",\"commit_sha\":\"18e8440f8e9eebe072fe1617bf19af957e942a97\",\"rev\":\"18e8440\",\"package_hash\":\"bbeb8e009c0af62cde5f3955e88fd177b53c2eacdf75a25638a981f1c716a0a7\",\"upstream_base_hash\":\"bbeb8e009c0af62cde5f3955e88fd177b53c2eacdf75a25638a981f1c716a0a7\",\"license\":\"MIT\",\"requirements\":\"\",\"key\":\"vercel-labs/agent-skills:skills/deploy-to-vercel\"}"
+    ]
+  ],
+  "catalog_hashes": [
+    [
+      "vercel-labs/agent-skills",
+      "skills/deploy-to-vercel",
+      "18e8440f8e9eebe072fe1617bf19af957e942a97",
+      "bbeb8e009c0af62cde5f3955e88fd177b53c2eacdf75a25638a981f1c716a0a7"
+    ]
+  ],
+  "source_config": [
+    [
+      "00000000-0000-4000-8000-00000000r001",
+      "anthropics/skills",
+      1,
+      null,
+      1
+    ],
+    [
+      "00000000-0000-4000-8000-00000000r002",
+      "openai/plugins",
+      1,
+      null,
+      1
+    ],
+    [
+      "00000000-0000-4000-8000-00000000r003",
+      "vercel-labs/agent-skills",
+      1,
+      null,
+      1
+    ],
+    [
+      "00000000-0000-4000-8000-00000000r004",
+      "github/awesome-copilot",
+      1,
+      null,
+      1
+    ]
+  ],
+  "repair_marker": null,
+  "integrity": "ok"
+}

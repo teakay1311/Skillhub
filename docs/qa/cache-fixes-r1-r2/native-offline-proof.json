@@ -1,0 +1,33 @@
+{
+  "catalog_count": 643,
+  "library_count": 0,
+  "sources": [
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r001",
+      "origin": "bundled",
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE"
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r002",
+      "origin": "bundled",
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE"
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r003",
+      "origin": "bundled",
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE"
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r004",
+      "origin": "bundled",
+      "last_checked_at": null,
+      "last_error_code": "GITHUB_OFFLINE"
+    }
+  ],
+  "proxy": "per-process loopback port 9; system network unchanged",
+  "all_four_offline": true,
+  "integrity": "ok"
+}

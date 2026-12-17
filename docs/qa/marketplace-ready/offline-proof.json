@@ -1,0 +1,63 @@
+{
+  "agent_installation_performed": false,
+  "initial_catalog_entries": 643,
+  "local_startup_ms": 1113,
+  "network_calls_in_phase": 0,
+  "phase": "offline",
+  "qa_root": "/private/tmp/skillhub-marketplace-implementation-20261217/Skillhub-QA-marketplace-native",
+  "sources": [
+    {
+      "count": 17,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": null,
+      "next_refresh_at": null,
+      "repo": "anthropics/skills",
+      "repo_id": "00000000-0000-4000-8000-00000000r001",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Danh mục đi kèm ứng dụng",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    },
+    {
+      "count": 486,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": null,
+      "next_refresh_at": null,
+      "repo": "github/awesome-copilot",
+      "repo_id": "00000000-0000-4000-8000-00000000r004",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Danh mục đi kèm ứng dụng",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    },
+    {
+      "count": 131,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": null,
+      "next_refresh_at": null,
+      "repo": "openai/plugins",
+      "repo_id": "00000000-0000-4000-8000-00000000r002",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Danh mục đi kèm ứng dụng",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    },
+    {
+      "count": 9,
+      "data_origin": "bundled",
+      "enabled": true,
+      "last_checked_at": null,
+      "last_error_code": null,
+      "next_refresh_at": null,
+      "repo": "vercel-labs/agent-skills",
+      "repo_id": "00000000-0000-4000-8000-00000000r003",
+      "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00",
+      "state": "Danh mục đi kèm ứng dụng",
+      "updated_at": "2026-12-17T14:02:24.501167+00:00"
+    }
+  ],
+  "user_library_used": false
+}

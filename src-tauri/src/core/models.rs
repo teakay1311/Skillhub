@@ -275,6 +275,16 @@ pub struct CatalogRepoDto {
     pub state: String,
     pub count: usize,
     pub updated_at: Option<String>,
+    #[serde(default)]
+    pub data_origin: Option<String>,
+    #[serde(default)]
+    pub snapshot_built_at: Option<String>,
+    #[serde(default)]
+    pub last_checked_at: Option<String>,
+    #[serde(default)]
+    pub next_refresh_at: Option<String>,
+    #[serde(default)]
+    pub last_error_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
