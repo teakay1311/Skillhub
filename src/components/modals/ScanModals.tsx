@@ -553,6 +553,8 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
   }
 
   if (m === 'scanAddRoot') {
+    const selectedAgent = s.agents.find((a) => a.n === (d.agent || s.agents[0]?.n));
+    const effectiveScope = selectedAgent?.supportsProject === false ? 'Global' : d.scope || 'Project';
     return {
       title: 'Thêm thư mục quét',
       body: (
@@ -593,14 +595,15 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
             onChange={(x) =>
               update((st) => {
                 st.draft.agent = x;
+                if (st.agents.find((a) => a.n === x)?.supportsProject === false) st.draft.scope = 'Global';
               })
             }
           />
           <SelectField
             label="Phạm vi"
             fieldKey="scanscope"
-            value={d.scope || 'Project'}
-            options={['Project', 'Global']}
+            value={effectiveScope}
+            options={selectedAgent?.supportsProject === false ? ['Global'] : ['Project', 'Global']}
             onChange={(x) =>
               update((st) => {
                 st.draft.scope = x;
@@ -625,7 +628,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
               if (
                 !p ||
                 s.scan.roots.some(
-                  (r) => r.path === p && r.agent === d.agent && r.scope === d.scope,
+                  (r) => r.path === p && r.agent === selectedAgent?.n && r.scope === effectiveScope,
                 )
               ) {
                 update((st) => {
@@ -635,16 +638,26 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
               }
               if (s.productionMode) {
                 const agUuid = s.backendMeta?.agentUuidByName[d.agent || s.agents[0]?.n || ''];
+                if (!agUuid) {
+                  update((st) => { st.draft.err = 'Agent không còn được nhận diện. Vui lòng chọn lại.'; });
+                  return;
+                }
                 void runBackend(
                   () =>
                     tauriBackend.scanRootAdd(
                       d.path || p,
-                      (d.scope || 'Project') as 'Global' | 'Project',
+                      effectiveScope as 'Global' | 'Project',
                       agUuid,
                     ),
                   {
-                    toast: 'Đã thêm thư mục quét.',
-                    onSuccess: () => openModal('scanRoots'),
+                    onSuccess: (added) => {
+                      if (!added.length) {
+                        update((st) => { st.draft.err = 'Không có thư mục mới được thêm; phạm vi đã tồn tại hoặc không được hỗ trợ.'; });
+                        return;
+                      }
+                      openModal('scanRoots');
+                      notify(`Đã thêm ${added.length} thư mục quét.`);
+                    },
                     onError: (err) => {
                       update((st) => {
                         st.draft.err = err.message;
@@ -658,8 +671,8 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
                 st.scan.roots.push({
                   id: generateUUID(),
                   path: p,
-                  agent: st.draft.agent,
-                  scope: st.draft.scope,
+                  agent: selectedAgent?.n || '',
+                  scope: effectiveScope,
                 });
               });
               openModal('scanRoots');

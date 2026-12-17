@@ -18,6 +18,22 @@ use std::sync::{
 use std::time::Duration;
 use uuid::Uuid;
 
+pub(super) const MAX_PACKAGE_ARCHIVE_BYTES:u64=1024*1024*1024;
+
+fn copy_package(input:&mut fs::File,output:&mut fs::File,cancel:&AtomicBool)->AppResult<()> {
+    let expected=input.metadata()?.len();
+    if !input.metadata()?.is_file() || expected>MAX_PACKAGE_ARCHIVE_BYTES {return Err(AppError::validation("ZIP đồng bộ vượt giới hạn truyền tải 1 GiB."));}
+    let mut total=0u64;let mut buffer=[0u8;64*1024];
+    loop {
+        if cancel.load(Ordering::Acquire) {return Err(AppError::cancelled());}
+        let n=input.read(&mut buffer)?;if n==0 {break;}
+        total=total.checked_add(n as u64).filter(|n|*n<=MAX_PACKAGE_ARCHIVE_BYTES).ok_or_else(||AppError::validation("ZIP vượt giới hạn truyền tải."))?;
+        output.write_all(&buffer[..n])?;
+    }
+    if total!=expected || input.metadata()?.len()!=expected {return Err(AppError::revision_mismatch("ZIP đã đổi trong lúc sao chép."));}
+    output.sync_all()?;Ok(())
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct StoreDescriptor {
     pub format_version: u32,
@@ -199,6 +215,7 @@ impl FolderClient {
             return Err(AppError::permission("Hãy chọn lại thư mục đồng bộ."));
         };
         let descriptor = parse_descriptor(&root)?;
+        validate_selection(db,&root)?;
         if descriptor.store_uuid != store_uuid {
             return Err(AppError::revision_mismatch(
                 "Thư mục đã đổi sang kho khác. Hãy kết nối lại.",
@@ -427,8 +444,50 @@ impl FolderClient {
         self.io(|c, _| c.list_sync()).await
     }
     pub async fn download_bytes(&self, id: &str) -> AppResult<Vec<u8>> {
+        if id.ends_with(".zip") {return Err(AppError::validation("ZIP phải được đọc qua tệp tạm có giới hạn."));}
         let id = id.to_string();
         self.io(move |c, _| read(&c.root, &id)).await
+    }
+
+    pub async fn download_package(&self,id:&str,staging:&Path)->AppResult<tempfile::NamedTempFile> {
+        let id=id.to_string();let staging=staging.to_path_buf();
+        self.io(move |c,cancel| {
+            if !id.ends_with(".zip") {return Err(AppError::validation("Không phải ZIP package."));}
+            let path=owned_path(&c.root,&id)?;
+            native::coordinated(&path,false,|actual| {
+                let mut input=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW_ANY).open(actual)
+                    .map_err(|e|native::waiting(format!("Chưa đọc được package: {e}")))?;
+                let size=input.metadata()?.len();
+                if size>MAX_PACKAGE_ARCHIVE_BYTES {return Err(AppError::validation("ZIP đồng bộ vượt 1 GiB."));}
+                crate::core::fs_atomic::check_disk_headroom(&staging,size)?;
+                let mut output=tempfile::NamedTempFile::new_in(&staging)?;
+                copy_package(&mut input,output.as_file_mut(),cancel)?;
+                Ok(output)
+            })
+        }).await
+    }
+
+    pub async fn publish_package(&self,hash:&str,source:Arc<tempfile::NamedTempFile>)->AppResult<String> {
+        if hash.len()!=64 || !hash.bytes().all(|b|b.is_ascii_hexdigit()) {return Err(AppError::validation("Hash package không hợp lệ."));}
+        let hash=hash.to_string();
+        self.io(move |c,cancel| {
+            let epoch=c.active_epoch()?;
+            let relative=format!("epochs/{}/packages/pkg-{hash}.zip",epoch.uuid);
+            let path=owned_path(&c.root,&relative)?;
+            let parent=path.parent().unwrap();fs::create_dir_all(parent)?;owned_path(&c.root,&relative)?;
+            native::coordinated(&path,true,|actual| {
+                if cancel.load(Ordering::Acquire) {return Err(AppError::cancelled());}
+                if actual.exists() {return Ok(());}
+                let mut input=source.reopen()?;
+                crate::core::fs_atomic::check_disk_headroom(parent,input.metadata()?.len())?;
+                let mut output=tempfile::NamedTempFile::new_in(parent)?;
+                copy_package(&mut input,output.as_file_mut(),cancel)?;
+                if cancel.load(Ordering::Acquire) {return Err(AppError::cancelled());}
+                match output.persist_noclobber(actual) {Ok(_)=>{},Err(e) if e.error.kind()==std::io::ErrorKind::AlreadyExists=>{},Err(e)=>return Err(e.error.into())}
+                fs::File::open(parent)?.sync_all()?;Ok(())
+            })?;
+            Ok(relative)
+        }).await
     }
 
     pub async fn write_immutable(
@@ -437,16 +496,13 @@ impl FolderClient {
         _mime: &str,
         content: Vec<u8>,
     ) -> AppResult<String> {
+        if content.len() as u64>MAX_PACKAGE_BYTES || !name.starts_with("rev-") || !name.ends_with(".json") {
+            return Err(AppError::validation("Chỉ công bố revision JSON có giới hạn; package dùng truyền tệp."));
+        }
         let name = name.to_string();
         self.io(move |c, cancel| {
             let epoch = c.active_epoch()?;
-            let relative = if name.starts_with("pkg-") && name.ends_with(".zip") {
-                let hash = &name[4..name.len() - 4];
-                if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Err(AppError::validation("Hash gói không hợp lệ."));
-                }
-                format!("epochs/{}/packages/{name}", epoch.uuid)
-            } else if name.starts_with("rev-") && name.ends_with(".json") {
+            let relative = if name.starts_with("rev-") && name.ends_with(".json") {
                 let doc: CloudRevisionDoc = serde_json::from_slice(&content)?;
                 if doc.dataset_uuid != c.descriptor.store_uuid
                     || doc.epoch_uuid != epoch.uuid
@@ -613,6 +669,17 @@ impl FolderClient {
     }
 }
 
+pub(super) fn reject_active_overlap(conn:&rusqlite::Connection,candidate:&Path)->AppResult<()> {
+    use rusqlite::OptionalExtension;
+    let folder:Option<String>=conn.query_row("SELECT folder_path FROM sync_stores WHERE store_uuid=(SELECT value FROM app_meta WHERE key='active_sync_store_uuid')",[],|r|r.get(0)).optional()?;
+    if let Some(folder)=folder {
+        let store=crate::core::fs_atomic::canonicalize_best_effort(&crate::core::fs_atomic::expand_user_path(&folder)?);
+        let candidate=crate::core::fs_atomic::canonicalize_best_effort(candidate);
+        if candidate.starts_with(&store) || store.starts_with(&candidate) {return Err(AppError::validation("Đường dẫn trùng hoặc bao chứa kho iCloud đang liên kết."));}
+    }
+    Ok(())
+}
+
 fn validate_selection(db: &Database, path: &Path) -> AppResult<PathBuf> {
     let path = path.canonicalize()?;
     if !path.is_dir() || (!cfg!(test) && !native::is_icloud(&path)?) {
@@ -629,10 +696,8 @@ fn validate_selection(db: &Database, path: &Path) -> AppResult<PathBuf> {
     ] {
         let mut stmt = conn.prepare(sql)?;
         for value in stmt.query_map([], |r| r.get::<_, String>(0))? {
-            let p = PathBuf::from(value?);
-            if let Ok(p) = p.canonicalize() {
-                forbidden.push(p);
-            }
+            let p=crate::core::fs_atomic::expand_user_path(&value?)?;
+            forbidden.push(crate::core::fs_atomic::canonicalize_best_effort(&p));
         }
     }
     if forbidden

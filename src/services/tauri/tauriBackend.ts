@@ -507,7 +507,7 @@ export const tauriBackend = {
   scanAdopt: (request: {
     run_uuid: string;
     group_uuid?: string | null;
-    items: { candidate_id: string; action: string; allow_sensitive?: boolean }[];
+    items: { candidate_id: string; action: string }[];
   }) => invoke<OperationSummaryDto>('scan_adopt', { request }),
   installPlan: (request: {
     skill_uuids: string[];

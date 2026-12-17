@@ -4,8 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
-use std::io::{Read, Write};
-use walkdir::WalkDir;
+use std::io::{Write, Seek, SeekFrom};
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
@@ -21,7 +20,6 @@ use crate::services::cloud_restore::build_current_device_profile;
 use crate::services::library::store_package_metadata_tx;
 use crate::services::folder_native::hostname_fallback;
 use crate::services::folder_store::{FolderClient, RemoteFileItem};
-use crate::services::transfer::extract_zip_safe;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct SyncGroupEntry {
@@ -711,7 +709,19 @@ pub(super) fn manifest_hash(manifest: &CloudManifest) -> AppResult<String> {
     Ok(hex::encode(Sha256::digest(&bytes)))
 }
 
-pub(super) fn zip_cas_package(db: &Database, package_hash: &str) -> AppResult<Vec<u8>> {
+struct BoundedArchive<'a> {file:&'a mut fs::File,exceeded:&'a mut bool}
+impl Write for BoundedArchive<'_> {
+    fn write(&mut self,bytes:&[u8])->std::io::Result<usize> {
+        if self.file.stream_position()?.saturating_add(bytes.len() as u64)>super::folder_store::MAX_PACKAGE_ARCHIVE_BYTES {
+            *self.exceeded=true;return Err(std::io::Error::other("ZIP vượt giới hạn truyền tải."));
+        }
+        self.file.write(bytes)
+    }
+    fn flush(&mut self)->std::io::Result<()> {self.file.flush()}
+}
+impl Seek for BoundedArchive<'_> {fn seek(&mut self,p:SeekFrom)->std::io::Result<u64>{self.file.seek(p)}}
+
+pub(super) fn zip_cas_package(db: &Database, package_hash: &str) -> AppResult<tempfile::NamedTempFile> {
     let pkg_dir = db.cas()?.package_dir(package_hash);
     if !pkg_dir.is_dir() {
         return Err(AppError::not_found(&format!(
@@ -728,47 +738,55 @@ pub(super) fn zip_cas_package(db: &Database, package_hash: &str) -> AppResult<Ve
             "Gói cục bộ không an toàn hoặc sai mã băm.",
         ));
     }
-    let mut cursor = std::io::Cursor::new(Vec::new());
-    {
-        let mut zip = ZipWriter::new(&mut cursor);
-        let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-        for entry in WalkDir::new(&pkg_dir).follow_links(false) {
-            let entry = entry?;
-            if !entry.file_type().is_file() {
-                continue;
+    let staging=db.root_path().join("staging");
+    let bound=pkg.total_bytes+pkg.manifest.entries.iter().map(|e|2*e.path.len() as u64+256).sum::<u64>()+65536;
+    crate::core::fs_atomic::check_disk_headroom(&staging,bound)?;
+    let mut output=tempfile::NamedTempFile::new_in(staging)?;
+    // Stored fallback has a proven bound below 1 GiB: raw bytes + two names/entry + headers.
+    for method in [zip::CompressionMethod::Deflated,zip::CompressionMethod::Stored] {
+        output.as_file_mut().set_len(0)?;output.as_file_mut().seek(SeekFrom::Start(0))?;
+        let mut exceeded=false;
+        let result=(||->AppResult<()> {
+            let mut sink=BoundedArchive {file:output.as_file_mut(),exceeded:&mut exceeded};
+            let mut zip=ZipWriter::new(&mut sink);
+            let opts=SimpleFileOptions::default().compression_method(method);
+            for entry in &pkg.manifest.entries {
+                let path=pkg_dir.join(&entry.path);
+                zip.start_file(&entry.path,opts.unix_permissions(super::transfer::archive_mode(&path)?)).map_err(|e|AppError::internal(e.to_string()))?;
+                std::io::copy(&mut fs::File::open(path)?,&mut zip)?;
             }
-            let rel = entry
-                .path()
-                .strip_prefix(&pkg_dir)
-                .map_err(|e| AppError::internal(format!("{}", e)))?;
-            let rel_str = rel.to_string_lossy().replace('\\', "/");
-            zip.start_file(&rel_str, opts.unix_permissions(crate::services::transfer::archive_mode(entry.path())?))
-                .map_err(|e| AppError::internal(format!("Lỗi nén gói đồng bộ: {}", e)))?;
-            let mut f = fs::File::open(entry.path())?;
-            let mut buf = Vec::new();
-            f.read_to_end(&mut buf)?;
-            zip.write_all(&buf)?;
-        }
-        zip.finish()
-            .map_err(|e| AppError::internal(format!("Lỗi hoàn tất nén gói đồng bộ: {}", e)))?;
+            zip.finish().map_err(|e|AppError::internal(e.to_string()))?;
+            Ok(())
+        })();
+        if exceeded && method==zip::CompressionMethod::Deflated {continue;}
+        result?;output.as_file().sync_all()?;return Ok(output);
     }
-    Ok(cursor.into_inner())
+    Err(AppError::validation("Không tạo được ZIP trong giới hạn truyền tải."))
 }
 
-fn install_downloaded_package_zip(
+async fn fetch_verified_package(db:&Database,drive:&FolderClient,id:&str,hash:&str)->AppResult<()> {
+    let archive=drive.download_package(id,&db.root_path().join("staging")).await?;
+    install_downloaded_package_file(db,hash,archive.reopen()?)
+}
+
+#[cfg(test)]
+fn install_downloaded_package_zip(db:&Database,hash:&str,bytes:&[u8])->AppResult<()> {
+    let mut file=tempfile::tempfile()?;file.write_all(bytes)?;file.seek(SeekFrom::Start(0))?;
+    install_downloaded_package_file(db,hash,file)
+}
+
+fn install_downloaded_package_file(
     db: &Database,
     expected_hash: &str,
-    zip_bytes: &[u8],
+    file: fs::File,
 ) -> AppResult<()> {
     let cas = db.cas()?;
     let guard = tempfile::tempdir_in(db.root_path().join("staging"))?;
     let stage = guard.path();
     fs::create_dir_all(&stage)?;
-    let zip_path = stage.join("pkg.zip");
     let extract_dir = stage.join("unpacked");
-    fs::write(&zip_path, zip_bytes)?;
     fs::create_dir_all(&extract_dir)?;
-    extract_zip_safe(&zip_path, &extract_dir)?;
+    super::transfer::extract_zip_file(file, &extract_dir)?;
 
     let checked = crate::core::cas::inspect_package_dir(&extract_dir, false)?;
     if checked.package_hash != expected_hash
@@ -869,29 +887,91 @@ fn folder_snapshot(files: &[RemoteFileItem]) -> String {
     hex::encode(Sha256::digest(serde_json::to_vec(&ids).unwrap_or_default()))
 }
 
+fn check_known_receipt(db: &Database, store: &str, epoch: &super::folder_store::Epoch, revs: &[CloudRevisionDoc]) -> AppResult<()> {
+    let (number, id, acknowledged, baseline): (i64, String, Option<String>, Option<String>) = db.conn.lock().unwrap().query_row(
+        "SELECT dataset_epoch,epoch_uuid,base_revision_id,base_manifest_json FROM sync_stores WHERE store_uuid=?1",
+        [store], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?;
+    if (epoch.number,epoch.uuid.as_str()) < (number,id.as_str()) {
+        return Err(super::folder_native::waiting("Chưa thấy epoch đã xác nhận. Giữ nguyên dữ liệu và chờ iCloud."));
+    }
+    if (epoch.number,epoch.uuid.as_str()) == (number,id.as_str()) {
+        if let Some(op) = acknowledged.filter(|s| !s.is_empty()) {
+            let doc = revs.iter().find(|r| r.op_uuid == op).ok_or_else(||
+                super::folder_native::waiting("Chưa thấy revision đã xác nhận. Không áp dụng ảnh kho cũ."))?;
+            let baseline: CloudManifest = serde_json::from_str(&baseline.ok_or_else(|| AppError::validation("Thiếu baseline của revision đã xác nhận."))?)?;
+            if manifest_hash(&baseline)? != doc.manifest_hash {
+                return Err(AppError::validation("Revision đã xác nhận bị đổi nội dung."));
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn verified_remote(db: &Database, drive: &FolderClient) -> AppResult<(super::folder_store::Epoch, Vec<RemoteFileItem>, Vec<CloudRevisionDoc>)> {
+    let files = drive.list_files().await?;
+    let epoch = drive.active_epoch()?;
+    let mut revs = Vec::new();
+    for file in files.iter().filter(|f| f.name.starts_with("rev-")) {
+        let doc: CloudRevisionDoc = serde_json::from_slice(&drive.download_bytes(&file.id).await?)?;
+        if doc.dataset_uuid != drive.descriptor.store_uuid || doc.dataset_epoch != epoch.number
+            || doc.epoch_uuid != epoch.uuid || doc.schema_version != 1
+            || file.name != format!("rev-{}.json",doc.op_uuid) || manifest_hash(&doc.manifest)? != doc.manifest_hash {
+            return Err(AppError::revision_mismatch("Kho đổi trong khi xác minh phiên bản."));
+        }
+        revs.push(doc);
+    }
+    validate_graph(&revs)?;
+    check_known_receipt(db,&drive.descriptor.store_uuid,&epoch,&revs)?;
+    Ok((epoch,files,revs))
+}
+
+async fn remote_checkpoint(db: &Database, drive: &FolderClient, number: i64, epoch_id: &str, before: &[CloudRevisionDoc], own_op: Option<&str>) -> AppResult<()> {
+    let (epoch,_,current) = verified_remote(db,drive).await?;
+    if epoch.number != number || epoch.uuid != epoch_id {
+        return Err(AppError::revision_mismatch("Kho đã được đặt lại. Hãy đối chiếu lại."));
+    }
+    for old in before {
+        let now = current.iter().find(|r|r.op_uuid==old.op_uuid).ok_or_else(||super::folder_native::waiting("Chưa tải đủ lịch sử đã xem."))?;
+        if serde_json::to_vec(old)? != serde_json::to_vec(now)? {
+            return Err(AppError::revision_mismatch("Nội dung revision đã thay đổi."));
+        }
+    }
+    if current.iter().any(|r|Some(r.op_uuid.as_str())!=own_op && !before.iter().any(|old|old.op_uuid==r.op_uuid)) {
+        return Err(AppError::revision_mismatch("Có phiên bản mới. Hãy đồng bộ lại để hợp nhất."));
+    }
+    if own_op.is_some_and(|op|!current.iter().any(|r|r.op_uuid==op)) {
+        return Err(super::folder_native::waiting("Chưa thấy phiên bản vừa công bố."));
+    }
+    if let Some(op)=own_op {
+        if !includes_acknowledged(db,&drive.descriptor.store_uuid,number,epoch_id,op,&current)? {
+            return Err(AppError::revision_mismatch("Không áp dụng revision lùi hơn phiên bản đã xác nhận."));
+        }
+    }
+    Ok(())
+}
+
+fn includes_acknowledged(db:&Database,store:&str,number:i64,epoch_id:&str,op:&str,revs:&[CloudRevisionDoc])->AppResult<bool> {
+    let (floor,id,ack):(i64,String,Option<String>)=db.conn.lock().unwrap().query_row("SELECT dataset_epoch,epoch_uuid,base_revision_id FROM sync_stores WHERE store_uuid=?1",[store],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?;
+    if (number,epoch_id)!=(floor,id.as_str()) {return Ok(true);}
+    let Some(ack)=ack.filter(|id|!id.is_empty()) else {return Ok(true)};
+    let mut pending=vec![op];let mut seen=HashSet::new();
+    while let Some(id)=pending.pop() {if id==ack {return Ok(true);}if seen.insert(id) {if let Some(rev)=revs.iter().find(|r|r.op_uuid==id) {pending.extend(rev.parents.iter().map(String::as_str));}}}
+    Ok(false)
+}
+
 pub async fn probe_folder(db:&Database) -> AppResult<(bool,usize)> {
     let sub = sync_status(db)?.store_uuid.ok_or_else(|| AppError::validation("Chưa kết nối thư mục."))?;
     let drive = FolderClient::new(db,&sub)?;
-    let files = drive.list_files().await?;
-    let mut revisions = Vec::new();
-    let mut epoch = 1;
-    for file in &files {
-        if file.name.starts_with("reset-") {
-            let reset:CloudResetMarker=serde_json::from_slice(&drive.download_bytes(&file.id).await?)?;
-            epoch=epoch.max(reset.new_epoch);
-        } else if file.name.starts_with("rev-") {
-            let rev:CloudRevisionDoc=serde_json::from_slice(&drive.download_bytes(&file.id).await?)?;
-            if manifest_hash(&rev.manifest)? != rev.manifest_hash {return Err(AppError::validation("Không xác minh được phiên bản kho đồng bộ."));}
-            revisions.push(rev);
-        }
-    }
-    revisions.retain(|r|r.dataset_epoch>=epoch);
+    let (epoch,files,revisions) = verified_remote(db,&drive).await?;
     let parents:HashSet<_>=revisions.iter().flat_map(|r|r.parents.iter()).collect();
     let ids:HashSet<_>=revisions.iter().filter(|r|!parents.contains(&r.op_uuid)).flat_map(|r|r.manifest.skills.values()).filter(|s|s.state=="active").map(|s|&s.skill_uuid).collect();
     if db.get_meta("active_sync_store_uuid")?.as_deref()!=Some(&sub) {return Err(AppError::cancelled());}
+    remote_checkpoint(db,&drive,epoch.number,&epoch.uuid,&revisions,None).await?;
     db.set_meta(&format!("folder_review_{}",sub),&folder_snapshot(&files))?;
     db.set_meta(&format!("local_review_{}",sub),&workspace_signature(db,&sub)?)?;
-    Ok((revisions.iter().any(|r|r.op_uuid!=drive.active_epoch().map(|e|e.initial_revision_uuid).unwrap_or_default()),ids.len()))
+    db.set_meta(&format!("backup_review_{sub}"),&super::transfer::local_backup_fingerprint(db)?)?;
+    db.set_meta(&format!("review_nonce_{sub}"),&uuid::Uuid::new_v4().to_string())?;
+    Ok((revisions.iter().any(|r|r.op_uuid!=epoch.initial_revision_uuid),ids.len()))
 }
 
 /// Completes first-time sync consent (or account-switch re-consent §22.5, AC43, AC118) and triggers initial sync!
@@ -994,9 +1074,16 @@ async fn sync_locked(
         .map(|raw| serde_json::from_str(&raw))
         .transpose()?;
     // 1. List kho đồng bộ thư mục đã chọn files
-    let files = drive.list_files().await?;
+    let (_,files,_) = verified_remote(db,&drive).await?;
     let snapshot = folder_snapshot(&files);
     let local_before = workspace_signature(db,&sub)?;
+    let replacement_before=if initial_mode==Some("download_remote") {Some(super::transfer::local_backup_fingerprint(db)?)} else {None};
+    let review_nonce=db.get_meta(&format!("review_nonce_{sub}"))?;
+    if let Some(fingerprint)=&replacement_before {
+        if db.get_meta(&format!("backup_review_{sub}"))?.is_some_and(|old|!old.is_empty() && old!=*fingerprint) {
+            return Err(AppError::revision_mismatch("Thư viện đầy đủ đã đổi sau khi xem phương án. Hãy đối chiếu lại."));
+        }
+    }
     let mut existing_pkg_names: HashSet<String> = HashSet::new();
     let mut pkg_file_ids: HashMap<String, String> = HashMap::new();
     let mut rev_files: Vec<RemoteFileItem> = Vec::new();
@@ -1056,15 +1143,18 @@ async fn sync_locked(
         }
     }
     validate_graph(&remote_revs)?;
+    check_known_receipt(db,&sub,&remote_epoch,&remote_revs)?;
     // A previous request may have reached kho đồng bộ even if the client never got its response.
     // Only complete that exact operation under the same consent and unchanged workspace.
-    if let Some((ws, local, mode, _, doc)) = &pending {
+    if let Some((ws, local, mode, review, doc)) = &pending {
         if ws == &workspace
             && local == &local_before
             && mode.as_deref() == initial_mode
             && doc.dataset_epoch == highest_remote_epoch
             && doc.epoch_uuid == epoch_uuid
             && doc.dataset_uuid == dataset_uuid
+            && folder_snapshot(&files.iter().filter(|f|f.name!=format!("rev-{}.json",doc.op_uuid)).cloned().collect::<Vec<_>>())==*review
+            && includes_acknowledged(db,&sub,highest_remote_epoch,&epoch_uuid,&doc.op_uuid,&remote_revs)?
             && remote_revs.iter().any(|r| {
                 r.op_uuid == doc.op_uuid
                     && r.manifest_hash == doc.manifest_hash
@@ -1080,7 +1170,7 @@ async fn sync_locked(
                         let fid = pkg_file_ids.get(h).ok_or_else(|| {
                             AppError::validation("Thiếu gói để hoàn tất đồng bộ.")
                         })?;
-                        install_downloaded_package_zip(db, h, &drive.download_bytes(fid).await?)?;
+                        fetch_verified_package(db,&drive,fid,h).await?;
                     }
                 }
             }
@@ -1089,6 +1179,7 @@ async fn sync_locked(
                     "kho đồng bộ đã thay đổi. Hãy thử lại.",
                 ));
             }
+            remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,Some(&doc.op_uuid)).await?;
             finish_publication(
                 db,
                 &sub,
@@ -1097,6 +1188,8 @@ async fn sync_locked(
                 &doc.manifest,
                 &local_before,
                 initial_mode,
+                &serde_json::to_string(&(ws,&sub,highest_remote_epoch,&epoch_uuid,mode,review,local,&review_nonce))?,
+                replacement_before.as_deref(),
             )?;
             return Ok(SyncNowOutcome {
                 status: "synced".into(),
@@ -1664,8 +1757,7 @@ async fn sync_locked(
     let mut downloaded_packages = 0usize;
     for ph in packages_to_download {
         if let Some(fid) = pkg_file_ids.get(&ph) {
-            let bytes = drive.download_bytes(fid).await?;
-            install_downloaded_package_zip(db, &ph, &bytes)?;
+            fetch_verified_package(db,&drive,fid,&ph).await?;
             downloaded_packages += 1;
         } else {return Err(AppError::validation("Thiếu gói trên kho đồng bộ. Đã dừng đồng bộ."));}
     }
@@ -1795,15 +1887,12 @@ async fn sync_locked(
     for ph in hashes_needed {
         let fname = format!("pkg-{}.zip", ph);
         if !existing_pkg_names.contains(&fname) {
-            let zip_bytes = zip_cas_package(db, &ph)?;
-            let digest = Sha256::digest(&zip_bytes);
-            let uploaded = drive
-                .write_immutable(&fname, "application/zip", zip_bytes)
-                .await?;
-            if Sha256::digest(drive.download_bytes(&uploaded).await?) != digest {
-                install_downloaded_package_zip(db,&ph,&drive.download_bytes(&uploaded).await?)?;
-            }
+            let archive=std::sync::Arc::new(zip_cas_package(db,&ph)?);
+            let uploaded=drive.publish_package(&ph,archive).await?;
+            fetch_verified_package(db,&drive,&uploaded,&ph).await?;
             uploaded_packages += 1;
+        } else {
+            fetch_verified_package(db,&drive,pkg_file_ids.get(&ph).ok_or_else(||AppError::validation("Thiếu package đã liệt kê."))?,&ph).await?;
         }
     }
 
@@ -1829,13 +1918,8 @@ async fn sync_locked(
     if workspace_signature(db,&sub)? != local_before || db.get_meta("active_sync_store_uuid")?.as_deref()!=Some(&sub) || folder_snapshot(&drive.list_files().await?) != snapshot {
         return Err(AppError::validation("Dữ liệu đã đổi trong khi tải lên. Vui lòng đồng bộ lại."));
     }
-    if initial_mode == Some("download_remote") && !local_manifest.skills.is_empty() {
-        super::transfer::create_local_backup(
-            db,
-            &db.backups_dir().to_string_lossy(),
-            "pre-cloud-download",
-        )?;
-    }
+    let backup_scope=serde_json::to_string(&(&workspace,&sub,highest_remote_epoch,&epoch_uuid,initial_mode,&snapshot,&local_before,&review_nonce))?;
+    if initial_mode == Some("download_remote") {super::transfer::ensure_pre_download_backup(db,&sub,&backup_scope,replacement_before.as_deref())?;}
     let _publication = ops.publishing.lock().await;
     if workspace_signature(db, &sub)? != local_before
         || (initial_mode.is_none() && read_account(db, false)?.paused != account.paused)
@@ -1844,6 +1928,7 @@ async fn sync_locked(
             "Trạng thái thư viện đã thay đổi.",
         ));
     }
+    remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,None).await?;
     let op_uuid = if same_as_single_head {
         heads[0].op_uuid.clone()
     } else {
@@ -1916,6 +2001,7 @@ async fn sync_locked(
             "Phiên bản hoặc dấu đặt lại kho đồng bộ đã thay đổi.",
         ));
     }
+    remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,Some(&op_uuid)).await?;
     finish_publication(
         db,
         &sub,
@@ -1924,6 +2010,8 @@ async fn sync_locked(
         &merged,
         &local_before,
         initial_mode,
+        &backup_scope,
+        replacement_before.as_deref(),
     )?;
     if after.iter().any(|f| {
         f.name.starts_with("rev-")
@@ -1985,7 +2073,10 @@ fn finish_publication(
     manifest: &CloudManifest,
     expected: &str,
     mode: Option<&str>,
+    backup_scope: &str,
+    replacement_fingerprint:Option<&str>,
 ) -> AppResult<()> {
+    if mode==Some("download_remote") {super::transfer::ensure_pre_download_backup(db,sub,backup_scope,replacement_fingerprint)?;}
     let changes = db.conn.lock().unwrap().total_changes();
     if workspace_signature(db, sub)? != expected
         || db.get_meta("active_sync_store_uuid")?.as_deref() != Some(sub)
@@ -2021,6 +2112,11 @@ pub(super) fn apply_manifest_to_local_db(
     let tx = conn.transaction()?;
 
     let exclusion_key = format!("download_exclusions_{store_uuid}");
+    if let Some((epoch,_,_,_))=checkpoint {
+        let floor:i64=tx.query_row("SELECT dataset_epoch FROM sync_stores WHERE store_uuid=?1",[store_uuid],|r|r.get(0))?;
+        if epoch<floor {return Err(super::folder_native::waiting("Không commit epoch thấp hơn mốc đã xác nhận."));}
+    }
+    if replace_local && checkpoint.is_some() {super::transfer::consume_pre_download_backup(&tx,store_uuid)?;}
     if replace_local {
         let ids = |sql: &str| -> AppResult<Vec<String>> {
             let mut stmt = tx.prepare(sql)?;
@@ -2253,6 +2349,8 @@ pub(super) fn apply_manifest_to_local_db(
                 ("workspace_switched_store".into(), "0"),
                 (format!("folder_review_{store_uuid}"), ""),
                 (format!("local_review_{store_uuid}"), ""),
+                (format!("backup_review_{store_uuid}"), ""),
+                (format!("review_nonce_{store_uuid}"), ""),
             ] {
                 tx.execute(
                     "INSERT OR REPLACE INTO app_meta(key,value) VALUES (?1,?2)",
@@ -2307,7 +2405,7 @@ async fn archive_verified(
         }
         let name = format!("pkg-{hash}.zip");
         if let Some(f) = files.iter().find(|f| f.name == name) {
-            install_downloaded_package_zip(db, &hash, &drive.download_bytes(&f.id).await?)?;
+            fetch_verified_package(db,drive,&f.id,&hash).await?;
         } else {
             if let Repair::Unverified(error) = local { return Err(error); }
             if path.try_exists()? {
@@ -2348,24 +2446,30 @@ async fn finish_reset(db:&Database,ops:&OperationManager)->AppResult<SyncStatusD
     let _publication=ops.publishing.lock().await;
     let sub=db.get_meta("active_sync_store_uuid")?.filter(|s|!s.is_empty()).ok_or_else(||AppError::validation("Chưa kết nối kho."))?;
     let client=FolderClient::new(db,&sub)?;
+    let (observed,files,revs)=verified_remote(db,&client).await?;
     let key=format!("reset_pending_{sub}");
     let marker=if let Some(raw)=db.get_meta(&key)? {serde_json::from_str::<CloudResetMarker>(&raw)?} else {
-        let active=client.active_epoch()?;
-        archive_verified(db,&client,&sub,active.number,&client.list_files().await?).await?;
-        let marker=CloudResetMarker {schema_version:1,dataset_uuid:sub.clone(),new_epoch:active.number+1,epoch_uuid:uuid::Uuid::new_v4().to_string(),initial_revision_uuid:uuid::Uuid::new_v4().to_string(),reset_at:Utc::now().to_rfc3339(),device_uuid:db.get_meta("local_device_uuid")?.unwrap_or_default()};
+        archive_verified(db,&client,&sub,observed.number,&files).await?;
+        let marker=CloudResetMarker {schema_version:1,dataset_uuid:sub.clone(),new_epoch:observed.number.checked_add(1).ok_or_else(||AppError::validation("Epoch vượt giới hạn."))?,epoch_uuid:uuid::Uuid::new_v4().to_string(),initial_revision_uuid:uuid::Uuid::new_v4().to_string(),reset_at:Utc::now().to_rfc3339(),device_uuid:db.get_meta("local_device_uuid")?.unwrap_or_default()};
         db.set_meta(&key,&serde_json::to_string(&marker)?)?;
         marker
     };
-    let before=client.active_epoch()?;
-    if (before.number,before.uuid.as_str())<=(marker.new_epoch,marker.epoch_uuid.as_str()){client.publish_reset(marker.clone()).await?;}
-    let active=client.active_epoch()?;
+    if marker.dataset_uuid!=sub || marker.schema_version!=1 {return Err(AppError::validation("Nhật ký reset thuộc kho khác."));}
+    remote_checkpoint(db,&client,observed.number,&observed.uuid,&revs,None).await?;
+    if (observed.number,observed.uuid.as_str())<=(marker.new_epoch,marker.epoch_uuid.as_str()){client.publish_reset(marker.clone()).await?;}
+    let (active,_,_)=verified_remote(db,&client).await?;
+    if (active.number,active.uuid.as_str())<(observed.number,observed.uuid.as_str()) {return Err(super::folder_native::waiting("Epoch mới chưa đến đủ."));}
     {
         let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+        let floor:(i64,String)=tx.query_row("SELECT dataset_epoch,epoch_uuid FROM sync_stores WHERE store_uuid=?1",[&sub],|r|Ok((r.get(0)?,r.get(1)?)))?;
+        if (active.number,active.uuid.as_str())<(floor.0,floor.1.as_str()) {return Err(super::folder_native::waiting("Không hạ epoch đã xác nhận."));}
         tx.execute("UPDATE sync_stores SET dataset_epoch=?1,epoch_uuid=?2,paused=1,enabled=0,state='needs_setup',base_revision_id=NULL,base_manifest_json=NULL,last_icloud_upload_at=NULL WHERE store_uuid=?3",params![active.number,active.uuid,sub])?;
         tx.execute("UPDATE conflict_backups SET storage_scope='local',remote_object_id=NULL WHERE store_uuid=?1",[&sub])?;
         tx.execute("DELETE FROM app_meta WHERE key=?1",[format!("publishing_{sub}")])?;
         tx.commit()?;
     }
+    let (current,_,_)=verified_remote(db,&client).await?;
+    if current.number!=active.number || current.uuid!=active.uuid {return Err(AppError::revision_mismatch("Kho đổi trước khi dọn epoch cũ."));}
     client.delete_old_epoch_files(&active.uuid).await?;
     db.conn.lock().unwrap().execute("DELETE FROM app_meta WHERE key=?1",[key])?;
     set_pending_conflict(db,&sub,false)?;
@@ -2473,6 +2577,28 @@ pub fn sync_delete_conflict_backup(db: &Database, backup_id: &str) -> AppResult<
 #[cfg(test)]
 mod review_regressions {
     use super::*;
+    #[tokio::test]
+    async fn ic1_checkpoint_rejects_new_heads_and_disappearing_ack_before_commit() {
+        let temp=tempfile::tempdir().unwrap();let db=Database::open(&temp.path().join("library")).unwrap();
+        let parent=temp.path().join("cloud");fs::create_dir(&parent).unwrap();
+        let id=super::super::folder_store::create(&db,&parent.to_string_lossy()).unwrap();let drive=FolderClient::new(&db,&id).unwrap();
+        let ops=OperationManager::new();let outcome=sync_first_setup(&db,&ops,"upload_local").await.unwrap();
+        let (epoch,_,revs)=verified_remote(&db,&drive).await.unwrap();
+        let mut next=revs.iter().find(|r|Some(&r.op_uuid)==outcome.revision_id.as_ref()).unwrap().clone();
+        next.parents=vec![next.op_uuid.clone()];next.op_uuid=uuid::Uuid::new_v4().to_string();
+        let file=drive.write_immutable(&format!("rev-{}.json",next.op_uuid),"application/json",serde_json::to_vec(&next).unwrap()).await.unwrap();
+        assert!(remote_checkpoint(&db,&drive,epoch.number,&epoch.uuid,&revs,None).await.is_err());
+        remote_checkpoint(&db,&drive,epoch.number,&epoch.uuid,&revs,Some(&next.op_uuid)).await.unwrap();
+        db.conn.lock().unwrap().execute("UPDATE sync_stores SET base_revision_id=?1",[&next.op_uuid]).unwrap();
+        assert!(remote_checkpoint(&db,&drive,epoch.number,&epoch.uuid,&revs,outcome.revision_id.as_deref()).await.is_err());
+        db.conn.lock().unwrap().execute("UPDATE sync_stores SET base_revision_id=?1",[outcome.revision_id.as_ref().unwrap()]).unwrap();
+        fs::remove_file(drive.root.join(file)).unwrap();
+        let ack=outcome.revision_id.unwrap();let path=drive.root.join(format!("epochs/{}/revisions/rev-{ack}.json",epoch.uuid));
+        let bytes=fs::read(&path).unwrap();fs::remove_file(&path).unwrap();
+        assert_eq!(remote_checkpoint(&db,&drive,epoch.number,&epoch.uuid,&revs,None).await.unwrap_err().code,"ICLOUD_WAITING");
+        fs::write(path,bytes).unwrap();
+        assert_eq!(db.conn.lock().unwrap().query_row("SELECT base_revision_id FROM sync_stores",[],|r|r.get::<_,String>(0)).unwrap(),ack);
+    }
     fn empty() -> CloudManifest {
         CloudManifest {
             groups: BTreeMap::new(),

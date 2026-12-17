@@ -35,6 +35,12 @@ export const SettingsPage: React.FC = () => {
       'Dữ liệu',
       [
         [
+          'Bản sao xung đột',
+          'Mở bản sao đã lưu, kể cả khi chưa kết nối iCloud',
+          'Mở',
+          () => openModal('cloudBackups'),
+        ],
+        [
           'Sao lưu',
           'Toàn bộ Skill, nhóm và cấu hình',
           'Sao lưu',

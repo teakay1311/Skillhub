@@ -356,6 +356,7 @@ export function bootstrapDtoToAppState(
         : null,
       conflictBackups: dto.conflict_backups.map((b) => ({
         key: b.backup_id,
+        availableOffline: b.available_offline,
         local: null,
         remote: {
           id: -1,

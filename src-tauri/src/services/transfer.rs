@@ -689,7 +689,7 @@ fn prepare_replacements(
             return Err(AppError::validation("Thư mục sao lưu không hợp lệ."));
         }
         fs::create_dir_all(&dir)?;
-        let (path, _) = write_verified_archive(db, &dir, "pre_import_replace", &manifest, Some(id))?;
+        let (path, _) = write_verified_archive(db, &dir, "pre_import_replace", &manifest, Some(id), None)?;
         for c in &replacements {
             if let Some(hash) = expected.get(&c.candidate_id) {
                 checks
@@ -1184,9 +1184,208 @@ pub fn create_local_backup(
     write_backup(db, &dest_dir, kind, &manifest)
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct PreDownloadBackup {
+    version: u32,
+    batch_id: String,
+    scope: String,
+    fingerprint: String,
+    created_at: String,
+    backup_id: String,
+    path: PathBuf,
+    stage: PathBuf,
+    stage_identity: Option<(u64,u64)>,
+    manifest_hash: String,
+    digest: Option<String>,
+    size: Option<u64>,
+    phase: String,
+}
+
+fn snapshot_fingerprint(manifest: &BackupManifest) -> AppResult<String> {
+    let mut sorted = manifest.clone();
+    sorted.created_at.clear();
+    sorted.groups.sort_by_key(|v|v["group_uuid"].as_str().unwrap_or_default().to_owned());
+    sorted.skills.sort_by_key(|v|v["skill_uuid"].as_str().unwrap_or_default().to_owned());
+    if let Some(repos)=&mut sorted.catalog_repos {repos.sort_by_key(|v|v["repo_id"].as_str().unwrap_or_default().to_owned());}
+    sorted.package_hashes.sort();
+    Ok(hex::encode(Sha256::digest(serde_json::to_vec(&sorted)?)))
+}
+
+pub(super) fn local_backup_fingerprint(db:&Database)->AppResult<String> {snapshot_fingerprint(&local_snapshot(db)?)}
+
+fn verify_pre_download(db:&Database, receipt:&mut PreDownloadBackup, path:&Path) -> AppResult<()> {
+    let mut file=db.archive_file(path,false)?;
+    let identity=file.metadata()?;
+    let mut hash=Sha256::new();
+    std::io::copy(&mut file,&mut hash)?;
+    let digest=hex::encode(hash.finalize());
+    if receipt.digest.as_ref().is_some_and(|old|old!=&digest) || receipt.size.is_some_and(|size|size!=identity.len()) {
+        return Err(AppError::validation("ZIP bảo vệ trước thay thế đã bị đổi."));
+    }
+    let stage=tempfile::tempdir_in(db.root_path().join("staging"))?;
+    let (manifest,_)=inspect_backup(db,path,stage.path())?;
+    if snapshot_fingerprint(&manifest)?!=receipt.fingerprint
+        || hex::encode(Sha256::digest(serde_json::to_vec_pretty(&manifest)?))!=receipt.manifest_hash {
+        return Err(AppError::validation("ZIP không bảo vệ đúng snapshot thư viện."));
+    }
+    db.check_archive_file(path,&identity)?;
+    receipt.digest=Some(digest);
+    receipt.size=Some(identity.len());
+    Ok(())
+}
+
+/// One verified full-library ZIP per reviewed replacement batch, including retry/restart.
+pub(super) fn ensure_pre_download_backup(db:&Database, store:&str, scope:&str, expected:Option<&str>) -> AppResult<()> {
+    use std::os::unix::fs::MetadataExt;
+    let key=format!("pre_download_backup_{store}");
+    let mut manifest=local_snapshot(db)?;
+    let fingerprint=snapshot_fingerprint(&manifest)?;
+    if expected.is_some_and(|old|old!=fingerprint) {return Err(AppError::revision_mismatch("Dữ liệu thay thế đổi sau khi xác nhận. Hãy đối chiếu lại."));}
+    let previous:Option<PreDownloadBackup>=db.get_meta(&key)?.map(|raw|serde_json::from_str(&raw)).transpose()?;
+    let mut receipt=match previous {
+        Some(r) if r.version==1 && r.scope==scope && r.fingerprint==fingerprint => r,
+        Some(r) if r.scope==scope && r.phase!="consumed" => return Err(AppError::revision_mismatch("Snapshot của lô backup đã đổi. Hãy mở lại phương án đồng bộ.")),
+        _=>{
+            let batch_id=uuid::Uuid::new_v4().to_string();
+            let dir=db.backups_dir();
+            PreDownloadBackup {version:1,batch_id:batch_id.clone(),scope:scope.into(),fingerprint,
+                created_at:manifest.created_at.clone(),backup_id:uuid::Uuid::new_v4().to_string(),
+                path:dir.join(format!("skillhub-pre-cloud-download-{batch_id}.zip")),
+                stage:dir.join(format!(".pre-cloud-download-{batch_id}.tmp")),stage_identity:None,
+                manifest_hash:hex::encode(Sha256::digest(serde_json::to_vec_pretty(&manifest)?)),
+                digest:None,size:None,phase:"prepared".into()}
+        }
+    };
+    manifest.created_at=receipt.created_at.clone();
+    // HashSet/SQL order is not an archive identity. Rebuild the original stable ordering.
+    manifest.groups.sort_by_key(|v|v["group_uuid"].as_str().unwrap_or_default().to_owned());
+    manifest.skills.sort_by_key(|v|v["skill_uuid"].as_str().unwrap_or_default().to_owned());
+    if let Some(repos)=&mut manifest.catalog_repos {repos.sort_by_key(|v|v["repo_id"].as_str().unwrap_or_default().to_owned());}
+    manifest.package_hashes.sort();
+    let expected_hash=hex::encode(Sha256::digest(serde_json::to_vec_pretty(&manifest)?));
+    if receipt.phase=="prepared" && receipt.stage_identity.is_none() {receipt.manifest_hash=expected_hash.clone();}
+    if receipt.manifest_hash!=expected_hash {return Err(AppError::revision_mismatch("Snapshot backup đã thay đổi."));}
+    db.set_meta(&key,&serde_json::to_string(&receipt)?)?;
+    if receipt.path.try_exists()? {
+        let path=receipt.path.clone();
+        verify_pre_download(db,&mut receipt,&path)?;
+    } else {
+        if receipt.phase=="verified" || receipt.phase=="consumed" {return Err(AppError::validation("Thiếu ZIP đã xác nhận. Dừng thay thế thư viện."));}
+        let mut recovered=false;
+        if receipt.stage.try_exists()? {
+            let meta=fs::symlink_metadata(&receipt.stage)?;
+            if receipt.stage_identity==Some((meta.dev(),meta.ino())) && meta.is_file() {
+                let path=receipt.stage.clone();
+                if verify_pre_download(db,&mut receipt,&path).is_ok() {
+                    publish_archive(db,&path,&receipt.path,&meta)?;
+                    recovered=true;
+                } else {
+                    // Only our recorded incomplete file may be removed; preserve unknown paths.
+                    db.check_archive_file(&path,&meta)?;
+                    fs::remove_file(path)?;
+                }
+            } else {
+                receipt.stage=db.backups_dir().join(format!(".pre-cloud-download-{}.tmp",uuid::Uuid::new_v4()));
+                receipt.stage_identity=None;
+                db.set_meta(&key,&serde_json::to_string(&receipt)?)?;
+            }
+        }
+        if !recovered {
+            write_verified_archive(db,&db.backups_dir(),"pre-cloud-download",&manifest,None,Some((&key,&receipt)))?;
+        }
+        let path=receipt.path.clone();
+        verify_pre_download(db,&mut receipt,&path)?;
+    }
+    if snapshot_fingerprint(&local_snapshot(db)?)?!=receipt.fingerprint {return Err(AppError::revision_mismatch("Thư viện đổi trong khi sao lưu. Hãy đối chiếu lại."));}
+    let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+    tx.execute("INSERT OR IGNORE INTO local_backups(backup_id,kind,file_path,manifest_hash,created_at) VALUES(?1,'pre-cloud-download',?2,?3,?4)",
+        params![receipt.backup_id,receipt.path.to_string_lossy(),receipt.manifest_hash,receipt.created_at])?;
+    receipt.phase="verified".into();
+    tx.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES(?1,?2)",params![key,serde_json::to_string(&receipt)?])?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod pre_download_tests {
+    use super::*;
+    use std::os::unix::fs::MetadataExt;
+
+    #[test]
+    fn verified_replacement_backup_keeps_its_identity_after_storage_move() {
+        let temp=tempfile::tempdir().unwrap();let db=Database::open(&temp.path().join("library")).unwrap();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();
+        let old:PreDownloadBackup=serde_json::from_str(&db.get_meta("pre_download_backup_qa").unwrap().unwrap()).unwrap();
+        let destination=temp.path().join("moved");migrate_storage_root(&db,&destination.to_string_lossy()).unwrap();
+        fs::remove_file(&old.path).unwrap();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();
+        let moved:PreDownloadBackup=serde_json::from_str(&db.get_meta("pre_download_backup_qa").unwrap().unwrap()).unwrap();
+        assert!(moved.path.starts_with(destination.canonicalize().unwrap()));assert_eq!(moved.backup_id,old.backup_id);assert_eq!(moved.digest,old.digest);
+        assert_eq!(db.conn.lock().unwrap().query_row("SELECT count(*) FROM local_backups",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    }
+
+    #[test]
+    fn backup_retry_and_restart_reuse_the_exact_verified_archive() {
+        let temp=tempfile::tempdir().unwrap();let db=Database::open(&temp.path().join("library")).unwrap();
+        crate::services::library::save_group(&db,None,"Nhóm cần bảo vệ",None,None).unwrap();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();
+        let key="pre_download_backup_qa";
+        let mut receipt:PreDownloadBackup=serde_json::from_str(&db.get_meta(key).unwrap().unwrap()).unwrap();
+        let original=receipt.digest.clone();let original_path=receipt.path.clone();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();
+        assert_eq!(db.conn.lock().unwrap().query_row("SELECT count(*) FROM local_backups",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+        // Crash after completed ZIP, before publication/registration/verified receipt.
+        fs::rename(&receipt.path,&receipt.stage).unwrap();let m=fs::metadata(&receipt.stage).unwrap();
+        receipt.phase="prepared".into();receipt.stage_identity=Some((m.dev(),m.ino()));receipt.digest=None;receipt.size=None;
+        db.conn.lock().unwrap().execute("DELETE FROM local_backups",[]).unwrap();db.set_meta(key,&serde_json::to_string(&receipt).unwrap()).unwrap();
+        drop(db);let db=Database::open(&temp.path().join("library")).unwrap();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();
+        let receipt:PreDownloadBackup=serde_json::from_str(&db.get_meta(key).unwrap().unwrap()).unwrap();
+        assert_eq!(receipt.digest,original);assert_eq!(receipt.path,original_path);assert_eq!(receipt.phase,"verified");
+        assert_eq!(db.conn.lock().unwrap().query_row("SELECT count(*) FROM local_backups",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    }
+
+    #[test]
+    fn backup_changed_snapshot_and_tampered_or_missing_zip_fail_closed() {
+        let temp=tempfile::tempdir().unwrap();let db=Database::open(&temp.path().join("library")).unwrap();
+        let group=crate::services::library::save_group(&db,None,"Trước thay thế",None,None).unwrap();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();
+        let receipt:PreDownloadBackup=serde_json::from_str(&db.get_meta("pre_download_backup_qa").unwrap().unwrap()).unwrap();
+        db.conn.lock().unwrap().execute("UPDATE groups SET name='Đã đổi' WHERE group_uuid=?1",[&group.group_uuid]).unwrap();
+        {let mut conn=db.conn.lock().unwrap();let tx=conn.transaction().unwrap();assert!(consume_pre_download_backup(&tx,"qa").is_err());}
+        db.conn.lock().unwrap().execute("UPDATE groups SET name='Trước thay thế' WHERE group_uuid=?1",[&group.group_uuid]).unwrap();
+        fs::write(&receipt.path,b"tampered").unwrap();assert!(ensure_pre_download_backup(&db,"qa","review",None).is_err());
+        assert_eq!(fs::read(&receipt.path).unwrap(),b"tampered");
+        fs::remove_file(&receipt.path).unwrap();assert!(ensure_pre_download_backup(&db,"qa","review",None).is_err());
+        assert_eq!(db.conn.lock().unwrap().query_row("SELECT count(*) FROM local_backups",[],|r|r.get::<_,i64>(0)).unwrap(),1);
+    }
+
+    #[test]
+    fn recorded_partial_backup_can_be_rebuilt_without_deleting_unknown_files() {
+        let temp=tempfile::tempdir().unwrap();let db=Database::open(&temp.path().join("library")).unwrap();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();let key="pre_download_backup_qa";
+        let mut receipt:PreDownloadBackup=serde_json::from_str(&db.get_meta(key).unwrap().unwrap()).unwrap();
+        fs::remove_file(&receipt.path).unwrap();db.conn.lock().unwrap().execute("DELETE FROM local_backups",[]).unwrap();
+        fs::write(&receipt.stage,b"partial").unwrap();let m=fs::metadata(&receipt.stage).unwrap();
+        receipt.phase="prepared".into();receipt.stage_identity=Some((m.dev(),m.ino()));receipt.digest=None;receipt.size=None;
+        db.set_meta(key,&serde_json::to_string(&receipt).unwrap()).unwrap();
+        ensure_pre_download_backup(&db,"qa","review",None).unwrap();assert!(receipt.path.is_file());
+        let mut receipt:PreDownloadBackup=serde_json::from_str(&db.get_meta(key).unwrap().unwrap()).unwrap();
+        fs::remove_file(&receipt.path).unwrap();db.conn.lock().unwrap().execute("DELETE FROM local_backups",[]).unwrap();
+        let unknown=receipt.stage.clone();fs::write(&unknown,b"do not delete").unwrap();
+        receipt.phase="prepared".into();receipt.stage_identity=None;receipt.digest=None;receipt.size=None;
+        db.set_meta(key,&serde_json::to_string(&receipt).unwrap()).unwrap();ensure_pre_download_backup(&db,"qa","review",None).unwrap();
+        assert_eq!(fs::read(unknown).unwrap(),b"do not delete");
+    }
+}
+
 pub(super) fn local_snapshot(db: &Database) -> AppResult<BackupManifest> {
+    let conn=db.conn.lock().unwrap();
+    local_snapshot_conn(&conn)
+}
+
+fn local_snapshot_conn(conn:&rusqlite::Connection) -> AppResult<BackupManifest> {
     let (groups, skills, repos, pkg_hashes) = {
-        let conn = db.conn.lock().unwrap();
         let mut g_stmt = conn.prepare(
             "SELECT group_uuid, name, normalized_name, sort_order, is_system, revision, updated_at,deleted_at
              FROM groups",
@@ -1263,6 +1462,17 @@ pub(super) fn local_snapshot(db: &Database) -> AppResult<BackupManifest> {
         package_hashes: pkg_hashes.clone(),
     };
     Ok(manifest)
+}
+
+pub(super) fn consume_pre_download_backup(tx:&rusqlite::Transaction<'_>,store:&str) -> AppResult<()> {
+    let key=format!("pre_download_backup_{store}");
+    let raw:String=tx.query_row("SELECT value FROM app_meta WHERE key=?1",[&key],|r|r.get(0))?;
+    let receipt:PreDownloadBackup=serde_json::from_str(&raw)?;
+    if receipt.version!=1 || receipt.phase!="verified" || receipt.fingerprint!=snapshot_fingerprint(&local_snapshot_conn(tx)?)? {
+        return Err(AppError::revision_mismatch("Snapshot thay thế không còn được ZIP đã xác minh bảo vệ."));
+    }
+    tx.execute("UPDATE app_meta SET value=json_set(value,'$.phase','consumed') WHERE key=?1",[key])?;
+    Ok(())
 }
 
 // Only read registered archives. Extract with exactly the same limits and validation as Restore.
@@ -1412,7 +1622,7 @@ pub(super) fn write_backup(
     manifest: &BackupManifest,
 ) -> AppResult<(PathBuf, String)> {
     ensure_output_directory(db, dest_dir)?;
-    write_verified_archive(db, dest_dir, kind, manifest, None)
+    write_verified_archive(db, dest_dir, kind, manifest, None, None)
 }
 
 fn write_verified_archive(
@@ -1421,6 +1631,7 @@ fn write_verified_archive(
     kind: &str,
     manifest: &BackupManifest,
     session: Option<&str>,
+    prepared: Option<(&str,&PreDownloadBackup)>,
 ) -> AppResult<(PathBuf, String)> {
     let cas = db.cas()?;
     db.check_backup_path(dest_dir)?;
@@ -1462,8 +1673,9 @@ fn write_verified_archive(
     let stage_id = session
         .map(str::to_owned)
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
-    let stage_path = dest_dir.join(format!(".backup-{stage_id}.tmp"));
-    let verify = session.is_some() || kind.starts_with("conflict");
+    if let Some((_,receipt))=prepared {final_path=receipt.path.clone();}
+    let stage_path = prepared.map(|(_,r)|r.stage.clone()).unwrap_or_else(||dest_dir.join(format!(".backup-{stage_id}.tmp")));
+    let verify = session.is_some() || kind.starts_with("conflict") || prepared.is_some();
 
     if verify {
         let mut bytes = manifest_bytes.len() as u64;
@@ -1475,6 +1687,10 @@ fn write_verified_archive(
     use std::os::unix::fs::MetadataExt;
     let file = db.archive_file(&stage_path, true)?;
     let meta = file.metadata()?;
+    if let Some((key,receipt))=prepared {
+        let mut receipt=receipt.clone();receipt.stage_identity=Some((meta.dev(),meta.ino()));
+        db.set_meta(key,&serde_json::to_string(&receipt)?)?;
+    }
     if let Some(id) = session {
         let registered = db.conn.lock().unwrap().execute(
             "UPDATE op_journal SET payload_json=json_set(payload_json,'$.backup_temp',?2,'$.temp_dev',?3,'$.temp_ino',?4)
@@ -1591,7 +1807,7 @@ fn write_verified_archive(
             "INSERT INTO local_backups (backup_id, kind, file_path, manifest_hash, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
-                uuid::Uuid::new_v4().to_string(),
+                prepared.map(|(_,r)|r.backup_id.clone()).unwrap_or_else(||uuid::Uuid::new_v4().to_string()),
                 kind,
                 final_path.to_string_lossy(),
                 manifest_hash,
@@ -2158,6 +2374,13 @@ fn relink_backups(
         )? != 1 {
             return Err(invalid());
         }
+        tx.execute(
+            "UPDATE app_meta SET value=json_set(value,'$.path',?1,'$.digest',?4,'$.stage_identity',NULL)
+             WHERE key GLOB 'pre_download_backup_*' AND json_extract(value,'$.version')=1
+             AND json_extract(value,'$.backup_id')=?2 AND json_extract(value,'$.path')=?3
+             AND (json_extract(value,'$.digest') IS NULL OR json_extract(value,'$.digest')=?4)",
+            params![target,item.id,item.original,item.digest],
+        )?;
         if item.kind == "conflicts" {
             tx.execute(
                 "UPDATE app_meta SET value=?1 WHERE key GLOB 'conflict_archive_*' AND value=?2",
@@ -2165,6 +2388,11 @@ fn relink_backups(
             )?;
         }
     }
+    // An unregistered in-flight ZIP is not proof after a library move. Keep its files;
+    // a resumed publication must prepare a fresh verified backup in the active library.
+    tx.execute("DELETE FROM app_meta WHERE key GLOB 'pre_download_backup_*'
+        AND json_extract(value,'$.phase')='prepared'
+        AND NOT EXISTS(SELECT 1 FROM local_backups WHERE backup_id=json_extract(value,'$.backup_id'))",[])?;
     tx.execute(
         "INSERT INTO app_meta(key,value) VALUES ('storage_root',?1)
          ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -2361,6 +2589,7 @@ pub fn migrate_storage_with(
     let requested = expand_user_path(raw_new_root)?;
     db.check_backup_path(&requested)?;
     let new_root = crate::core::fs_atomic::canonicalize_best_effort(&requested);
+    super::folder_store::reject_active_overlap(&db.conn.lock().unwrap(),&new_root)?;
     let old_root = db.root_path().canonicalize()?;
     if new_root == old_root {
         return Ok(old_root.to_string_lossy().into_owned());

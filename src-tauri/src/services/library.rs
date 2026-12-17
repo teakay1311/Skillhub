@@ -1135,7 +1135,10 @@ pub fn editor_commit(
         Some((_, _, dname, _, g)) => (dname, g),
         None => (parsed.name.clone(), UNGROUPED_UUID.to_string()),
     };
-    let new_display_name = format!("{} (bản nháp)", base_name);
+    let suffix = " (bản nháp)";
+    let new_display_name = crate::core::validation::validate_display_name(
+        &(base_name.chars().take(256 - suffix.chars().count()).collect::<String>() + suffix),
+    )?;
 
     {
         let mut conn = db.conn.lock().unwrap();

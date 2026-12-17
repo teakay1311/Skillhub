@@ -1104,10 +1104,12 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                     <div className="grow">
                       <strong>{snap?.n || 'Skill sao lưu'}</strong>
                       <Muted>{snap?.d || 'Bản sao lưu xung đột'}</Muted>
+                      {b.availableOffline === false ? <Muted>Chưa có dữ liệu trên máy để khôi phục.</Muted> : null}
                     </div>
                     <div className="cloud-actions">
                       <Button
                         label="Khôi phục bản sao"
+                        disabled={b.availableOffline === false}
                         onClick={() => {
                           void runBackend(() => tauriBackend.syncRestoreConflictBackup(b.key), {
                             toast: 'Đã khôi phục bản sao thành Skill mới trong Thư viện.',

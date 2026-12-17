@@ -174,6 +174,7 @@ export interface CloudProjectMapEntry {
 
 export interface CloudConflictBackup {
   key: string;
+  availableOffline?: boolean;
   local: SkillItem | null;
   remote: SkillItem | null;
   choice: 'keep' | 'local' | 'remote';

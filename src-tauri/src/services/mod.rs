@@ -11,6 +11,9 @@ pub mod transfer;
 pub mod watcher;
 
 #[cfg(test)]
+mod fix_regressions;
+
+#[cfg(test)]
 mod tests_gate_b {
     use std::fs;
     use std::os::unix::fs::PermissionsExt;
@@ -1651,10 +1654,12 @@ mod tests_gate_b {
             None,
         )
         .unwrap();
-        assert!(!scan.observations.iter().any(|o| o
-            .locations
-            .iter()
-            .any(|l| l.path.ends_with("outside-link") || l.path.ends_with("cycle"))));
+        let blocked=scan.observations.iter().find(|o|o.locations.iter().any(|l|l.path.ends_with("outside-link"))).unwrap();
+        assert_eq!(blocked.state_code,"readonly");
+        assert!(blocked.skill_md.is_empty() && blocked.files.is_empty() && blocked.content_hash.is_none());
+        assert!(!blocked.has_writable);
+        assert!(scan.observations.iter().any(|o|o.state_code=="invalid" && o.locations.iter().any(|l|l.path.ends_with("cycle"))));
+        assert!(super::scanner::scan_last_result(&db).unwrap().unwrap().observations.iter().any(|o|o.candidate_id==blocked.candidate_id));
         assert!(scan.observations.iter().any(|o| o
             .locations
             .iter()
@@ -1665,7 +1670,8 @@ mod tests_gate_b {
             .find(|o| o.slug == "sensitive")
             .unwrap();
         assert!(!sensitive.skill_md.contains("private-qa"));
-        for allow in [false, true] {
+        assert!(serde_json::from_value::<ScanAdoptItemInput>(serde_json::json!({"candidate_id":sensitive.candidate_id,"action":"import","allow_sensitive":true})).is_err());
+        {
             let res = scan_adopt(
                 &db,
                 &OperationManager::new(),
@@ -1675,7 +1681,7 @@ mod tests_gate_b {
                     items: vec![ScanAdoptItemInput {
                         candidate_id: sensitive.candidate_id.clone(),
                         action: "import".into(),
-                        allow_sensitive: allow,
+
                     }],
                 },
             )
@@ -1777,7 +1783,7 @@ mod tests_gate_b {
                     items: vec![ScanAdoptItemInput {
                         candidate_id: candidate,
                         action: "import".into(),
-                        allow_sensitive: false,
+
                     }],
                 },
             )
@@ -1798,7 +1804,7 @@ mod tests_gate_b {
                     items: vec![ScanAdoptItemInput {
                         candidate_id: fresh.observations[0].candidate_id.clone(),
                         action: "import".into(),
-                        allow_sensitive: false,
+
                     }],
                 },
             )
@@ -1900,12 +1906,12 @@ mod tests_gate_b {
                         ScanAdoptItemInput {
                             candidate_id: private,
                             action: "import".into(),
-                            allow_sensitive: false,
+
                         },
                         ScanAdoptItemInput {
                             candidate_id: shared,
                             action: "import".into(),
-                            allow_sensitive: false,
+
                         },
                     ],
                 },
@@ -2042,7 +2048,7 @@ mod tests_gate_b {
                     items: vec![ScanAdoptItemInput {
                         candidate_id: scan.observations[0].candidate_id.clone(),
                         action: "import".into(),
-                        allow_sensitive: false,
+
                     }],
                 },
             )
@@ -2170,7 +2176,7 @@ mod tests_gate_b {
                 items: vec![ScanAdoptItemInput {
                     candidate_id: scan.observations[0].candidate_id.clone(),
                     action: "import".into(),
-                    allow_sensitive: false,
+
                 }],
             },
         )
@@ -2354,7 +2360,7 @@ mod tests_gate_b {
                     items: vec![ScanAdoptItemInput {
                         candidate_id: scan.observations[0].candidate_id.clone(),
                         action: "replace".into(),
-                        allow_sensitive: false,
+
                     }],
                 },
             )
@@ -2401,7 +2407,7 @@ mod tests_gate_b {
                     items: vec![ScanAdoptItemInput {
                         candidate_id: fresh.observations[0].candidate_id.clone(),
                         action: "replace".into(),
-                        allow_sensitive: false,
+
                     }],
                 },
             )
@@ -2535,7 +2541,7 @@ mod tests_gate_b {
                     items: vec![ScanAdoptItemInput {
                         candidate_id: scan.observations[0].candidate_id.clone(),
                         action: "import".into(),
-                        allow_sensitive: false,
+
                     }],
                 },
             )
@@ -3415,12 +3421,12 @@ mod tests_gate_b {
                     ScanAdoptItemInput {
                         candidate_id: brand_new.candidate_id.clone(),
                         action: "import".into(),
-                        allow_sensitive: false,
+
                     },
                     ScanAdoptItemInput {
                         candidate_id: sys_plug.candidate_id.clone(),
                         action: "import".into(),
-                        allow_sensitive: false,
+
                     },
                 ],
             },
