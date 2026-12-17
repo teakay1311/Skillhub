@@ -1,0 +1,12 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.31s
+     Running unittests examples/repair_local_data.rs (src-tauri/target/debug/examples/repair_local_data-3089c7418edbe197)
+
+running 4 tests
+test tests::repair_busy_stale_edited_and_sql_failure_are_safe ... ok
+test tests::repair_explicit_name_pause_sync_and_checksum_rollback ... ok
+test tests::repair_invalid_cache_barrier_apply_and_exact_rollback ... ok
+test tests::repair_audit_apply_repeat_rollback_and_newer_data ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.24s
+

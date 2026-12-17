@@ -535,6 +535,8 @@ pub(crate) fn apply_reviewed_pairs(
     cancel: Option<&CancelHandle>,
     expected: Option<&str>,
 ) -> AppResult<OperationSummaryDto> {
+    let _dataset = ops.dataset_lock_sync.try_lock()
+        .map_err(|_| AppError::validation("Đang thay đổi dữ liệu bản cài. Vui lòng thử lại."))?;
     let plan = install_plan_pairs(db, pairs)?;
     if expected.is_some_and(|id| id != plan.plan_id) {
         return Err(AppError::validation("Nguồn hoặc đích đã thay đổi. Vui lòng xem lại kế hoạch cài đặt."));
@@ -897,6 +899,7 @@ fn upsert_installed_records(
     }
     let mut guard = db.conn.lock().unwrap();
     let conn = guard.transaction()?;
+    super::source_registry::ensure(&conn)?;
     if let Some(old_key) = missing_key {
         let valid = conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM physical_installations pi
@@ -996,6 +999,7 @@ fn upsert_installed_records(
             "available",
         )?;
     }
+    super::source_policy::grant(&conn, physical_key, ownership)?;
     conn.commit()?;
     Ok(())
 }
@@ -1050,6 +1054,12 @@ fn begin_mutation(
 }
 
 fn check_live_install(db: &Database, path: &Path, key: &str, owner: Option<&str>) -> AppResult<()> {
+    let protected = {
+        let conn = db.conn.lock().unwrap();
+        let role: String = conn.query_row("SELECT ownership FROM physical_installations WHERE physical_key=?1", [key], |r| r.get(0))?;
+        super::source_policy::mutation_protected(&conn, key, path, &role)?
+    };
+    if protected { return Err(AppError::validation("Bản cài có nguồn liên kết/chỉ đọc chưa được xác minh. Vui lòng quét lại.")); }
     check_consumer_roots(db, path, key, false)?;
     let hash = inspect_package_dir(path, false)?.package_hash;
     let valid = physical_key_for(path) == key && !fs::symlink_metadata(path)?.file_type().is_symlink()
@@ -1147,6 +1157,7 @@ pub(crate) fn migrate_physical_key_tx(
     safety: &str,
     verified_at: &str,
 ) -> AppResult<()> {
+    super::source_registry::ensure(tx)?;
     if old_pkey == new_pkey {
         tx.execute(
             "UPDATE physical_installations
@@ -1208,6 +1219,7 @@ pub(crate) fn migrate_physical_key_tx(
         ],
     )?;
     // Step 3: Re-point agent_consumers BEFORE deleting old parent (prevents ON DELETE CASCADE loss!)
+    super::source_policy::migrate(tx, old_pkey, new_pkey)?;
     tx.execute(
         "UPDATE OR IGNORE agent_consumers SET physical_key = ?1 WHERE physical_key = ?2",
         params![new_pkey, old_pkey],
@@ -1228,6 +1240,8 @@ pub fn update_conflict_apply(
     ops: &OperationManager,
     request: UpdateConflictApplyRequest,
 ) -> AppResult<OperationSummaryDto> {
+    let _dataset = ops.dataset_lock_sync.try_lock()
+        .map_err(|_| AppError::validation("Đang thay đổi dữ liệu bản cài. Vui lòng thử lại."))?;
     if request.targets.is_empty() {
         return Err(AppError::validation("Không có bản cài nào được chọn để cập nhật."));
     }
@@ -1291,7 +1305,8 @@ pub fn update_conflict_apply(
 
         let target_dir = PathBuf::from(&cpath);
         let (is_prot, _) = is_protected_path(&target_dir, ownership == "protected");
-        if is_prot {
+        let protection = super::source_policy::protection_reason(&db.conn.lock().unwrap(), &t.physical_key, &target_dir, &ownership)?;
+        if is_prot || protection.is_some() {
             skipped_count += 1;
             rows.push(OperationRowResult {
                 label: skill_name,
@@ -1299,7 +1314,7 @@ pub fn update_conflict_apply(
                 scope: String::new(),
                 target_path: cpath,
                 status: "skipped".into(),
-                reason: "Không thể ghi đè bản cài trong thư mục hệ thống/chỉ đọc (protected).".into(),
+                reason: protection.unwrap_or_else(|| "Không thể ghi đè bản cài trong thư mục hệ thống/chỉ đọc (protected).".into()),
             });
             continue;
         }
@@ -1421,6 +1436,7 @@ pub fn update_conflict_apply(
                         "valid",
                         &now,
                     )?;
+                    super::source_policy::grant(&tx, &new_pkey, "managed")?;
                     tx.execute("UPDATE op_journal SET status='cleanup',ended_at=?1 WHERE operation_uuid=?2",params![now,mutation])?;
                     tx.commit()?;
                     Ok(())
@@ -1493,6 +1509,8 @@ pub fn uninstall_apply(
     ops: &OperationManager,
     targets: Vec<UninstallTargetInput>,
 ) -> AppResult<OperationSummaryDto> {
+    let _dataset = ops.dataset_lock_sync.try_lock()
+        .map_err(|_| AppError::validation("Đang thay đổi dữ liệu bản cài. Vui lòng thử lại."))?;
     if targets.is_empty() {
         return Err(AppError::validation("Vui lòng chọn ít nhất một bản cài để gỡ."));
     }
@@ -1535,7 +1553,8 @@ pub fn uninstall_apply(
 
         let target_dir = PathBuf::from(&cpath);
         let (is_prot, _) = is_protected_path(&target_dir, ownership == "protected");
-        if is_prot {
+        let protection = super::source_policy::protection_reason(&db.conn.lock().unwrap(), &t.physical_key, &target_dir, &ownership)?;
+        if is_prot || protection.is_some() {
             skipped_count += 1;
             rows.push(OperationRowResult {
                 label: snap_name,
@@ -1543,7 +1562,7 @@ pub fn uninstall_apply(
                 scope: String::new(),
                 target_path: cpath,
                 status: "skipped".into(),
-                reason: "Không thể gỡ bản cài thuộc thư mục hệ thống/chỉ đọc (protected).".into(),
+                reason: protection.unwrap_or_else(|| "Không thể gỡ bản cài thuộc thư mục hệ thống/chỉ đọc (protected).".into()),
             });
             continue;
         }
@@ -1600,6 +1619,7 @@ pub fn uninstall_apply(
             if target_dir.try_exists()? || target_dir.is_symlink() {
                 return Err(AppError::validation("Đường dẫn đã được sử dụng lại. Hãy quét lại."));
             }
+            super::source_registry::ensure(&tx)?;
             let changed = tx.execute(
                 "UPDATE physical_installations SET presence='uninstalled', verified_at=?1
                  WHERE physical_key=?2 AND owner_skill_uuid IS ?3 AND canonical_path=?4 AND ownership=?5",
@@ -1612,6 +1632,7 @@ pub fn uninstall_apply(
                 "DELETE FROM agent_consumers WHERE physical_key=?1",
                 params![t.physical_key],
             )?;
+            super::source_policy::forget(&tx, &t.physical_key)?;
             tx.execute(
                 "UPDATE op_journal SET status='cleanup',ended_at=?1 WHERE operation_uuid=?2",
                 params![now, mutation],

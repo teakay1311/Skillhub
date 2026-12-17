@@ -148,6 +148,9 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
             {(s.scan.scope?.agents || []).join(' · ')}
             {s.scan.scope?.projects ? ' · Có Project' : ' · Không quét Project'}
           </Muted>
+          {s.productionMode && s.backendMeta?.capabilities.scan_cache_requires_rescan ? (
+            <Note>Có nguồn quét cần cập nhật hoặc xác minh lại. Các nguồn hợp lệ vẫn có thể sử dụng.</Note>
+          ) : null}
 
           <div className="scan-filters">
             <TextField
@@ -339,7 +342,10 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
 
   if (m === 'scanDetail' && o) {
     const stCode = scanState(s, o);
-    const noteText = o.sensitive
+    const contentReadable = !s.productionMode || o.contentReadable === true;
+    const noteText = o.sensitive && s.productionMode
+      ? 'Phát hiện tệp nhạy cảm; không nhập hoặc đồng bộ. Hãy xử lý nguồn và quét lại.'
+      : o.contentBlockReason || (o.sensitive
       ? s.productionMode
         ? 'Phát hiện tệp nhạy cảm; không tự nhập hoặc đồng bộ.'
         : 'Có tệp nhạy cảm mẫu; không tự nhập hoặc đồng bộ.'
@@ -347,7 +353,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
         ? 'Không hợp lệ: thiếu YAML frontmatter.'
         : stCode === 'readonly'
           ? 'Nguồn được bảo vệ; không sửa, gỡ hoặc theo liên kết.'
-          : 'Vị trí dùng chung chỉ là một bản cài vật lý.';
+          : 'Vị trí dùng chung chỉ là một bản cài vật lý.');
 
     return {
       title: o.n,
@@ -368,12 +374,14 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
                       ? 'Không còn thấy'
                       : 'Chưa xác minh'}
               </Muted>
+              {(l.sourcePaths || []).filter((p) => p !== l.path).map((p) => <Para key={p}>Liên kết: {p}</Para>)}
               <Para>{l.path}</Para>
             </div>
           ))}
           <Note>{noteText}</Note>
           <Button
             label="Xem SKILL.md"
+            disabled={!contentReadable}
             icon="file"
             onClick={() =>
               update((st) => {
@@ -381,7 +389,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
               })
             }
           />
-          {d.preview ? <pre className="markdown">{o.md}</pre> : null}
+          {d.preview && contentReadable ? <pre className="markdown">{o.md}</pre> : null}
         </>
       ),
       foot: (
@@ -441,6 +449,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
     const matched = scanMatch(s, o);
     const v = matched.other || matched.same;
     const isConflict = scanState(s, o) === 'conflict';
+    const contentReadable = !s.productionMode || o.contentReadable === true;
     return {
       title: 'Đối chiếu Skill khác nội dung',
       body: (
@@ -453,7 +462,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
             </div>
             <div>
               <strong>Đang cài trên máy</strong>
-              <pre className="markdown">{o.md}</pre>
+              {contentReadable ? <pre className="markdown">{o.md}</pre> : <Note>{o.contentBlockReason || 'Nguồn đọc không còn hợp lệ. Hãy quét lại.'}</Note>}
             </div>
           </div>
           <Note>
@@ -467,7 +476,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
           <Button
             label="Thêm bản riêng"
             className="primary"
-            disabled={!isConflict}
+            disabled={!isConflict || !contentReadable}
             onClick={() => {
               if (s.productionMode) {
                 void runBackend(
@@ -553,6 +562,10 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
   }
 
   if (m === 'scanAddRoot') {
+    const agentName = d.agent || s.agents[0]?.n || '';
+    const selectedAgent = s.agents.find((a) => a.n === agentName);
+    const supportsProject = selectedAgent?.supportsProject === true || (!s.productionMode && !selectedAgent?.isCustom && selectedAgent?.supportsProject !== false);
+    const scope: 'Global' | 'Project' = supportsProject && d.scope !== 'Global' ? 'Project' : 'Global';
     return {
       title: 'Thêm thư mục quét',
       body: (
@@ -588,19 +601,22 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
           <SelectField
             label="Agent"
             fieldKey="scanagent"
-            value={d.agent || s.agents[0]?.n || ''}
+            value={agentName}
             options={s.agents.map((a) => a.n)}
             onChange={(x) =>
               update((st) => {
                 st.draft.agent = x;
+                const agent = st.agents.find((a) => a.n === x);
+                if (agent?.supportsProject === false || agent?.isCustom && agent.supportsProject !== true) st.draft.scope = 'Global';
+                st.draft.err = '';
               })
             }
           />
           <SelectField
             label="Phạm vi"
             fieldKey="scanscope"
-            value={d.scope || 'Project'}
-            options={['Project', 'Global']}
+            value={scope}
+            options={supportsProject ? ['Project', 'Global'] : ['Global']}
             onChange={(x) =>
               update((st) => {
                 st.draft.scope = x;
@@ -625,7 +641,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
               if (
                 !p ||
                 s.scan.roots.some(
-                  (r) => r.path === p && r.agent === d.agent && r.scope === d.scope,
+                  (r) => r.path === p && r.agent === agentName && r.scope === scope,
                 )
               ) {
                 update((st) => {
@@ -634,17 +650,21 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
                 return;
               }
               if (s.productionMode) {
-                const agUuid = s.backendMeta?.agentUuidByName[d.agent || s.agents[0]?.n || ''];
+                const agUuid = selectedAgent?.uuid || s.backendMeta?.agentUuidByName[agentName];
+                if (!agUuid) { update((st) => { st.draft.err = 'AI Agent không còn khả dụng. Vui lòng chọn lại.'; }); return; }
                 void runBackend(
                   () =>
                     tauriBackend.scanRootAdd(
                       d.path || p,
-                      (d.scope || 'Project') as 'Global' | 'Project',
+                      scope,
                       agUuid,
                     ),
                   {
-                    toast: 'Đã thêm thư mục quét.',
-                    onSuccess: () => openModal('scanRoots'),
+                    onSuccess: (added) => {
+                      if (!added.length) { update((st) => { st.draft.err = 'Không có thư mục quét mới được thêm.'; }); return; }
+                      openModal('scanRoots');
+                      notify('Đã thêm thư mục quét.');
+                    },
                     onError: (err) => {
                       update((st) => {
                         st.draft.err = err.message;
@@ -658,8 +678,8 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
                 st.scan.roots.push({
                   id: generateUUID(),
                   path: p,
-                  agent: st.draft.agent,
-                  scope: st.draft.scope,
+                  agent: agentName,
+                  scope,
                 });
               });
               openModal('scanRoots');

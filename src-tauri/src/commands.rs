@@ -170,6 +170,8 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
     let logs = db.list_logs(100)?;
 
     let mut capabilities = BTreeMap::new();
+    capabilities.insert("scan_cache_requires_rescan".into(),
+        crate::services::scanner::scan_cache_requires_rescan(db)?);
     capabilities.insert(
         "google_oauth_configured".into(),
         OAuthConfig::from_env().is_ok(),

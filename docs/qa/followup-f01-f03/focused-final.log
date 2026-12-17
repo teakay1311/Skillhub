@@ -1,0 +1,19 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.93s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-cb6ccd0b5ee4b094)
+
+running 11 tests
+test services::completion_tests::followup_late_scan_cannot_replace_newer_registry_or_clear_error ... ok
+test services::completion_tests::followup_missing_direct_install_retains_reinstall_relationships ... ok
+test services::completion_tests::followup_scan_reconciliation_failure_rolls_back_linked_data ... ok
+test services::completion_tests::followup_multiple_bindings_and_removed_root_keep_correct_consumer_state ... ok
+test services::completion_tests::followup_failed_root_warning_survives_other_agent_scan ... ok
+test services::completion_tests::followup_unreadable_child_keeps_failure_local_to_its_physical_target ... ok
+test services::completion_tests::followup_removed_alias_reconciles_consumers_without_poisoning_direct_target ... ok
+test services::completion_tests::followup_cancelled_root_and_legacy_error_replay_remain_local ... ok
+test services::completion_tests::followup_corrupt_registry_is_local_and_explicit_rescan_recovers ... ok
+test services::completion_tests::followup_registry_survives_uninstalling_old_target_and_deleting_alias_agent ... ok
+test services::completion_tests::followup_retargeted_alias_blocks_update_and_uninstall_of_new_target ... ok
+
+test result: ok. 11 passed; 0 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.26s
+

@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "root": "/private/tmp/skillhub-review-completion-20261216/repair-qa-fZt2Jq/library",
+  "root_identity": "16777231:120802761",
+  "workspace": "01517e6c-8fd8-4098-9fac-63a6fb13be16",
+  "fingerprint": "d8c1a82684b0ca4aefeb9624aa8fce147ad90c81e32c52fc0032cf72f8070bfa",
+  "approved_names": {},
+  "changes": [
+    {
+      "kind": "reindex",
+      "uuid": "gone"
+    },
+    {
+      "kind": "remove_orphan",
+      "key": "ghost"
+    }
+  ],
+  "review": []
+}

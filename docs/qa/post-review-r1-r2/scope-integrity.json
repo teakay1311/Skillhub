@@ -1,0 +1,63 @@
+{
+  "baseline_file_count": 339,
+  "changed_existing": [
+    {
+      "path": "src-tauri/src/services/completion_tests.rs",
+      "before_sha256": "2464fb7b1358925626bf66c982f3c7d85c69b87e9cf55f80a1664119b61aef9c",
+      "after_sha256": "d3ca2db28506ce8dcd5c208da286f544f594ceb4d1f7f9a1785c484e1b5ffd86"
+    },
+    {
+      "path": "src-tauri/src/services/watcher.rs",
+      "before_sha256": "f36c09c8c395ce0196cd2be8302ec76a14fed7cf87094170119664dddaa8c3d3",
+      "after_sha256": "c3bc9dc38ac9a6b0ffe196ea004bb78d900785f807ef48b7059c138a473af019"
+    },
+    {
+      "path": "src-tauri/src/services/source_registry.rs",
+      "before_sha256": "d9310ba181c8c09bcc69c76fc547f3ceb10bc2ba8b95b3f787788fd66961afb4",
+      "after_sha256": "3d8aa6970d6e75dcde7b533ed17c12a5168d06613fb4919e5b413e1c0b06d5c0"
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "before_sha256": "70338a2d48ab04a2454aed7d11936f81d34fc50cac7c44bf13d0033283c995bf",
+      "after_sha256": "2e0e2580b150fc4204c74a5de34f8eb5c9692da1451134a02aa61151b49738ba"
+    },
+    {
+      "path": "src-tauri/src/services/scan_cache.rs",
+      "before_sha256": "bb55dc4c0b660d9d0cc203aaeb175ba01b4cd8a88118239cd6bd57c2e10c7506",
+      "after_sha256": "9dc91d15c373c7e0a962f523a74664d8f542ea8ab3716b22d146f38f39db4a28"
+    },
+    {
+      "path": "src-tauri/examples/repair_local_data.rs",
+      "before_sha256": "a6d4def17a09caf0d6971f3e48de5774f37604c4877161b065324be90d3267be",
+      "after_sha256": "c18b8d37f7f1960df87eef0f1ee67968509ce5ac4d65d01f8012e5782011fbe7"
+    },
+    {
+      "path": "docs/data-repair.md",
+      "before_sha256": "2d53e38a6f3c36707ace60e3644ad12db6c14c062c564e057352b108774b39f8",
+      "after_sha256": "6e69d9ab95c00365b4ce4be223077f927d354a4456b06dbb83890bd10c07fca8"
+    }
+  ],
+  "unchanged_baseline_count": 332,
+  "missing": [],
+  "new_files": [
+    "docs/post-review-r1-r2.md",
+    "docs/qa/post-review-r1-r2/before-after.json",
+    "docs/qa/post-review-r1-r2/build.log",
+    "docs/qa/post-review-r1-r2/database-proof.json",
+    "docs/qa/post-review-r1-r2/diff-check.log",
+    "docs/qa/post-review-r1-r2/frontend.log",
+    "docs/qa/post-review-r1-r2/probe.log",
+    "docs/qa/post-review-r1-r2/probe/Cargo.lock",
+    "docs/qa/post-review-r1-r2/probe/Cargo.toml",
+    "docs/qa/post-review-r1-r2/probe/src/main.rs",
+    "docs/qa/post-review-r1-r2/red.log",
+    "docs/qa/post-review-r1-r2/reproductions.json",
+    "docs/qa/post-review-r1-r2/rust-all.log",
+    "docs/qa/post-review-r1-r2/scope-integrity.json",
+    "docs/qa/post-review-r1-r2/summary.json",
+    "docs/qa/post-review-r1-r2/typecheck.log"
+  ],
+  "prior_reports_and_evidence_unchanged": true,
+  "firepit_log_unchanged": true,
+  "unexpected_changes": []
+}

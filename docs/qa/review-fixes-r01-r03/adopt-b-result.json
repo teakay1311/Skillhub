@@ -1,0 +1,23 @@
+{
+  "operation_id": "6e0c0fab-d78c-4bfa-acbb-4f89b03ad7df",
+  "title": "Hoàn tất nhập từ kết quả quét",
+  "message": "Đã nhập 1 skill, tiếp quản 1 vị trí có thể ghi, bỏ qua 0 vị trí, 0 lỗi.",
+  "ok_count": 1,
+  "linked_count": 1,
+  "skipped_count": 0,
+  "error_count": 0,
+  "cancelled": false,
+  "rows": [
+    {
+      "label": "qa-fresh",
+      "agent": "QA Fresh Agent",
+      "scope": "Global",
+      "target_path": "/private/tmp/skillhub-fixes-20261217/native-qa/fresh/qa-fresh",
+      "status": "linked",
+      "reason": "Đã tiếp quản vào Thư viện (adopted)."
+    }
+  ],
+  "lines": [
+    "Đã nhập/tiếp quản: qa-fresh"
+  ]
+}

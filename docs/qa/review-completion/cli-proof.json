@@ -1,0 +1,8 @@
+{
+  "qa_root": "/private/tmp/skillhub-review-completion-20261216/repair-qa-fZt2Jq/library",
+  "exit_code": 0,
+  "source_db_sha256_before": "42101d5e0cb5b541079c5d1c8b27adeacf91bd46a077723ac2f33ca689e21eb4",
+  "source_db_sha256_after": "42101d5e0cb5b541079c5d1c8b27adeacf91bd46a077723ac2f33ca689e21eb4",
+  "source_db_unchanged": true,
+  "sample_plan": "/private/tmp/skillhub-review-completion-20261216/repair-qa-fZt2Jq/audit.json"
+}

@@ -89,7 +89,7 @@ impl FileWatcherManager {
                             }
                         }
                         if !external_paths.is_empty() {
-                            let _ = db_clone.set_meta("needs_rescan", "1");
+                            let _ = super::scan_cache::remember_unscoped_rescan(&db_clone.conn.lock().unwrap());
                             if let Some(ref cb) = cb_opt {
                                 cb(ExternalChangeEvent {
                                     changed_paths: external_paths.into_iter().collect(),
@@ -101,7 +101,7 @@ impl FileWatcherManager {
                     }
                     Err(_err) => {
                         // Queue overflow or backend error -> mark needs_rescan without crashing (§16.4)
-                        let _ = db_clone.set_meta("needs_rescan", "1");
+                        let _ = super::scan_cache::remember_unscoped_rescan(&db_clone.conn.lock().unwrap());
                         if let Some(ref cb) = cb_opt {
                             cb(ExternalChangeEvent {
                                 changed_paths: Vec::new(),
@@ -118,7 +118,7 @@ impl FileWatcherManager {
             Ok(d) => d,
             Err(_) => {
                 // Non-fatal fallback if OS watcher limit hit
-                let _ = db.set_meta("needs_rescan", "1");
+                let _ = super::scan_cache::remember_unscoped_rescan(&db.conn.lock().unwrap());
                 return Ok(0);
             }
         };

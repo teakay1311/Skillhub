@@ -1,0 +1,6 @@
+    Blocking waiting for file lock on build directory
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+   Compiling skillhub_followup_review_probe v0.1.0 (/private/tmp/skillhub-fixes-f01-f03-20261217/probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 12.58s
+     Running `src-tauri/target/debug/skillhub_followup_review_probe`
+{"artifact":"/private/tmp/skillhub-fixes-f01-f03-20261217/reproductions.json","failed_A_warning_after_B":true,"failed_A_warning_before":true,"retarget_uninstall_ok":0,"stale_B_still_in_installations":false}

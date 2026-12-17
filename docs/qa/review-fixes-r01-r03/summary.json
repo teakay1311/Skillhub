@@ -1,0 +1,27 @@
+{
+  "scope": [
+    "R-01",
+    "R-02",
+    "R-03"
+  ],
+  "initial_regressions_failed": 3,
+  "new_backend_tests": 12,
+  "rust_library": {
+    "passed": 121,
+    "failed": 0,
+    "ignored_existing_benchmark": 1
+  },
+  "repair_example": {
+    "passed": 4,
+    "failed": 0
+  },
+  "frontend": {
+    "passed": 43,
+    "failed": 0
+  },
+  "typecheck": "passed",
+  "build": "passed",
+  "native_e2e": "not_verified: CUA could not bind the direct debug executable",
+  "real_library_modified": false,
+  "qa_processes_stopped": true
+}

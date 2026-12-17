@@ -1,0 +1,33 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.39s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-cb6ccd0b5ee4b094)
+
+running 3 tests
+
+thread 'services::completion_tests::followup_failed_root_warning_survives_other_agent_scan' (2048724) panicked at src/services/completion_tests.rs:129:32:
+B must not acknowledge A's read failure
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'services::completion_tests::followup_removed_alias_reconciles_consumers_without_poisoning_direct_target' (2048725) panicked at src/services/completion_tests.rs:106:9:
+assertion `left == right` failed: alias consumer must retire, full=false
+  left: 2
+ right: 1
+test services::completion_tests::followup_failed_root_warning_survives_other_agent_scan ... FAILED
+test services::completion_tests::followup_removed_alias_reconciles_consumers_without_poisoning_direct_target ... FAILED
+
+thread 'services::completion_tests::followup_retargeted_alias_blocks_update_and_uninstall_of_new_target' (2048726) panicked at src/services/completion_tests.rs:84:9:
+assertion `left == right` failed: update must respect the current alias target
+  left: 1
+ right: 0
+test services::completion_tests::followup_retargeted_alias_blocks_update_and_uninstall_of_new_target ... FAILED
+
+failures:
+
+failures:
+    services::completion_tests::followup_failed_root_warning_survives_other_agent_scan
+    services::completion_tests::followup_removed_alias_reconciles_consumers_without_poisoning_direct_target
+    services::completion_tests::followup_retargeted_alias_blocks_update_and_uninstall_of_new_target
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 122 filtered out; finished in 0.08s
+
+error: test failed, to rerun pass `--lib`

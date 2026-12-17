@@ -1,0 +1,45 @@
+{
+  "removed_root_consumer": {
+    "integrity_check": "ok",
+    "foreign_key_check": [],
+    "warning_meta": {
+      "needs_rescan": "0",
+      "scan_rescan_requirements_v1": "{\"version\":1,\"pending\":[],\"dirty_roots\":[],\"processed_invalidations\":[]}"
+    },
+    "consumer_rows": [
+      {
+        "physical_key": "devino:16777231:121108980|/private/tmp/skillhub-fixes-r1-r2-20261217/removed-root-4YWsoh/A/one",
+        "agent_uuid": "5b6722d0-53b1-4760-9c79-ba76639e9ad1",
+        "scope": "Global",
+        "project_uuid": null,
+        "availability": "available"
+      }
+    ]
+  },
+  "unknown_warning": {
+    "integrity_check": "ok",
+    "foreign_key_check": [],
+    "warning_meta": {
+      "needs_rescan": "1",
+      "scan_rescan_epoch_v1": "8a72d680-46f7-4363-8d6d-62f710938153",
+      "scan_rescan_requirements_v1": "{\"version\":1,\"pending\":[],\"dirty_roots\":[],\"processed_invalidations\":[]}",
+      "watcher_rescan_pending": "1"
+    },
+    "consumer_rows": [
+      {
+        "physical_key": "devino:16777231:121108999|/private/tmp/skillhub-fixes-r1-r2-20261217/unknown-warning-ITsd8l/A/one",
+        "agent_uuid": "fb4e9c12-0962-4d79-ab04-b10408ad1d23",
+        "scope": "Global",
+        "project_uuid": null,
+        "availability": "available"
+      },
+      {
+        "physical_key": "devino:16777231:121109001|/private/tmp/skillhub-fixes-r1-r2-20261217/unknown-warning-ITsd8l/B/two",
+        "agent_uuid": "bce6a153-e0bb-452a-930e-0dce6cf6f69a",
+        "scope": "Global",
+        "project_uuid": null,
+        "availability": "available"
+      }
+    ]
+  }
+}

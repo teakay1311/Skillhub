@@ -1,0 +1,18 @@
+
+> skill-manager@0.1.1 test /Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub
+> vitest run
+
+
+ RUN  v3.2.7 /Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub
+
+ ✓ tests/review-completion.test.tsx (5 tests) 37ms
+ ✓ tests/state-bridge.test.ts (24 tests) 46ms
+ ✓ tests/domain.test.ts (12 tests) 106ms
+ ✓ tests/parity-175.test.tsx (2 tests) 440ms
+   ✓ 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > renders all 175 scenarios with exact dialog presence, dialog title, wide flag, toast, and 100% text content parity  437ms
+
+ Test Files  4 passed (4)
+      Tests  43 passed (43)
+   Start at  14:05:57
+   Duration  1.52s (transform 818ms, setup 0ms, collect 1.93s, tests 629ms, environment 0ms, prepare 281ms)
+

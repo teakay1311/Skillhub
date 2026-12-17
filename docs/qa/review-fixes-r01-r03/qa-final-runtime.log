@@ -1,0 +1,5 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+   Compiling skillhub_fix_native_fixture v0.1.0 (/private/tmp/skillhub-fixes-20261217/native-probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.28s
+     Running `src-tauri/target/debug/skillhub_fix_native_fixture preview_a`
+{"mode":"preview_a","requires_rescan":false,"root":"/private/tmp/skillhub-fixes-20261217/native-qa/library"}

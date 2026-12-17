@@ -1,0 +1,450 @@
+{
+  "lost_warning": {
+    "A_still_unreadable_during_B": true,
+    "failed_scan": {
+      "cancelled": false,
+      "errors": [
+        {
+          "path": "/private/tmp/skillhub-fixes-f01-f03-20261217/lost-warning-9sPL62/A",
+          "reason": "Không có quyền đọc thư mục (Permission denied)"
+        }
+      ],
+      "include_projects": false,
+      "last_scan_at": "2026-12-17T07:09:24.262674+00:00",
+      "observations": [],
+      "run_uuid": "994bb077-1964-431d-a343-3cfb8a1fa934",
+      "scanned_agents": [
+        "A"
+      ],
+      "total_locations": 0,
+      "total_skills": 0
+    },
+    "fixture": "/private/tmp/skillhub-fixes-f01-f03-20261217/lost-warning-9sPL62",
+    "flag_after_B": "1",
+    "flag_after_failed_A": "1",
+    "integrity": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "requirements_after_B": "{\"version\":1,\"pending\":[],\"dirty_roots\":[{\"agent_uuid\":\"17373a41-0924-4f11-aeb0-b2d54a9398d9\",\"root_uuid\":null,\"root_path\":\"/private/tmp/skillhub-fixes-f01-f03-20261217/lost-warning-9sPL62/A\",\"scope\":\"Global\",\"project_uuid\":null}],\"processed_invalidations\":[]}",
+    "requires_rescan_after_B": true,
+    "requires_rescan_after_failed_A": true,
+    "successful_B": {
+      "cancelled": false,
+      "errors": [],
+      "include_projects": false,
+      "last_scan_at": "2026-12-17T07:09:24.267043+00:00",
+      "observations": [
+        {
+          "candidate_id": "a135b249-5260-41b5-9e17-bf3724e28523",
+          "content_block_reason": null,
+          "content_hash": "cd47a58a024ea6f5d564aa6643dcf2bcc84492f226c4444b2aebdeb58d004d1a",
+          "content_readable": true,
+          "description": "isolated review",
+          "display_name": "two",
+          "files": [
+            "SKILL.md"
+          ],
+          "has_protected": false,
+          "has_writable": true,
+          "locations": [
+            {
+              "agents": [
+                "B"
+              ],
+              "location_type": "personal",
+              "ownership": "unmanaged",
+              "path": "/private/tmp/skillhub-fixes-f01-f03-20261217/lost-warning-9sPL62/B/two",
+              "physical_key": "devino:16777231:121080052|/private/tmp/skillhub-fixes-f01-f03-20261217/lost-warning-9sPL62/B/two",
+              "presence": "present",
+              "project": "",
+              "scope": "Global",
+              "source_paths": [
+                "/private/tmp/skillhub-fixes-f01-f03-20261217/lost-warning-9sPL62/B/two"
+              ],
+              "tracked": true
+            }
+          ],
+          "matched_skill_uuid": null,
+          "safety_reasons": [],
+          "skill_md": "---\nname: two\ndescription: isolated review\n---\nQA_two\n",
+          "slug": "two",
+          "source": null,
+          "state_code": "new",
+          "status_label": "Chưa có trong Thư viện"
+        }
+      ],
+      "run_uuid": "713ac0d5-a5aa-4ad3-ae44-74a4db203871",
+      "scanned_agents": [
+        "B"
+      ],
+      "total_locations": 1,
+      "total_skills": 1
+    }
+  },
+  "original_cache_fixed": {
+    "B_import": {
+      "cancelled": false,
+      "error_count": 0,
+      "lines": [
+        "Đã nhập/tiếp quản: two"
+      ],
+      "linked_count": 1,
+      "message": "Đã nhập 1 skill, tiếp quản 1 vị trí có thể ghi, bỏ qua 0 vị trí, 0 lỗi.",
+      "ok_count": 1,
+      "operation_id": "aebc29d2-790a-43aa-8b91-24ffa79f9dbd",
+      "rows": [
+        {
+          "agent": "B",
+          "label": "two",
+          "reason": "Đã tiếp quản vào Thư viện (adopted).",
+          "scope": "Global",
+          "status": "linked",
+          "target_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/original-cache-Xc8ZCQ/B/two"
+        }
+      ],
+      "skipped_count": 0,
+      "title": "Hoàn tất nhập từ kết quả quét"
+    },
+    "cap_after_A": false,
+    "cap_after_B": true,
+    "cap_after_invalid": true,
+    "fixture": "/private/tmp/skillhub-fixes-f01-f03-20261217/original-cache-Xc8ZCQ",
+    "integrity": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "invalidated_run": "c9ed7bd7-cd92-4a26-874e-3a3463f2eb13",
+    "no_fallback": true,
+    "old_run": "2cf4b98a-1efa-489b-b4c0-20bcbca1d8ab",
+    "pending_after_B": "{\"version\":1,\"pending\":[{\"agent_uuid\":\"2075cc13-59be-4d28-92af-118849db8956\",\"root_uuid\":null,\"root_path\":\"/private/tmp/skillhub-fixes-f01-f03-20261217/original-cache-Xc8ZCQ/A\",\"scope\":\"Global\",\"project_uuid\":null}],\"dirty_roots\":[],\"processed_invalidations\":[\"c9ed7bd7-cd92-4a26-874e-3a3463f2eb13\"]}"
+  },
+  "permission_fixed": {
+    "cached": {
+      "cancelled": false,
+      "errors": [],
+      "include_projects": false,
+      "last_scan_at": "2026-12-17T07:09:24.282992+00:00",
+      "observations": [
+        {
+          "candidate_id": "1ce2fbb6-e2a6-45e5-8ce7-b3378dcf75bb",
+          "content_block_reason": "Nguồn đọc không còn hợp lệ hoặc bị chặn. Vui lòng quét lại.",
+          "content_hash": null,
+          "content_readable": false,
+          "description": "",
+          "display_name": "one",
+          "files": [],
+          "has_protected": false,
+          "has_writable": false,
+          "locations": [
+            {
+              "agents": [
+                "A"
+              ],
+              "location_type": "personal",
+              "ownership": "unmanaged",
+              "path": "/private/tmp/skillhub-fixes-f01-f03-20261217/read-permission-JfazPz/A/one",
+              "physical_key": "devino:16777231:121080064|/private/tmp/skillhub-fixes-f01-f03-20261217/read-permission-JfazPz/A/one",
+              "presence": "present",
+              "project": "",
+              "scope": "Global",
+              "source_paths": [
+                "/private/tmp/skillhub-fixes-f01-f03-20261217/read-permission-JfazPz/A/one"
+              ],
+              "tracked": false
+            }
+          ],
+          "matched_skill_uuid": null,
+          "safety_reasons": [],
+          "skill_md": "",
+          "slug": "one",
+          "source": null,
+          "state_code": "unknown",
+          "status_label": "Cần quét lại"
+        }
+      ],
+      "run_uuid": "aa1f80cb-6511-4413-a2d1-d99b5271047c",
+      "scanned_agents": [
+        "A"
+      ],
+      "total_locations": 1,
+      "total_skills": 1
+    },
+    "integrity": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "os_can_read": false
+  },
+  "retarget": {
+    "alias_resolves_after": true,
+    "alias_still_symlink": true,
+    "fixture": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG",
+    "installations_before": [
+      {
+        "agent_name": "A",
+        "agent_uuid": "4fa47086-f65b-4e35-9f01-9ce0010c3181",
+        "availability": "available",
+        "canonical_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/A/one",
+        "integrity": "same",
+        "observed_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+        "owner_skill_uuid": "9bf3cc6a-dadf-406f-bcb7-4ecb1f4752a7",
+        "owner_snapshot_name": "one",
+        "ownership": "protected",
+        "physical_key": "devino:16777231:121080010|/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/A/one",
+        "presence": "present",
+        "project_path": "",
+        "project_uuid": null,
+        "safety": "valid",
+        "scope": "Global",
+        "status": "ok"
+      },
+      {
+        "agent_name": "B",
+        "agent_uuid": "6efe0c00-60eb-4473-be24-e370d76f3976",
+        "availability": "available",
+        "canonical_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/A/one",
+        "integrity": "same",
+        "observed_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+        "owner_skill_uuid": "9bf3cc6a-dadf-406f-bcb7-4ecb1f4752a7",
+        "owner_snapshot_name": "one",
+        "ownership": "protected",
+        "physical_key": "devino:16777231:121080010|/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/A/one",
+        "presence": "present",
+        "project_path": "",
+        "project_uuid": null,
+        "safety": "valid",
+        "scope": "Global",
+        "status": "ok"
+      },
+      {
+        "agent_name": "C",
+        "agent_uuid": "9babaa06-f880-4005-a186-ece00257d80c",
+        "availability": "available",
+        "canonical_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/C/two",
+        "integrity": "same",
+        "observed_hash": "cd47a58a024ea6f5d564aa6643dcf2bcc84492f226c4444b2aebdeb58d004d1a",
+        "owner_skill_uuid": "77d122b4-d8a0-41fb-9a71-fc22d09fb1d0",
+        "owner_snapshot_name": "two",
+        "ownership": "adopted",
+        "physical_key": "devino:16777231:121080012|/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/C/two",
+        "presence": "present",
+        "project_path": "",
+        "project_uuid": null,
+        "safety": "valid",
+        "scope": "Global",
+        "status": "ok"
+      }
+    ],
+    "integrity": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "live_link_target_before_uninstall": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/C/two",
+    "operation": {
+      "cancelled": false,
+      "error_count": 0,
+      "lines": [],
+      "linked_count": 0,
+      "message": "Đã gỡ 0 bản cài đặt, bỏ qua 1, 0 lỗi.",
+      "ok_count": 0,
+      "operation_id": "6840295a-275f-4964-ac57-f7fc5ed87b54",
+      "rows": [
+        {
+          "agent": "",
+          "label": "two",
+          "reason": "Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/B/alias'. Hãy kiểm tra nguồn và quét lại root '/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/B'.",
+          "scope": "",
+          "status": "skipped",
+          "target_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/C/two"
+        }
+      ],
+      "skipped_count": 1,
+      "title": "Hoàn tất gỡ cài đặt"
+    },
+    "original_partial_scan_guard": {
+      "cancelled": false,
+      "error_count": 0,
+      "lines": [],
+      "linked_count": 0,
+      "message": "Đã gỡ 0 bản cài đặt, bỏ qua 1, 0 lỗi.",
+      "ok_count": 0,
+      "operation_id": "f47faaae-d146-43f6-8a89-b52e71b81312",
+      "rows": [
+        {
+          "agent": "",
+          "label": "one",
+          "reason": "Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/B/alias'. Hãy kiểm tra nguồn và quét lại root '/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/B'.",
+          "scope": "",
+          "status": "skipped",
+          "target_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/A/one"
+        }
+      ],
+      "skipped_count": 1,
+      "title": "Hoàn tất gỡ cài đặt"
+    },
+    "target_exists_after": true,
+    "update_after_retarget": {
+      "cancelled": false,
+      "error_count": 0,
+      "lines": [],
+      "linked_count": 0,
+      "message": "Đã cập nhật 0 bản cài, bỏ qua 1, 0 lỗi.",
+      "ok_count": 0,
+      "operation_id": "b28fc5f9-6e0a-4d24-b677-94521a3677b6",
+      "rows": [
+        {
+          "agent": "",
+          "label": "two",
+          "reason": "Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/B/alias'. Hãy kiểm tra nguồn và quét lại root '/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/B'.",
+          "scope": "",
+          "status": "skipped",
+          "target_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/retarget-7HrrNG/C/two"
+        }
+      ],
+      "skipped_count": 1,
+      "title": "Hoàn tất cập nhật bản cài"
+    }
+  },
+  "stale_consumer": {
+    "after": [
+      {
+        "agent_name": "A",
+        "agent_uuid": "cb8a80ac-d9f3-4325-98d0-d1d85851d0b4",
+        "availability": "available",
+        "canonical_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+        "integrity": "same",
+        "observed_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+        "owner_skill_uuid": "c64c775c-503e-411f-8feb-6fcbd85c4553",
+        "owner_snapshot_name": "one",
+        "ownership": "adopted",
+        "physical_key": "devino:16777231:121080033|/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+        "presence": "present",
+        "project_path": "",
+        "project_uuid": null,
+        "safety": "valid",
+        "scope": "Global",
+        "status": "ok"
+      }
+    ],
+    "alias_exists_after": false,
+    "before": [
+      {
+        "agent_name": "A",
+        "agent_uuid": "cb8a80ac-d9f3-4325-98d0-d1d85851d0b4",
+        "availability": "available",
+        "canonical_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+        "integrity": "same",
+        "observed_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+        "owner_skill_uuid": "c64c775c-503e-411f-8feb-6fcbd85c4553",
+        "owner_snapshot_name": "one",
+        "ownership": "protected",
+        "physical_key": "devino:16777231:121080033|/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+        "presence": "present",
+        "project_path": "",
+        "project_uuid": null,
+        "safety": "valid",
+        "scope": "Global",
+        "status": "ok"
+      },
+      {
+        "agent_name": "B",
+        "agent_uuid": "9c469c3c-220a-4eb1-847c-9f698f4945bb",
+        "availability": "available",
+        "canonical_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+        "integrity": "same",
+        "observed_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+        "owner_skill_uuid": "c64c775c-503e-411f-8feb-6fcbd85c4553",
+        "owner_snapshot_name": "one",
+        "ownership": "protected",
+        "physical_key": "devino:16777231:121080033|/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+        "presence": "present",
+        "project_path": "",
+        "project_uuid": null,
+        "safety": "valid",
+        "scope": "Global",
+        "status": "ok"
+      }
+    ],
+    "fixture": "/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi",
+    "integrity": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "profile": {
+      "device_uuid": "e5f45379-1fa1-405e-adc5-23f2ad0e4800",
+      "display_name": "Mac của teakay",
+      "is_current": true,
+      "records": [
+        {
+          "adapter_key": "custom:cb8a80ac-d9f3-4325-98d0-d1d85851d0b4",
+          "agent_display_name": "A",
+          "custom_agent_uuid": "cb8a80ac-d9f3-4325-98d0-d1d85851d0b4",
+          "package_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+          "project_name": null,
+          "project_uuid": null,
+          "scope": "Global",
+          "skill_name": "one",
+          "skill_uuid": "c64c775c-503e-411f-8feb-6fcbd85c4553"
+        }
+      ],
+      "updated_at": "2026-12-17T07:09:24.248322+00:00"
+    },
+    "removed_agent_uuid": "9c469c3c-220a-4eb1-847c-9f698f4945bb",
+    "scan_after_alias_removed": {
+      "cancelled": false,
+      "errors": [],
+      "include_projects": false,
+      "last_scan_at": "2026-12-17T07:09:24.243793+00:00",
+      "observations": [
+        {
+          "candidate_id": "3fde5204-141a-47f5-b0b3-bb9643f6e7b3",
+          "content_block_reason": null,
+          "content_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+          "content_readable": true,
+          "description": "isolated review",
+          "display_name": "one",
+          "files": [
+            "SKILL.md"
+          ],
+          "has_protected": false,
+          "has_writable": true,
+          "locations": [
+            {
+              "agents": [
+                "A"
+              ],
+              "location_type": "personal",
+              "ownership": "adopted",
+              "path": "/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+              "physical_key": "devino:16777231:121080033|/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one",
+              "presence": "present",
+              "project": "",
+              "scope": "Global",
+              "source_paths": [
+                "/private/tmp/skillhub-fixes-f01-f03-20261217/stale-consumer-PDNQzi/A/one"
+              ],
+              "tracked": true
+            }
+          ],
+          "matched_base_hash": "a7fde5105e267eeed84102250c8bfd31f10382d00944673810e51ac19307e788",
+          "matched_skill_uuid": "c64c775c-503e-411f-8feb-6fcbd85c4553",
+          "safety_reasons": [],
+          "skill_md": "---\nname: one\ndescription: isolated review\n---\nQA_one\n",
+          "slug": "one",
+          "source": null,
+          "state_code": "matched",
+          "status_label": "Khớp Thư viện"
+        }
+      ],
+      "run_uuid": "0780f090-00e6-4f84-bdd3-dbf259cc25bc",
+      "scanned_agents": [
+        "A",
+        "B"
+      ],
+      "total_locations": 1,
+      "total_skills": 1
+    },
+    "target_exists": true
+  }
+}

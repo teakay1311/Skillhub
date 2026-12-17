@@ -56,7 +56,7 @@ pub fn build_current_device_profile(db: &Database) -> AppResult<DeviceProfileDto
          JOIN skills s ON s.skill_uuid = pi.owner_skill_uuid
          JOIN agents a ON a.agent_uuid = ac.agent_uuid
          LEFT JOIN projects p ON p.project_uuid = ac.project_uuid
-         WHERE pi.presence = 'present' AND s.state = 'active' AND pi.ownership IN ('managed','adopted')
+         WHERE pi.presence = 'present' AND ac.availability!='unknown' AND s.state = 'active' AND pi.ownership IN ('managed','adopted')
          ORDER BY s.display_name ASC, a.display_name ASC",
     )?;
 

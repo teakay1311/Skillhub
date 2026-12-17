@@ -1,0 +1,5 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+   Compiling skillhub_independent_f01_f03_review v0.1.0 (/private/tmp/skillhub-fixes-r1-r2-20261217/probe)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 10.87s
+     Running `src-tauri/target/debug/skillhub_independent_f01_f03_review`
+{"F01_uninstall_ok":0,"F01_update_ok":0,"F02_basic_consumers":1,"F03_basic_warning":true,"artifact":"/private/tmp/skillhub-fixes-r1-r2-20261217/reproductions.json","removed_root_B_count":0,"unknown_warning_after":true}

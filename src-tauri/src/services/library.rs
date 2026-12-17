@@ -270,7 +270,7 @@ pub fn fetch_skills_by_state(db: &Database, state: &str) -> AppResult<Vec<SkillD
 
     // Aggregate verified physical installations & distinct agent consumers per skill (§16.3)
     let mut inst_stmt = conn.prepare(
-        "SELECT pi.owner_skill_uuid, a.display_name, pi.presence, pi.integrity
+        "SELECT pi.owner_skill_uuid, a.display_name, pi.presence, pi.integrity, ac.availability
          FROM physical_installations pi
          JOIN agent_consumers ac ON ac.physical_key = pi.physical_key
          JOIN agents a ON a.agent_uuid = ac.agent_uuid
@@ -285,16 +285,17 @@ pub fn fetch_skills_by_state(db: &Database, state: &str) -> AppResult<Vec<SkillD
             r.get::<_, String>(1)?,
             r.get::<_, String>(2)?,
             r.get::<_, String>(3)?,
+            r.get::<_, String>(4)?,
         ))
     })?;
 
     for row in inst_iter {
-        let (suuid, aname, presence, integrity) = row?;
-        if presence == "present" {
+        let (suuid, aname, presence, integrity, availability) = row?;
+        if presence == "present" && availability != "unknown" {
             agents_by_skill.entry(suuid.clone()).or_default().insert(aname);
         }
         let cur = status_by_skill.entry(suuid).or_insert_with(|| "ok".into());
-        if integrity == "modified" {
+        if availability == "unknown" || integrity == "modified" {
             *cur = "conflict".into();
         } else if integrity == "old" && *cur != "conflict" {
             *cur = "update".into();
@@ -456,7 +457,7 @@ pub fn fetch_skills_by_uuids(
             .collect::<Vec<_>>()
             .join(", ");
         let inst_sql = format!(
-            "SELECT pi.owner_skill_uuid, a.display_name, pi.presence, pi.integrity
+            "SELECT pi.owner_skill_uuid, a.display_name, pi.presence, pi.integrity, ac.availability
              FROM physical_installations pi
              JOIN agent_consumers ac ON ac.physical_key = pi.physical_key
              JOIN agents a ON a.agent_uuid = ac.agent_uuid
@@ -472,15 +473,16 @@ pub fn fetch_skills_by_uuids(
                 r.get::<_, String>(1)?,
                 r.get::<_, String>(2)?,
                 r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
             ))
         })?;
         for row in inst_iter {
-            let (suuid, aname, presence, integrity) = row?;
-            if presence == "present" {
+            let (suuid, aname, presence, integrity, availability) = row?;
+            if presence == "present" && availability != "unknown" {
                 agents_by_skill.entry(suuid.clone()).or_default().insert(aname);
             }
             let cur = status_by_skill.entry(suuid).or_insert_with(|| "ok".into());
-            if integrity == "modified" {
+            if availability == "unknown" || integrity == "modified" {
                 *cur = "conflict".into();
             } else if integrity == "old" && *cur != "conflict" {
                 *cur = "update".into();
@@ -624,8 +626,8 @@ pub fn list_skills_filtered(
     let unknown_only: HashSet<String> = {
         let conn = db.conn.lock().unwrap();
         let mut stmt = conn.prepare(
-            "SELECT DISTINCT owner_skill_uuid FROM physical_installations
-             WHERE owner_skill_uuid IS NOT NULL AND presence = 'unknown'",
+            "SELECT DISTINCT pi.owner_skill_uuid FROM physical_installations pi LEFT JOIN agent_consumers ac USING(physical_key)
+             WHERE pi.owner_skill_uuid IS NOT NULL AND (pi.presence = 'unknown' OR ac.availability='unknown')",
         )?;
         let rows = stmt
             .query_map([], |r| r.get::<_, String>(0))?
@@ -1135,7 +1137,10 @@ pub fn editor_commit(
         Some((_, _, dname, _, g)) => (dname, g),
         None => (parsed.name.clone(), UNGROUPED_UUID.to_string()),
     };
-    let new_display_name = format!("{} (bản nháp)", base_name);
+    let suffix = " (bản nháp)";
+    let base_name = crate::core::validation::normalize_nfc(&base_name);
+    let new_display_name = validate_display_name(&format!("{}{}",
+        base_name.chars().take(256 - suffix.chars().count()).collect::<String>(), suffix))?;
 
     {
         let mut conn = db.conn.lock().unwrap();

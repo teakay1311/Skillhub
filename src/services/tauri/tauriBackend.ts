@@ -103,6 +103,7 @@ export interface ScanRootDto {
 }
 
 export interface ObservedLocationDto {
+  source_paths?: string[];
   physical_key: string;
   path: string;
   agents: string[];
@@ -115,6 +116,8 @@ export interface ObservedLocationDto {
 }
 
 export interface ObservedSkillDto {
+  content_readable?: boolean;
+  content_block_reason?: string | null;
   candidate_id: string;
   slug: string;
   display_name: string;
@@ -128,6 +131,7 @@ export interface ObservedSkillDto {
   has_protected: boolean;
   has_writable: boolean;
   matched_skill_uuid?: string | null;
+  matched_base_hash?: string | null;
   source?: SkillSourceDto | null;
   locations: ObservedLocationDto[];
 }
@@ -505,6 +509,7 @@ export const tauriBackend = {
   scanAdopt: (request: {
     run_uuid: string;
     group_uuid?: string | null;
+    // allow_sensitive is retained for compatibility; true is explicitly rejected.
     items: { candidate_id: string; action: string; allow_sensitive?: boolean }[];
   }) => invoke<OperationSummaryDto>('scan_adopt', { request }),
   installPlan: (request: {

@@ -5074,3 +5074,15 @@ SHA-256 của UI Kit V9 nguồn: `6c77dcd76c10c0063bdb6a3b043e1776901f7cd33c3033
 Kiểm tra mapping dùng kiểm kê DOM từ các bản trước và xác minh lại ID/ZIP nguồn trong lần 2.1, không phải chạy lại 1.385 click hoặc 1.225 bố cục trong phiên bản tài liệu này. Số lượt bao gồm điều khiển lặp và 3 input picker nội bộ; không đồng nghĩa 1.385 chức năng độc lập. Mã rule có logic, guard và xử lý lỗi; việc gán rule đã được kiểm tra cấu trúc, không bảo đảm tự động mọi ngữ nghĩa runtime. 16 GAP cũ và 6 GAP bổ sung là yêu cầu tích hợp về sau. Không sửa UI trong lần này.
 
 **Điều kiện chốt:** bản 2.1 giải quyết 8 điểm đã nhận diện trong lần rà soát 2.0. Các chính sách chi tiết tại §22 là quyết định đề xuất nhằm giữ nguyên UI và tránh suy diễn khi phát triển; chưa phải hành vi native đã được nghiệm thu. Không khẳng định tuyệt đối không còn lỗi. Không có điểm số hiệu năng production giả lập.
+
+### Bổ sung nghiệm thu sau kiểm tra Antigravity — 16/12/2026
+
+- Symlink được hiển thị và bảo vệ, kể cả khi đích ngoài root. Phân biệt đường entry, đích và vị trí vật lý. Nội dung chỉ lấy từ nguồn trực tiếp đã quét/xác minh trong root được cấp quyền của cùng run; không inspect gói qua symlink. Ngoài phạm vi/chưa xác minh: metadata-only, không preview nội dung, không nhập/cập nhật/gỡ.
+- Cache nguồn quét phiên bản 2 lưu ràng buộc entry/root/Agent. Kiểm tra lại nguồn và quyền trước khi trả DTO. Cache không phiên bản không cấp quyền đọc/tiếp quản; v1 chỉ giữ nguồn trực tiếp còn xác minh được, symlink yêu cầu quét lại. Không tự nâng cấp cache thiếu chứng cứ thành bằng chứng hợp lệ.
+- `allow_sensitive` chỉ giữ tương thích cấu trúc request, không cho phép vượt chặn. Giá trị true bị từ chối từng item; hướng dẫn xử lý nguồn rồi quét lại. Không nhập hoặc sync nội dung nhạy cảm.
+- Tiếp quản từ scan cũ phải xác minh Skill đích còn active và hash phù hợp ngay trước và trong transaction. Giữ metadata tùy chỉnh; Skill trong Trash/purged không được sửa hoặc tái chèn FTS bởi thao tác này.
+- Tên bản nháp do app tạo phải normalize NFC và nằm trong giới hạn 256 ký tự kể cả hậu tố; không cắt tên gốc của người dùng hoặc bỏ draft trước khi commit thành công.
+- Thêm root theo capability Agent; Global-only không được chọn Project và backend không tạo project khi request đó bị từ chối. Kết quả rỗng không được báo thêm thành công.
+- Xóa Custom Agent chỉ dọn hồ sơ vật lý unmanaged/protected mồ côi thuộc phạm vi bị xóa; giữ vị trí chung, owner thư viện, file Agent và quyền quản lý đã xác lập của vị trí còn dùng.
+
+Bằng chứng và giới hạn thực thi: `docs/review-completion.md`. Công cụ bảo trì offline và điều kiện phục hồi dữ liệu cũ: `docs/data-repair.md`.

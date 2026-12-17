@@ -1,0 +1,35 @@
+{
+  "origin": "http://127.0.0.1:1420/",
+  "mode": "Mock; no Tauri IPC or user storage",
+  "method": "CUA AX snapshots and tab.dev.logs",
+  "checks": [
+    {
+      "flow": "scan detail",
+      "result": "PASS",
+      "observed": [
+        "Linked Skill: Chỉ đọc; no import action",
+        "Private Workflow: Cần xem xét; no import action"
+      ]
+    },
+    {
+      "flow": "custom agent to scan root",
+      "result": "PASS",
+      "observed": [
+        "Created QA Global Only",
+        "Scope selector contained Global only",
+        "New /qa/scan-root displayed QA Global Only · Global"
+      ]
+    },
+    {
+      "flow": "Marketplace URL preview",
+      "result": "PASS",
+      "observed": [
+        "anthropics/skills preview displayed three fixture entries",
+        "Xong returned to interactive Marketplace"
+      ]
+    }
+  ],
+  "console_error_count": 0,
+  "qa_tab_closed": true,
+  "temporary_vite_stopped": true
+}

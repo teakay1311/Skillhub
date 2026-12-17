@@ -1,0 +1,35 @@
+{
+  "R1": {
+    "before": {
+      "B_count": 1,
+      "library_agents": [
+        "A",
+        "B"
+      ],
+      "profile_agents": [
+        "A",
+        "B"
+      ]
+    },
+    "after": {
+      "B_count": 0,
+      "library_agents": [
+        "A"
+      ],
+      "profile_agents": [
+        "A"
+      ]
+    }
+  },
+  "R2": {
+    "before": {
+      "warning_after_A_only": false,
+      "needs_rescan": "0"
+    },
+    "after": {
+      "warning_after_A_only": true,
+      "needs_rescan": "1"
+    }
+  },
+  "baseline_matches_review_source": true
+}

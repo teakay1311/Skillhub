@@ -1,0 +1,38 @@
+{
+  "skills": [
+    {
+      "skill_uuid": "051f9152-baca-41b2-adee-01d57361d445",
+      "display_name": "qa-fresh",
+      "package_hash": "b22112b6452ddf9ad4f40ab38124ca8ebf581818143e2db6dbb24a5e31fa6c65",
+      "state": "active"
+    }
+  ],
+  "installations": [
+    {
+      "physical_key": "devino:16777231:120977254|/private/tmp/skillhub-fixes-20261217/native-qa/preview/qa-preview",
+      "owner_skill_uuid": null,
+      "ownership": "unmanaged",
+      "agent_uuid": "3e86fbd0-c6c3-4140-b6d8-a7c40c61fcf7",
+      "display_name": "QA Preview Agent"
+    },
+    {
+      "physical_key": "devino:16777231:120977257|/private/tmp/skillhub-fixes-20261217/native-qa/fresh/qa-fresh",
+      "owner_skill_uuid": "051f9152-baca-41b2-adee-01d57361d445",
+      "ownership": "adopted",
+      "agent_uuid": "666ddb97-1046-4a81-8f80-1c406884689d",
+      "display_name": "QA Fresh Agent"
+    }
+  ],
+  "pending_roots": [
+    {
+      "agent_uuid": "3e86fbd0-c6c3-4140-b6d8-a7c40c61fcf7",
+      "root_uuid": null,
+      "root_path": "/private/tmp/skillhub-fixes-20261217/native-qa/preview",
+      "scope": "Global",
+      "project_uuid": null
+    }
+  ],
+  "integrity_check": "ok",
+  "foreign_key_check": [],
+  "rollback_rejected_after_new_work": true
+}

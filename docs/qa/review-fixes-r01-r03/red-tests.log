@@ -1,0 +1,32 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.14s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-cb6ccd0b5ee4b094)
+
+running 3 tests
+
+thread 'services::completion_tests::review_fix_effective_read_permission_for_v1_and_v2_cache' (1820211) panicked at src/services/completion_tests.rs:118:9:
+assertion failed: cached.observations.iter().all(|o|
+        !o.content_readable && o.skill_md.is_empty() &&
+                    o.description.is_empty() && o.files.is_empty() &&
+            o.content_hash.is_none())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'services::completion_tests::review_fix_invalidated_latest_never_falls_back' (1820212) panicked at src/services/completion_tests.rs:141:5:
+must not return 02de4d09-868f-4ff7-ba8f-2bcd7360bb71
+test services::completion_tests::review_fix_effective_read_permission_for_v1_and_v2_cache ... FAILED
+test services::completion_tests::review_fix_invalidated_latest_never_falls_back ... FAILED
+
+thread 'services::completion_tests::review_fix_partial_scan_retains_alias_protection_and_grant' (1820213) panicked at src/services/completion_tests.rs:81:5:
+assertion failed: installations.iter().all(|i| i.ownership == "protected")
+test services::completion_tests::review_fix_partial_scan_retains_alias_protection_and_grant ... FAILED
+
+failures:
+
+failures:
+    services::completion_tests::review_fix_effective_read_permission_for_v1_and_v2_cache
+    services::completion_tests::review_fix_invalidated_latest_never_falls_back
+    services::completion_tests::review_fix_partial_scan_retains_alias_protection_and_grant
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 110 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--lib`

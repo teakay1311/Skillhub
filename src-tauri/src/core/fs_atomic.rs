@@ -7,6 +7,43 @@ use std::path::{Component, Path, PathBuf};
 use crate::core::error::{AppError, AppResult};
 use crate::core::models::DISK_HEADROOM_BYTES;
 
+/// Ask the OS for effective read/traverse access, including owner precedence and ACLs.
+/// The directory descriptors prevent following a swapped SKILL.md or package symlink.
+pub(crate) fn readable_skill_source(root: &Path, entry: &Path, key: &str) -> bool {
+    use std::os::fd::{AsRawFd, FromRawFd};
+    use std::os::unix::fs::OpenOptionsExt;
+    let check = || -> std::io::Result<bool> {
+        if entry.parent() != Some(root) || root.canonicalize()? != root || entry.canonicalize()? != entry {
+            return Ok(false);
+        }
+        let root_fd = fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC).open(root)?;
+        let open_at = |dir: &fs::File, name: &std::ffi::OsStr, directory: bool| -> std::io::Result<fs::File> {
+            let name = CString::new(name.as_bytes())?;
+            let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK
+                | if directory { libc::O_DIRECTORY } else { 0 };
+            // SAFETY: valid directory fd and NUL-terminated name; ownership is transferred once.
+            let fd = unsafe { libc::openat(dir.as_raw_fd(), name.as_ptr(), flags) };
+            if fd < 0 { return Err(std::io::Error::last_os_error()); }
+            Ok(unsafe { fs::File::from_raw_fd(fd) })
+        };
+        let package = open_at(&root_fd, entry.file_name().ok_or(std::io::ErrorKind::InvalidInput)?, true)?;
+        let md = open_at(&package, std::ffi::OsStr::new("SKILL.md"), false)?;
+        let package_meta = package.metadata()?;
+        let md_meta = md.metadata()?;
+        let actual_package = fs::symlink_metadata(entry)?;
+        let actual_md = fs::symlink_metadata(entry.join("SKILL.md"))?;
+        Ok(md_meta.is_file() && actual_md.is_file() && actual_package.is_dir()
+            && !actual_package.file_type().is_symlink()
+            && (package_meta.dev(),package_meta.ino()) == (actual_package.dev(),actual_package.ino())
+            && (md_meta.dev(),md_meta.ino()) == (actual_md.dev(),actual_md.ino())
+            && root_fd.metadata()?.dev() == fs::symlink_metadata(root)?.dev()
+            && root_fd.metadata()?.ino() == fs::symlink_metadata(root)?.ino()
+            && entry.canonicalize()? == entry && physical_key_for(entry) == key)
+    };
+    check().unwrap_or(false)
+}
+
 /// Expands leading `~/` to the user's home directory and rejects NUL / traversal `..`
 pub fn expand_user_path(raw: &str) -> AppResult<PathBuf> {
     let trimmed = raw.trim();

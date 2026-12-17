@@ -1,0 +1,24 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.85s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-cb6ccd0b5ee4b094)
+
+running 1 test
+test services::completion_tests::review_fix_legacy_missing_bindings_keep_consumer_source_context ... FAILED
+
+failures:
+
+---- services::completion_tests::review_fix_legacy_missing_bindings_keep_consumer_source_context stdout ----
+
+thread 'services::completion_tests::review_fix_legacy_missing_bindings_keep_consumer_source_context' (1840121) panicked at src/services/completion_tests.rs:331:5:
+assertion `left == right` failed
+  left: "unmanaged"
+ right: "protected"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    services::completion_tests::review_fix_legacy_missing_bindings_keep_consumer_source_context
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 120 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--lib`

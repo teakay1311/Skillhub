@@ -179,7 +179,7 @@ pub fn agents_list(db: &Database, probe_cli: bool) -> AppResult<Vec<AgentDto>> {
             "SELECT ac.agent_uuid, COUNT(DISTINCT ac.physical_key)
              FROM agent_consumers ac
              JOIN physical_installations pi ON pi.physical_key = ac.physical_key
-             WHERE pi.presence = 'present'
+             WHERE pi.presence = 'present' AND ac.availability!='unknown'
              GROUP BY ac.agent_uuid",
         )?;
         let iter = cstmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)? as usize)))?;
@@ -311,14 +311,7 @@ pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
         let old_norm = canonicalize_best_effort(&expand_user_path(&old_root).unwrap_or_else(|_| PathBuf::from(&old_root)));
         if old_norm != normalized {
             // §6.1: Block changing path while active installations exist at the old root
-            let active_cnt: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM agent_consumers ac
-                 JOIN physical_installations pi ON pi.physical_key = ac.physical_key
-                 WHERE ac.agent_uuid = ?1 AND ac.scope = 'Global' AND pi.presence IN ('present','missing')
-                   AND pi.ownership IN ('managed','adopted')",
-                params![agent_uuid],
-                |r| r.get(0),
-            )?;
+            let active_cnt = super::source_policy::agent_managed_count(&conn, agent_uuid, Some("Global"))?;
             if active_cnt > 0 {
                 return Err(AppError::validation_field(
                     "global_root",
@@ -328,6 +321,7 @@ pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
                     ),
                 ));
             }
+            super::source_policy::preserve_agent_scope(&conn, agent_uuid, "Global")?;
         }
 
         let caps_json = if is_custom && input.project_subdir.is_some() {
@@ -358,6 +352,7 @@ pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
                 params![uuid::Uuid::new_v4().to_string(), agent_uuid, canonical_str],
             )?;
         }
+        if old_norm != normalized { super::source_registry::configuration_changed(&conn,agent_uuid,"Global")?; }
 
         conn.commit()?;
         drop(guard);
@@ -449,13 +444,7 @@ pub fn agent_delete(
         Some(true) => {}
     }
 
-    let active_cnt: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM agent_consumers ac
-         JOIN physical_installations pi ON pi.physical_key = ac.physical_key
-         WHERE ac.agent_uuid = ?1 AND pi.presence != 'uninstalled' AND pi.ownership IN ('managed','adopted')",
-        params![agent_uuid],
-        |r| r.get(0),
-    )?;
+    let active_cnt = super::source_policy::agent_managed_count(&conn, agent_uuid, None)?;
     if active_cnt > 0 {
         return Err(AppError::validation(format!(
             "Không thể xóa AI Agent khi còn {} bản cài đặt đang quản lý. Hãy gỡ cài đặt trước.",
@@ -502,6 +491,7 @@ pub fn agent_delete(
     keys.extend(cache_keys);
     keys.sort();
     keys.dedup();
+    for key in &keys { super::source_policy::preserve_context(&conn, key)?; }
     conn.execute(
         "DELETE FROM agent_consumers WHERE agent_uuid = ?1",
         params![agent_uuid],
@@ -529,13 +519,16 @@ pub fn agent_delete(
                 params![serde_json::to_string(&names)?, key],
             )?;
         }
-        conn.execute(
+        if super::source_policy::can_prune(&conn, &key)? {
+        let removed = conn.execute(
             "DELETE FROM physical_installations WHERE physical_key=?1
-             AND ownership IN ('unmanaged','protected') AND owner_skill_uuid IS NULL
+             AND ownership IN ('unmanaged','protected')
              AND NOT EXISTS(SELECT 1 FROM agent_consumers WHERE physical_key=?1)
              AND NOT EXISTS(SELECT 1 FROM observations WHERE physical_key=?1)",
-            [key],
+            [&key],
         )?;
+        if removed > 0 { super::source_policy::forget(&conn, &key)?; }
+        }
     }
     conn.execute("INSERT INTO logs(timestamp,op_type,title,message) VALUES (?1,'agent_delete','Đã xóa AI Agent tùy chỉnh',?2)",
         params![chrono::Utc::now().to_rfc3339(), agent_uuid])?;
@@ -587,6 +580,19 @@ pub fn scan_root_add(
     let mut guard = db.conn.lock().unwrap();
     let conn = guard.transaction()?;
     let mut added = Vec::new();
+
+    if !matches!(scope, "Global" | "Project") {
+        return Err(AppError::validation("Phạm vi quét không hợp lệ."));
+    }
+    if let Some(aid) = agent_uuid {
+        let caps: String = conn.query_row(
+            "SELECT capabilities_json FROM agents WHERE agent_uuid=?1", [aid], |r| r.get(0),
+        ).optional()?.ok_or_else(|| AppError::not_found("Không tìm thấy AI Agent."))?;
+        if scope == "Project" && !serde_json::from_str::<serde_json::Value>(&caps)
+            .ok().and_then(|v| v.get("supports_project")?.as_bool()).unwrap_or(false) {
+            return Err(AppError::validation("AI Agent này chỉ hỗ trợ phạm vi Global."));
+        }
+    }
 
     if scope == "Project" {
         let project_name = canonical
@@ -708,11 +714,17 @@ pub fn scan_root_add(
 }
 
 pub fn scan_root_remove(db: &Database, root_uuid: &str) -> AppResult<()> {
-    let conn = db.conn.lock().unwrap();
+    let mut guard = db.conn.lock().unwrap();
+    let conn = guard.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let source: Option<(Option<String>,String)> = conn.query_row(
+        "SELECT agent_uuid,scope FROM scan_roots WHERE root_uuid=?1", [root_uuid], |r| Ok((r.get(0)?,r.get(1)?))).optional()?;
+    if let Some((Some(agent), scope)) = &source { super::source_policy::preserve_agent_scope(&conn, agent, scope)?; }
     let changed = conn.execute("DELETE FROM scan_roots WHERE root_uuid = ?1", params![root_uuid])?;
     if changed == 0 {
         return Err(AppError::not_found("Không tìm thấy thư mục quét cần xóa."));
     }
+    if let Some((Some(agent),scope)) = &source {super::source_registry::configuration_changed(&conn,agent,scope)?;}
+    conn.commit()?;
     Ok(())
 }
 
@@ -965,7 +977,8 @@ pub fn installations_list(db: &Database) -> AppResult<Vec<InstallRecordDto>> {
             let integrity: String = r.get(11)?;
             let presence: String = r.get(10)?;
             let safety: String = r.get(12)?;
-            let status = if presence != "present" || safety != "valid" || integrity == "modified" {
+            let availability: String = r.get(13)?;
+            let status = if availability=="unknown" || presence != "present" || safety != "valid" || integrity == "modified" {
                 "conflict".to_string()
             } else if integrity == "old" {
                 "update".to_string()
@@ -986,7 +999,7 @@ pub fn installations_list(db: &Database) -> AppResult<Vec<InstallRecordDto>> {
                 presence,
                 integrity,
                 safety,
-                availability: r.get(13)?,
+                availability,
                 observed_hash: r.get(14)?,
                 status,
             })

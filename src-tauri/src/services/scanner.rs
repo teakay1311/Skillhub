@@ -19,6 +19,51 @@ use crate::services::agents::{
 };
 use crate::services::installer::migrate_physical_key_tx;
 use crate::services::library::store_package_metadata_tx;
+use super::{scan_cache, source_registry, source_policy::{self, RootIdentity, SourceBinding}};
+
+pub const SCAN_RESCAN_META: &str = scan_cache::RESCAN_META;
+pub const INSTALLATION_POLICY_META_PREFIX: &str = source_policy::PREFIX;
+pub const SOURCE_ENTRIES_META_PREFIX: &str = source_registry::PREFIX;
+pub const SCAN_UNSCOPED_META_KEYS: [&str; 2] = [scan_cache::WATCHER_META, scan_cache::RESCAN_EPOCH_META];
+
+/// Shared with explicit-root offline maintenance; no IPC command is exposed.
+pub fn remember_unscoped_rescan(conn: &rusqlite::Connection) -> AppResult<()> {
+    scan_cache::remember_unscoped_rescan(conn)
+}
+
+#[cfg(test)]
+thread_local! { pub(crate) static BEFORE_SCAN_READ: std::cell::RefCell<Option<Box<dyn FnOnce(&Database)>>> = const { std::cell::RefCell::new(None) }; }
+
+/// Called inside the offline maintenance transaction, after invalidating its runs.
+pub fn remember_cache_invalidations(conn: &rusqlite::Connection) -> AppResult<()> {
+    scan_cache::remember_invalidations(conn)
+}
+
+/// Maintenance must not discard a surviving grant or unresolved protective source.
+pub fn installation_metadata_can_be_pruned(conn: &rusqlite::Connection, key: &str) -> AppResult<bool> {
+    source_policy::can_prune(conn, key)
+}
+
+pub fn remove_orphan_installation_metadata(conn: &rusqlite::Connection, key: &str) -> AppResult<()> {
+    if !source_policy::can_prune(conn, key)? || conn.prepare("SELECT 1 FROM agent_consumers WHERE physical_key=?1
+        UNION SELECT 1 FROM observations WHERE physical_key=?1")?.exists([key])? {
+        return Err(AppError::validation("Bản cài còn liên kết hoặc bằng chứng bảo vệ; không dọn metadata."));
+    }
+    source_registry::ensure(conn)?;
+    conn.execute("DELETE FROM physical_installations WHERE physical_key=?1", [key])?;
+    source_policy::forget(conn, key)
+}
+
+pub fn scan_cache_requires_rescan(db: &Database) -> AppResult<bool> {
+    let conn = db.conn.lock().unwrap();
+    let requirements = scan_cache::current(&conn)?;
+    let pending = !requirements.pending.is_empty() || !requirements.dirty_roots.is_empty();
+    let flag = conn.prepare("SELECT 1 FROM app_meta WHERE key='needs_rescan' AND value='1'")?.exists([])?;
+    let had_scan = conn.prepare("SELECT 1 FROM scan_runs WHERE status IN ('completed','invalidated') LIMIT 1")?.exists([])?;
+    let projected = scan_last_result_conn(&conn)?;
+    Ok(pending || flag || (had_scan && projected.as_ref().is_none_or(|s|
+        s.observations.iter().any(|o| o.state_code == "unknown" && o.content_block_reason.is_some()))))
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ScanStartOptions {
@@ -38,6 +83,7 @@ pub struct ScanAdoptItemInput {
     pub candidate_id: String,
     pub action: String, // import | replace | keep_separate | skip
     #[serde(default)]
+    /// Compatibility only: true is rejected and never bypasses the sensitive-content policy.
     pub allow_sensitive: bool,
 }
 
@@ -56,6 +102,7 @@ struct DiscoveredPhysical {
     is_protected: bool,
     is_symlink: bool,
     is_broken_symlink: bool,
+    sources: Vec<SourceBinding>,
     consumers: Vec<(String, String, String, Option<String>, String)>, // (agent_uuid, agent_name, scope, project_uuid, project_path)
 }
 
@@ -95,33 +142,45 @@ pub fn scan_start(
         names
     };
 
-    {
-        let conn = db.conn.lock().unwrap();
+    let rescan_checkpoint = {
+        let mut guard = db.conn.lock().unwrap();
+        let conn = guard.transaction()?;
+        let checkpoint = scan_cache::prepare_scan(&conn)?;
         conn.execute(
             "INSERT INTO scan_runs (run_uuid, scope_json, started_at, status) VALUES (?1, ?2, ?3, 'running')",
             params![
                 run_uuid,
                 serde_json::json!({
                     "agents": scanned_agents,
-                    "include_projects": options.include_projects
+                    "include_projects": options.include_projects,
+                    "source_roots": roots.iter().map(RootIdentity::from).collect::<Vec<_>>(),
+                    "agent_ids": roots.iter().map(|r|r.agent_uuid.clone()).collect::<std::collections::BTreeSet<_>>(),
+                    "rescan_checkpoint": checkpoint,
                 })
                 .to_string(),
                 started_at
             ],
         )?;
-    }
+        conn.commit()?;
+        checkpoint
+    };
+
+    #[cfg(test)]
+    BEFORE_SCAN_READ.with(|slot| { let hook = slot.borrow_mut().take(); if let Some(hook) = hook { hook(db); } });
 
     let mut errors: Vec<ScanErrorDto> = Vec::new();
     let mut succeeded_roots: Vec<PathBuf> = Vec::new();
     let mut failed_roots: Vec<PathBuf> = Vec::new();
     let mut discovered_by_key: BTreeMap<String, DiscoveredPhysical> = BTreeMap::new();
     let mut cancelled = false;
+    let mut completed_roots = Vec::new();
 
     for root in &roots {
         if cancel.map(|c| c.is_cancelled()).unwrap_or(false) {
             cancelled = true;
             break;
         }
+        let before = (errors.len(), failed_roots.len());
         scan_single_root(
             db,
             root,
@@ -131,6 +190,9 @@ pub fn scan_start(
             &mut failed_roots,
             cancel,
         );
+        if before == (errors.len(), failed_roots.len()) && !cancel.is_some_and(|c| c.is_cancelled()) {
+            completed_roots.push(RootIdentity::from(root));
+        }
     }
 
     // Load active and trashed library skills for matching (never deduplicate by display name alone — match by package_hash!)
@@ -184,7 +246,10 @@ pub fn scan_start(
         has_protected: bool,
         has_writable: bool,
         matched_skill_uuid: Option<String>,
+        matched_base_hash: Option<String>,
         locations: Vec<ObservedLocationDto>,
+        content_readable: bool,
+        content_block_reason: Option<String>,
     }
 
     let mut groups: BTreeMap<String, ObsGroup> = BTreeMap::new();
@@ -215,8 +280,12 @@ pub fn scan_start(
             cancelled = true;
             break;
         }
-        if !disc.is_broken_symlink {
+        // Only inspect a verified direct source. A symlink never expands read authority.
+        if !disc.is_broken_symlink && disc.sources.iter().any(|b| !b.is_symlink && b.live()) {
             let mut check = inspect_package_dir(&disc.canonical_path, false);
+            if !disc.sources.iter().any(|b| !b.is_symlink && b.live()) {
+                check = Err(AppError::validation("Nguồn đã thay đổi. Vui lòng quét lại."));
+            }
             if let Ok(pkg) = &mut check {
                 if !pkg.safety_reasons.is_empty() {
                     pkg.skill_md_text.clear();
@@ -225,16 +294,41 @@ pub fn scan_start(
                     }
                 }
             }
+            if let Err(e) = &check {
+                for b in disc.sources.iter().filter(|b| !b.is_symlink) {
+                    completed_roots.retain(|r| *r != b.root());
+                    failed_roots.push(b.root_path.clone());
+                }
+                errors.push(ScanErrorDto { path: disc.canonical_path.to_string_lossy().into(), reason: e.message.clone() });
+            }
             inspected.insert(key.clone(), check);
+        } else if disc.sources.iter().any(|b| !b.is_symlink) {
+            for b in disc.sources.iter().filter(|b| !b.is_symlink) {
+                completed_roots.retain(|r| *r != b.root());
+                failed_roots.push(b.root_path.clone());
+            }
+            errors.push(ScanErrorDto { path: disc.canonical_path.to_string_lossy().into(), reason: "Không có quyền đọc nguồn hoặc định danh đã thay đổi.".into() });
         }
     }
     let mut db_guard = db.conn.lock().unwrap();
     let conn = db_guard.transaction()?;
+    source_registry::ensure(&conn)?;
+    let previous_sources = source_registry::bindings(&conn)?;
+    let requested_roots = roots.iter().map(RootIdentity::from).collect::<Vec<_>>();
+    let mut applied_roots = Vec::new();
+    for root in &requested_roots {
+        if source_registry::accepts(&conn, root, &run_uuid)? { applied_roots.push(root.clone()); }
+    }
+    completed_roots.retain(|r| applied_roots.contains(r));
+    failed_roots.retain(|p| applied_roots.iter().any(|r| p.starts_with(&r.root_path)));
     let fresh = super::agents::authorized_roots(&conn, options.agent_uuids.as_deref(), options.include_projects)?;
     if roots.iter().any(|r| !fresh.contains(r)) {
         return Err(AppError::validation("Cấu hình Agent đã thay đổi. Vui lòng quét lại."));
     }
-    for (phys_key, disc) in discovered_by_key {
+    for (phys_key, mut disc) in discovered_by_key {
+        disc.sources.retain(|s| applied_roots.contains(&s.root()));
+        disc.consumers.retain(|c| disc.sources.iter().any(|s| s.agent_uuid==c.0 && s.scope==c.2 && s.project_uuid==c.3));
+        if disc.sources.is_empty() { continue; }
         if cancel.map(|c| c.is_cancelled()).unwrap_or(false) {
             cancelled = true;
             break;
@@ -245,6 +339,12 @@ pub fn scan_start(
         }
         seen_physical_keys.insert(phys_key.clone());
 
+        let has_direct = inspected.contains_key(&phys_key) && disc.sources.iter().any(|s|!s.is_symlink && s.live());
+        // An alias-only scan verifies metadata, not package contents in another root.
+        let previous_verified: Option<(Option<String>,String,String,String)> = if !has_direct && !disc.is_broken_symlink {
+            conn.query_row("SELECT observed_hash,integrity,safety,verified_at FROM physical_installations WHERE physical_key=?1",[&phys_key],
+                |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?
+        } else {None};
         let (content_hash, display_name, description, skill_md, files, safety, mut safety_reasons, valid_skill) =
             if disc.is_broken_symlink {
                 (
@@ -257,6 +357,9 @@ pub fn scan_start(
                     vec!["Liên kết tượng trưng (symlink) bị hỏng hoặc tạo vòng lặp.".to_string()],
                     false,
                 )
+            } else if !has_direct {
+                (None, disc.slug.clone(), String::new(), String::new(), Vec::new(),
+                 "unknown".into(), vec!["Đích liên kết chưa có nguồn đọc được cấp quyền. Vui lòng đăng ký thư mục đích và quét lại.".into()], true)
             } else {
                 match inspected.remove(&phys_key).ok_or_else(AppError::cancelled)? {
                     Ok(insp) => {
@@ -330,26 +433,24 @@ pub fn scan_start(
 
         let mut old_pkey_to_migrate: Option<String> = None;
         let mut owner_skill_uuid: Option<String> = None;
-        let mut ownership = if disc.is_protected {
-            "protected".to_string()
-        } else {
-            "unmanaged".to_string()
-        };
         let mut owner_snapshot_name = display_name.clone();
         let mut integrity = "unknown".to_string();
+        let mut previous_ownership = "unmanaged".to_string();
 
         if let Some((prev_pkey, prev_owner, prev_ownership, prev_snap)) = existing_pi {
             if prev_pkey != phys_key {
                 old_pkey_to_migrate = Some(prev_pkey);
             }
             owner_skill_uuid = prev_owner;
-            if !disc.is_protected && (prev_ownership == "managed" || prev_ownership == "adopted") {
-                ownership = prev_ownership;
-            }
+            previous_ownership = prev_ownership.clone();
             if !prev_snap.is_empty() {
                 owner_snapshot_name = prev_snap;
             }
         }
+        let ownership = source_policy::reconcile(&conn,
+            old_pkey_to_migrate.as_deref().unwrap_or(&phys_key), &disc.canonical_path,
+            &previous_ownership, &disc.sources, &completed_roots)?;
+        disc.is_protected = ownership == "protected";
 
         // Check if existing owner still exists and is active
         if let Some(ref ouuid) = owner_skill_uuid.clone() {
@@ -441,6 +542,11 @@ pub fn scan_start(
             )?;
         }
 
+        if let Some((hash,integrity,safety,verified))=previous_verified {
+            conn.execute("UPDATE physical_installations SET observed_hash=?1,integrity=?2,safety=?3,verified_at=?4 WHERE physical_key=?5",
+                params![hash,integrity,safety,verified,phys_key])?;
+        }
+
         // Upsert agent_consumers with Codex disabled availability check (AC69)
         let mut consumer_names: Vec<String> = Vec::new();
         let mut primary_scope = "Global".to_string();
@@ -507,9 +613,11 @@ pub fn scan_start(
 
         let (state_code, status_label, matched_skill_uuid) = if !valid_skill {
             ("invalid".to_string(), "Lỗi định dạng".to_string(), None)
+        } else if !has_direct && !disc.is_protected {
+            ("unknown".to_string(), "Cần quét lại".to_string(), None)
         } else if safety == "sensitive" {
             ("sensitive".to_string(), "Cảnh báo bảo mật".to_string(), owner_skill_uuid.clone())
-        } else if disc.is_protected && owner_skill_uuid.is_none() {
+        } else if disc.is_protected {
             ("readonly".to_string(), "Chỉ đọc / Hệ thống".to_string(), None)
         } else if let Some(ref ouuid) = owner_skill_uuid {
             if integrity == "same" {
@@ -534,6 +642,9 @@ pub fn scan_start(
             ),
             None => format!("path:{}", canonical_str),
         };
+        let matched_base_hash = if let Some(id) = &matched_skill_uuid {
+            conn.query_row("SELECT package_hash FROM skills WHERE skill_uuid=?1 AND state='active'", [id], |r| r.get::<_,Option<String>>(0)).optional()?.flatten()
+        } else { None };
 
         let loc_dto = ObservedLocationDto {
             physical_key: phys_key.clone(),
@@ -545,6 +656,8 @@ pub fn scan_start(
             presence: "present".into(),
             ownership: ownership.clone(),
             tracked: true,
+            source_paths: disc.sources.iter().filter_map(|b| b.entry_path.as_ref())
+                .map(|p| p.to_string_lossy().into_owned()).collect::<std::collections::BTreeSet<_>>().into_iter().collect(),
         };
 
         let entry = groups.entry(group_key.clone()).or_insert_with(|| ObsGroup {
@@ -565,7 +678,11 @@ pub fn scan_start(
             has_protected: false,
             has_writable: false,
             matched_skill_uuid,
+            matched_base_hash,
             locations: Vec::new(),
+            content_readable: valid_skill && safety == "valid" && has_direct,
+            content_block_reason: if valid_skill && safety == "valid" && has_direct { None }
+                else { Some(safety_reasons.join("; ")) },
         });
 
         if disc.is_protected {
@@ -573,18 +690,13 @@ pub fn scan_start(
         } else {
             entry.has_writable = true;
         }
-        for (agent, _, scope, project, _) in &disc.consumers {
-            for root in &roots {
-                if root.agent_uuid==*agent && root.scope==*scope && root.project_uuid==*project
-                    && disc.canonical_path.starts_with(&root.path) && disc.canonical_path!=root.path {
-                    source_bindings.push(SourceBinding {
-                        candidate_id:entry.candidate_id.clone(), physical_key:phys_key.clone(),
-                        agent_uuid:agent.clone(),root_uuid:root.root_uuid.clone(),root_path:root.path.clone(),
-                        scope:scope.clone(),project_uuid:project.clone(),read_only:root.read_only,
-                    });
-                }
-            }
+        let mut bindings = disc.sources;
+        for binding in &mut bindings {
+            binding.candidate_id = entry.candidate_id.clone();
         }
+        conn.execute("UPDATE observations SET source_json=?1 WHERE observation_uuid=?2",
+            params![serde_json::to_string(&bindings)?, obs_uuid])?;
+        source_bindings.extend(bindings);
         entry.locations.push(loc_dto);
     }
 
@@ -604,6 +716,7 @@ pub fn scan_start(
                 continue;
             }
             let p = PathBuf::from(&cpath);
+            // A failed/missing alias says nothing about the physical target in another root.
             let under_failed = failed_roots.iter().any(|fr| p.starts_with(fr));
             if under_failed {
                 conn.execute(
@@ -612,11 +725,13 @@ pub fn scan_start(
                 )?;
                 continue;
             }
-            let under_succeeded = succeeded_roots.iter().any(|sr| p.starts_with(sr));
+            let under_succeeded = completed_roots.iter().any(|sr| p.starts_with(&sr.root_path));
             if under_succeeded {
+                // A missing alias does not prove that its external physical target is missing.
+                let presence = if succeeded_roots.iter().any(|sr| p.starts_with(sr)) || matches!(p.try_exists(), Ok(false)) { "missing" } else { "unknown" };
                 conn.execute(
-                    "UPDATE physical_installations SET presence = 'missing', verified_at = ?1 WHERE physical_key = ?2",
-                    params![now, pkey],
+                    "UPDATE physical_installations SET presence = ?3, verified_at = ?1 WHERE physical_key = ?2",
+                    params![now, pkey, presence],
                 )?;
             }
         }
@@ -643,8 +758,11 @@ pub fn scan_start(
             has_protected: g.has_protected,
             has_writable: g.has_writable,
             matched_skill_uuid: g.matched_skill_uuid,
+            matched_base_hash: g.matched_base_hash,
             source: None,
             locations: g.locations,
+            content_readable: g.content_readable,
+            content_block_reason: g.content_block_reason,
         })
         .collect();
 
@@ -666,32 +784,43 @@ pub fn scan_start(
     if cancelled {
         conn.rollback()?;
         drop(db_guard);
-        db.conn.lock().unwrap().execute("UPDATE scan_runs SET status='cancelled',ended_at=?1 WHERE run_uuid=?2",
-            params![now,run_uuid])?;
+        let mut guard = db.conn.lock().unwrap();
+        let tx = guard.transaction()?;
+        source_registry::ensure(&tx)?;
+        let mut applicable = Vec::new();
+        for root in &requested_roots { if source_registry::accepts(&tx,root,&run_uuid)? {applicable.push(root.clone());} }
+        let outcome = scan_cache::RootScanOutcome { run_uuid:run_uuid.clone(), requested: applicable.clone(), successful: vec![], failed: applicable.clone(), cancelled: true };
+        source_registry::apply_scan(&tx,&run_uuid,&applicable,&[],&[])?;
+        tx.execute("UPDATE scan_runs SET status='cancelled',ended_at=?1,scope_json=json_set(scope_json,'$.root_outcome',json(?3)) WHERE run_uuid=?2",
+            params![now,run_uuid,serde_json::to_string(&outcome)?])?;
+        scan_cache::finish_scan(&tx,&outcome)?;
+        tx.commit()?;
     } else {
+        source_registry::apply_scan(&conn,&run_uuid,&applied_roots,&completed_roots,&source_bindings)?;
+        source_registry::reconcile_consumers(&conn,&completed_roots,&previous_sources)?;
+        source_policy::refresh_removed_sources(&conn, &completed_roots, &source_bindings)?;
+        let outcome = scan_cache::RootScanOutcome { run_uuid:run_uuid.clone(), requested: applied_roots.clone(), successful: completed_roots.clone(),
+            failed: applied_roots.iter().filter(|r|!completed_roots.contains(r)).cloned().collect(), cancelled: false };
         let scope=serde_json::json!({
             "agents": result.scanned_agents, "include_projects":options.include_projects,
-            "source_bindings_version":1, "source_bindings":source_bindings,
+            "source_bindings_version":2, "source_bindings":source_bindings,
             "agent_ids":roots.iter().map(|r|r.agent_uuid.clone()).collect::<std::collections::BTreeSet<_>>(),
+            "source_roots": roots.iter().map(RootIdentity::from).collect::<Vec<_>>(),
+            "successful_roots": completed_roots,
+            "root_outcome": outcome,
+            "rescan_checkpoint": rescan_checkpoint,
         });
         conn.execute("UPDATE scan_runs SET ended_at=?1,counts_json=?2,errors_json=?3,scope_json=?4,status='completed' WHERE run_uuid=?5",
             params![now,serde_json::to_string(&result)?,serde_json::to_string(&errors)?,scope.to_string(),run_uuid])?;
+        scan_cache::finish_scan(&conn, &outcome)?;
+        if !applied_roots.is_empty() {
+            conn.execute("INSERT INTO app_meta(key,value) VALUES ('last_scan_at',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value WHERE excluded.value>app_meta.value", [&now])?;
+        }
         conn.commit()?;
         drop(db_guard);
     }
     drop(guards);
 
-    if !cancelled {
-        db.set_meta("last_scan_at", &now)?;
-    }
-    db.set_meta(
-        "needs_rescan",
-        if cancelled || !failed_roots.is_empty() || !errors.is_empty() {
-            "1"
-        } else {
-            "0"
-        },
-    )?;
     let _ = ops;
     db.append_log(
         "scan",
@@ -761,6 +890,7 @@ fn scan_single_root(
         }
         let Ok(entry) = entry_res else {
             failed_roots.push(root.path.clone());
+            errors.push(ScanErrorDto { path: root.path.to_string_lossy().into(), reason: "Không thể đọc đầy đủ các mục trong root.".into() });
             continue;
         };
         let child_path = entry.path();
@@ -773,55 +903,35 @@ fn scan_single_root(
 
         let Ok(sym_meta) = fs::symlink_metadata(&child_path) else {
             failed_roots.push(child_path);
+            errors.push(ScanErrorDto { path: root.path.to_string_lossy().into(), reason: "Không xác minh được metadata của mục trong root.".into() });
             continue;
         };
         let is_symlink = sym_meta.file_type().is_symlink();
         let mut is_broken_symlink = false;
 
+        let resolved = if is_symlink { fs::canonicalize(&child_path).ok() } else { None };
         let canonical_target = if is_symlink {
-            match fs::canonicalize(&child_path) {
-                Ok(target) => {
-                    if !target.is_dir()
-                        || canonicalize_best_effort(&root.path).starts_with(&target)
-                        || !target.starts_with(canonicalize_best_effort(&root.path))
-                    {
-                        continue;
-                    }
-                    // Detect symlink cycle pointing to an ancestor of root
-                    if root.path.starts_with(&target) || child_path.starts_with(&target) {
-                        is_broken_symlink = true;
-                        canonicalize_best_effort(&child_path)
-                    } else {
-                        target
-                    }
-                }
-                Err(_) => {
-                    is_broken_symlink = true;
-                    canonicalize_best_effort(&child_path)
-                }
+            match &resolved {
+                Some(target) if target.is_dir() && !root.path.starts_with(target) && !child_path.starts_with(target) => target.clone(),
+                _ => { is_broken_symlink = true; child_path.clone() }
             }
         } else {
-            if !sym_meta.is_dir() {
-                continue;
-            }
+            if !sym_meta.is_dir() { continue; }
             canonicalize_best_effort(&child_path)
         };
-
-        // Must either be a broken symlink or contain SKILL.md (or be a non-empty skill dir with SKILL.md)
-        if !is_broken_symlink
-            && !canonical_target
-                .join("SKILL.md")
-                .try_exists()
-                .unwrap_or_else(|_| {
-                    failed_roots.push(child_path.clone());
-                    false
-                })
-        {
-            continue;
-        }
-
-        let phys_key = physical_key_for(&canonical_target);
-        let dev_ino = dev_ino_string(&canonical_target).unwrap_or_default();
+        // Metadata-only symlinks remain visible even when the target cannot be read.
+        if !is_symlink && !canonical_target.join("SKILL.md").try_exists().unwrap_or_else(|_| {
+            failed_roots.push(child_path.clone()); false
+        }) { continue; }
+        let phys_key = if is_broken_symlink { format!("entry:{}", child_path.to_string_lossy()) }
+            else { physical_key_for(&canonical_target) };
+        let dev_ino = if is_broken_symlink { String::new() } else { dev_ino_string(&canonical_target).unwrap_or_default() };
+        let binding = SourceBinding {
+            candidate_id: String::new(), physical_key: phys_key.clone(), agent_uuid: root.agent_uuid.clone(),
+            root_uuid: root.root_uuid.clone(), root_path: root.path.clone(), scope: root.scope.clone(),
+            project_uuid: root.project_uuid.clone(), read_only: root.read_only,
+            entry_path: Some(child_path.clone()), target_path: resolved.clone(), is_symlink,
+        };
         let (is_protected, loc_type_detected) = is_protected_path(&canonical_target, root.read_only);
         let is_protected = is_protected || is_symlink;
         let location_type = if is_symlink {
@@ -851,6 +961,8 @@ fn scan_single_root(
                 if is_protected {
                     existing.is_protected = true;
                 }
+                if is_symlink { existing.is_symlink = true; existing.location_type = "symlink".into(); }
+                existing.sources.push(binding.clone());
             })
             .or_insert_with(|| DiscoveredPhysical {
                 dev_ino,
@@ -860,32 +972,9 @@ fn scan_single_root(
                 is_protected,
                 is_symlink,
                 is_broken_symlink,
+                sources: vec![binding],
                 consumers: vec![consumer_tuple],
             });
-    }
-}
-
-// Stored only in scan_runs.scope_json. Public scan DTOs remain unchanged.
-#[derive(Clone, Debug, Serialize, Deserialize)]
-struct SourceBinding {
-    candidate_id: String,
-    physical_key: String,
-    agent_uuid: String,
-    root_uuid: Option<String>,
-    root_path: PathBuf,
-    scope: String,
-    project_uuid: Option<String>,
-    read_only: bool,
-}
-
-impl SourceBinding {
-    fn matches(&self, root: &AgentRootSpec) -> bool {
-        self.agent_uuid == root.agent_uuid
-            && self.root_uuid == root.root_uuid
-            && self.root_path == root.path
-            && self.scope == root.scope
-            && self.project_uuid == root.project_uuid
-            && self.read_only == root.read_only
     }
 }
 
@@ -910,7 +999,7 @@ fn decode_scan_cache(run_uuid: &str, raw: &str, scope: &str) -> Option<Validated
     let obj = meta.as_object()?;
     let _: Vec<String> = serde_json::from_value(obj.get("agents")?.clone()).ok()?;
     let modern = match obj.get("source_bindings_version") {
-        Some(v) if v.as_u64() == Some(1) => true,
+        Some(v) if matches!(v.as_u64(), Some(1 | 2)) => true,
         None if !obj.contains_key("source_bindings") && !obj.contains_key("agent_ids") => false,
         _ => return None,
     };
@@ -922,7 +1011,7 @@ fn decode_scan_cache(run_uuid: &str, raw: &str, scope: &str) -> Option<Validated
     {
         return None;
     }
-    let (bindings, agent_ids) = if modern {
+    let (bindings, agent_ids): (Option<Vec<SourceBinding>>, Vec<String>) = if modern {
         (
             Some(serde_json::from_value(obj.get("source_bindings")?.clone()).ok()?),
             serde_json::from_value(obj.get("agent_ids")?.clone()).ok()?,
@@ -930,6 +1019,11 @@ fn decode_scan_cache(run_uuid: &str, raw: &str, scope: &str) -> Option<Validated
     } else {
         (None, Vec::new())
     };
+    if obj.get("source_bindings_version").and_then(|v| v.as_u64()) == Some(2)
+        && bindings.as_ref()?.iter().any(|b| b.entry_path.as_ref().is_none_or(|p| !p.is_absolute())
+            || !b.root_path.is_absolute() || b.candidate_id.is_empty() || b.physical_key.is_empty() || b.agent_uuid.is_empty()) {
+        return None;
+    }
     let invalid = match obj.get("invalidated_sources") {
         Some(v) => serde_json::from_value(v.clone()).ok()?,
         None => Vec::new(),
@@ -951,6 +1045,12 @@ fn decode_scan_cache(run_uuid: &str, raw: &str, scope: &str) -> Option<Validated
         invalid_names,
         invalid_physical,
     })
+}
+
+/// Pure validation shared with the offline maintenance example; never opens or modifies a DB.
+pub fn validated_scan_cache_version(run_uuid: &str, raw: &str, scope: &str) -> Option<u64> {
+    let cache = decode_scan_cache(run_uuid, raw, scope)?;
+    Some(cache.meta["source_bindings_version"].as_u64().unwrap_or(0))
 }
 
 // Only the affected run metadata changes. counts_json remains the historical snapshot.
@@ -1053,13 +1153,20 @@ fn current_scan_result(
         invalid,
         invalid_names,
         invalid_physical,
-        ..
+        meta,
     } = cache;
+    let version = meta["source_bindings_version"].as_u64().unwrap_or(0);
     let modern = bindings.is_some();
     let bindings = bindings.unwrap_or_default();
+    let requirements = scan_cache::current(conn)?;
     for obs in &mut dto.observations {
         let mut locations = Vec::new();
+        let mut readable = false;
         for loc in &obs.locations {
+            if version < 2 && loc.location_type == "symlink" {
+                dto.errors.push(ScanErrorDto { path: loc.path.clone(), reason: "Nguồn liên kết trong kết quả cũ chưa được xác minh. Vui lòng quét lại.".into() });
+                continue;
+            }
             // Block both tracked and untracked paths for an ambiguous legacy source.
             if !modern && invalid_physical.contains(&loc.physical_key) {
                 continue;
@@ -1072,15 +1179,15 @@ fn current_scan_result(
             }
             let mut valid = Vec::new();
             for root in roots {
+                if scan_cache::root_pending(&requirements, root) { continue; }
                 let path = Path::new(&loc.path);
-                if path == root.path || !path.starts_with(&root.path) {
-                    continue;
-                }
+                if version < 2 && !crate::core::fs_atomic::readable_skill_source(&root.path, path, &loc.physical_key) { continue; }
                 let identity = if modern {
                     bindings.iter().any(|b| {
                         b.candidate_id == obs.candidate_id
                             && b.physical_key == loc.physical_key
                             && b.matches(root)
+                            && (version < 2 || b.live())
                     })
                 } else {
                     loc.agents.contains(&root.agent_name)
@@ -1094,7 +1201,7 @@ fn current_scan_result(
                 let consumer = conn
                     .prepare(
                         "SELECT 1 FROM agent_consumers WHERE physical_key=?1 AND agent_uuid=?2
-                     AND scope=?3 AND project_uuid IS ?4",
+                     AND scope=?3 AND project_uuid IS ?4 AND availability!='unknown'",
                     )?
                     .exists(params![
                         loc.physical_key,
@@ -1104,6 +1211,10 @@ fn current_scan_result(
                     ])?;
                 if consumer {
                     valid.push(root);
+                    readable |= if version >= 2 {
+                        bindings.iter().any(|b| b.candidate_id == obs.candidate_id
+                            && b.physical_key == loc.physical_key && b.matches(root) && !b.is_symlink && b.live())
+                    } else { version == 1 && loc.location_type != "symlink" };
                 }
             }
             if valid.is_empty() {
@@ -1181,13 +1292,27 @@ fn current_scan_result(
                 .unwrap_or(&valid[0]);
             next.scope = primary.scope.clone();
             next.project = primary.project_path.clone();
-            next.tracked = true;
+            next.tracked = version != 0;
+            if version >= 2 {
+                next.source_paths = bindings.iter().filter(|b| b.candidate_id == obs.candidate_id
+                    && b.physical_key == loc.physical_key && valid.iter().any(|r| b.matches(r)) && b.live())
+                    .filter_map(|b| b.entry_path.as_ref()).map(|p| p.to_string_lossy().into_owned())
+                    .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+            }
             if valid.iter().any(|r| r.read_only) {
                 next.ownership = "protected".into();
             }
             locations.push(next);
         }
         obs.locations = locations;
+        obs.content_readable = readable && obs.state_code != "sensitive" && obs.state_code != "invalid";
+        if !obs.content_readable {
+            obs.skill_md.clear(); obs.files.clear(); obs.content_hash = None; obs.description.clear();
+            obs.content_block_reason = Some("Nguồn đọc không còn hợp lệ hoặc bị chặn. Vui lòng quét lại.".into());
+            if !matches!(obs.state_code.as_str(), "readonly" | "invalid" | "sensitive") {
+                obs.state_code = "unknown".into(); obs.status_label = "Cần quét lại".into();
+            }
+        } else { obs.content_block_reason = None; }
         obs.has_protected = obs.locations.iter().any(|l| l.ownership == "protected");
         obs.has_writable = obs
             .locations
@@ -1220,15 +1345,17 @@ pub fn scan_last_result(db: &Database) -> AppResult<Option<ScanRunResultDto>> {
 }
 
 fn scan_last_result_conn(conn: &rusqlite::Connection) -> AppResult<Option<ScanRunResultDto>> {
-    let row: Option<(String, String, String)> = conn
+    let row: Option<(String, String, String, String)> = conn
         .query_row(
-            "SELECT run_uuid,counts_json,scope_json FROM scan_runs WHERE status='completed'
+            "SELECT run_uuid,counts_json,scope_json,status FROM scan_runs WHERE status IN ('completed','invalidated')
          ORDER BY started_at DESC,rowid DESC LIMIT 1",
             [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .optional()?;
-    let cache = row.and_then(|(id, raw, scope)| decode_scan_cache(&id, &raw, &scope));
+    let cache = row.and_then(|(id, raw, scope, status)| if status == "completed" {
+        decode_scan_cache(&id, &raw, &scope)
+    } else { None });
     let Some(cache) = cache else {
         return Ok(None);
     };
@@ -1294,7 +1421,10 @@ pub fn scan_adopt(
                 target_path:String::new(),status:"error".into(),reason:"Nguồn quét không còn được theo dõi. Vui lòng quét lại.".into()});
             continue;
         }
-        if matches!(obs.state_code.as_str(), "invalid" | "sensitive") {
+        if item.allow_sensitive || matches!(obs.state_code.as_str(), "invalid" | "sensitive") {
+            let reason = if item.allow_sensitive {
+                "Không hỗ trợ bỏ qua cảnh báo nhạy cảm. Hãy xử lý nguồn và quét lại.".to_string()
+            } else { format!("{} Hãy xử lý nguồn và quét lại.", obs.safety_reasons.join("; ")) };
             lines.push(format!(
                 "{} · {}",
                 obs.display_name,
@@ -1307,7 +1437,7 @@ pub fn scan_adopt(
                 scope: String::new(),
                 target_path: obs.locations.first().map(|l| l.path.clone()).unwrap_or_default(),
                 status: "error".into(),
-                reason: obs.safety_reasons.join("; "),
+                reason,
             });
             continue;
         }
@@ -1324,8 +1454,10 @@ pub fn scan_adopt(
             .filter(|l| l.tracked && l.ownership == "protected")
             .collect();
 
-        let Some(source_loc) = writable_locs.first().copied().or_else(|| protected_locs.first().copied()) else {
+        let Some(source_loc) = writable_locs.first().copied() else {
             skipped_count += 1;
+            rows.push(OperationRowResult { label: obs.display_name.clone(), agent: String::new(), scope: String::new(),
+                target_path: String::new(), status: "skipped".into(), reason: "Nguồn chỉ đọc/protected không được nhập hoặc tiếp quản.".into() });
             continue;
         };
 
@@ -1335,14 +1467,23 @@ pub fn scan_adopt(
         let _guards=locks.iter().map(|l|l.lock().unwrap()).collect::<Vec<_>>();
         let checkpoint=(rows.len(),linked_count,skipped_count);
         let outcome=(||->AppResult<()> {
+        if !obs.content_readable { return Err(AppError::validation("Nguồn đọc không còn hợp lệ. Vui lòng quét lại.")); }
+        // Reject a stale target before publishing into CAS, then recheck inside the transaction.
+        if let Some(id) = &obs.matched_skill_uuid {
+            let conn = db.conn.lock().unwrap();
+            validate_adopt_target(&conn, id, obs, &item.action)?;
+        }
         for loc in &writable_locs {
             let path=PathBuf::from(&loc.path);
-            if path.is_symlink() || path.canonicalize()?!=path || Some(inspect_package_dir(&path,false)?.package_hash)!=obs.content_hash {
+            if source_policy::mutation_protected(&db.conn.lock().unwrap(), &loc.physical_key, &path, &loc.ownership)? {
+                return Err(AppError::validation("Nguồn có liên kết/chỉ đọc chưa được xác minh. Vui lòng quét lại."));
+            }
+            if path.is_symlink() || path.canonicalize()?!=path || { let pkg=inspect_package_dir(&path,false)?; !pkg.safety_reasons.is_empty() || Some(pkg.package_hash)!=obs.content_hash } {
                 return Err(AppError::validation("Vị trí đã thay đổi sau lần quét."));
             }
         }
         let source_path = PathBuf::from(&source_loc.path);
-        let stored=cas.store_package(&source_path,false)?;
+        let stored=cas.store_safe_package(&source_path,false)?;
         if obs.content_hash.as_deref() != Some(stored.package_hash.as_str()) || !stored.safety_reasons.is_empty() {
             return Err(AppError::validation("Nội dung đã thay đổi hoặc không an toàn. Vui lòng quét lại."));
         }
@@ -1363,20 +1504,21 @@ pub fn scan_adopt(
             o.locations.len()==obs.locations.len()) {
             return Err(AppError::validation("Nguồn quét đã thay đổi. Vui lòng quét lại."));
         }
+        if let Some(id) = &obs.matched_skill_uuid { validate_adopt_target(&tx, id, obs, &item.action)?; }
         store_package_metadata_tx(&tx, &stored)?;
 
         let chosen_skill_uuid: String = if item.action == "replace" {
             if let Some(ref existing_uuid) = obs.matched_skill_uuid {
-                tx.execute(
-                    "UPDATE skills SET package_hash = ?1, revision = revision + 1, updated_at = ?2 WHERE skill_uuid = ?3",
+                let changed = tx.execute(
+                    "UPDATE skills SET package_hash = ?1, revision = revision + 1, updated_at = ?2 WHERE skill_uuid = ?3 AND state='active'",
                     params![stored.package_hash, now, existing_uuid],
                 )?;
+                if changed != 1 { return Err(AppError::validation("Skill không còn active. Vui lòng quét lại.")); }
                 tx.execute("UPDATE physical_installations SET integrity=CASE WHEN observed_hash=?1 THEN 'same' ELSE 'old' END WHERE owner_skill_uuid=?2 AND presence='present' AND integrity IN ('same','old')",params![stored.package_hash, existing_uuid])?;
-                tx.execute("DELETE FROM skills_fts WHERE skill_uuid = ?1", params![existing_uuid])?;
-                tx.execute(
-                    "INSERT INTO skills_fts (skill_uuid, display_name, description, skill_md) VALUES (?1, ?2, ?3, ?4)",
-                    params![existing_uuid, obs.display_name, parsed_desc, stored.skill_md_text],
-                )?;
+                let (name, desc): (String, String) = tx.query_row(
+                    "SELECT display_name,COALESCE(description_override,?2) FROM skills WHERE skill_uuid=?1 AND state='active'",
+                    params![existing_uuid, parsed_desc], |r| Ok((r.get(0)?,r.get(1)?)))?;
+                Database::upsert_skill_fts(&tx, existing_uuid, &name, &desc, &stored.skill_md_text, true)?;
                 existing_uuid.clone()
             } else {
                 let new_uuid = uuid::Uuid::new_v4().to_string();
@@ -1448,14 +1590,16 @@ pub fn scan_adopt(
         };
 
         // Transfer ownership cleanly for WRITABLE locations only (AC17, AC111: max 1 owner, skip protected!)
+        let chosen_name: String = tx.query_row("SELECT display_name FROM skills WHERE skill_uuid=?1 AND state='active'", [&chosen_skill_uuid], |r| r.get(0))?;
         for wloc in &writable_locs {
             let changed=tx.execute(
                 "UPDATE physical_installations
                  SET owner_skill_uuid = ?1, owner_snapshot_name = ?2, ownership = 'adopted', integrity = 'same', verified_at = ?3
                  WHERE physical_key = ?4 AND ownership != 'protected'",
-                params![chosen_skill_uuid, parsed_name, now, wloc.physical_key],
+                params![chosen_skill_uuid, chosen_name, now, wloc.physical_key],
             )?;
             if changed!=1 {return Err(AppError::validation("Vị trí quét không còn hợp lệ."));}
+            source_policy::grant(&tx, &wloc.physical_key, "adopted")?;
             linked_count += 1;
             rows.push(OperationRowResult {
                 label: obs.display_name.clone(),
@@ -1523,4 +1667,15 @@ pub fn scan_adopt(
         rows,
         lines,
     })
+}
+
+fn validate_adopt_target(conn: &rusqlite::Connection, id: &str, obs: &ObservedSkillDto, action: &str) -> AppResult<()> {
+    if action == "keep_separate" { return Ok(()); }
+    let current: Option<(String, Option<String>)> = conn.query_row(
+        "SELECT state,package_hash FROM skills WHERE skill_uuid=?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    match current {
+        Some((state, hash)) if state == "active" &&
+            (if action == "replace" { obs.matched_base_hash.is_some() && hash == obs.matched_base_hash } else { hash == obs.content_hash }) => Ok(()),
+        _ => Err(AppError::validation("Skill đích đã thay đổi hoặc không còn active. Vui lòng quét lại.")),
+    }
 }

@@ -148,6 +148,8 @@ pub struct ObservedLocationDto {
     pub presence: String,      // present | missing | unknown | untracked
     pub ownership: String,     // managed | adopted | unmanaged | protected
     pub tracked: bool,
+    #[serde(default)]
+    pub source_paths: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,8 +167,14 @@ pub struct ObservedSkillDto {
     pub has_protected: bool,
     pub has_writable: bool,
     pub matched_skill_uuid: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matched_base_hash: Option<String>,
     pub source: Option<SkillSource>,
     pub locations: Vec<ObservedLocationDto>,
+    #[serde(default)]
+    pub content_readable: bool,
+    #[serde(default)]
+    pub content_block_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

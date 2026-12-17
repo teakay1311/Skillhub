@@ -1,0 +1,17 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.84s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-cb6ccd0b5ee4b094)
+
+running 9 tests
+test services::completion_tests::completion_external_symlink_is_visible_without_content ... ok
+test services::completion_tests::completion_cache_v1_legacy_and_bad_payload ... ok
+test services::completion_tests::completion_delete_autolinked_orphan_and_reject_unsupported_project ... ok
+test services::completion_tests::completion_sensitive_batch_and_late_secret_never_publish ... ok
+test services::completion_tests::completion_late_library_edit_and_failed_draft_keep_existing_data ... ok
+test services::completion_tests::completion_replace_preserves_metadata_and_rolls_back_fts_failure ... ok
+test services::completion_tests::completion_symlink_aliases_cache_revoke_and_inspection_boundary ... ok
+test services::completion_tests::completion_stale_trash_and_purge_cannot_be_adopted ... ok
+test services::completion_tests::completion_long_draft_roundtrip ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 0.45s
+

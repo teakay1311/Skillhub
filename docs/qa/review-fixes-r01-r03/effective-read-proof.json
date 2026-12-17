@@ -1,0 +1,15 @@
+{
+  "mode": "0o44",
+  "os_can_read": false,
+  "requires_rescan": true,
+  "run_uuid": "45379fcb-a15f-4671-9b64-d6f9027b3d5b",
+  "observations": [
+    {
+      "content_readable": false,
+      "skill_md_empty": true,
+      "files_empty": true,
+      "description_empty": true,
+      "content_hash": null
+    }
+  ]
+}

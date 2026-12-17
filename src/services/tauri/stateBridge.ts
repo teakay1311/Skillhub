@@ -202,11 +202,13 @@ export function bootstrapDtoToAppState(
   const observed: ObservedSkill[] = (dto.last_scan?.observations ?? []).map((o) => ({
     key: o.candidate_id,
     matchedSkillUuid: o.matched_skill_uuid,
+    contentReadable: o.content_readable ?? false,
+    contentBlockReason: o.content_block_reason,
     packageHash: o.content_hash,
     n: o.display_name,
     d: o.description,
-    md: o.skill_md,
-    files: o.files,
+    md: o.content_readable === true ? o.skill_md : '',
+    files: o.content_readable === true ? o.files : [],
     invalid: o.state_code === 'invalid',
     sensitive: o.state_code === 'sensitive',
     backendStateCode: o.state_code as ObservedSkill['backendStateCode'],
@@ -214,6 +216,7 @@ export function bootstrapDtoToAppState(
     hasWritable: o.has_writable,
     locations: o.locations.map((l) => ({
       path: l.path,
+      sourcePaths: l.source_paths ?? [],
       agents: l.agents,
       scope: l.scope,
       project: l.project,

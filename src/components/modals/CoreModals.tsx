@@ -1635,7 +1635,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               if (st.agent === st.draft.old) st.agent = n;
             }
           } else {
-            st.agents.push({ n, path: p, found: true });
+            st.agents.push({ n, path: p, found: true, isCustom: true, supportsProject: false });
           }
           syncInstallStatus(st);
         });

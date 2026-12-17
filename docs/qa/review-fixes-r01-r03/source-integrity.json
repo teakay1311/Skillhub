@@ -1,0 +1,81 @@
+{
+  "baseline_head": "832ffecc55593cb41c2ee07840a6ae5110fc1938",
+  "initial_files": 299,
+  "changed_existing_files": [
+    {
+      "path": "docs/data-repair.md",
+      "before": "530ff220de10710f868f79b0b811ad7ef1a625da9447f27fc88f15d2f6846a74",
+      "after": "7e0e258c98a9f5e230c4542de09ff497da93eee71b6ff15686a4a81e62a0bb81"
+    },
+    {
+      "path": "docs/review-completion.md",
+      "before": "40ffc89f090a6edb984cdf0d8b6658ab993a2bb7f758a1a6ca8f8a925cb1e2c4",
+      "after": "d8a33ca3feca275255e158819ed817f845bdac9ed2d467ca6bad3c36ef15cd9a"
+    },
+    {
+      "path": "src-tauri/examples/repair_local_data.rs",
+      "before": "a17d6548bbc52311f13bf684b7dd7d921b522c2fdb9b5dbd7fc98ee70fc9a4ad",
+      "after": "05af9c50424651b7441ad3f631a512c9695bf65d65f59a5d3b1cc715e23d42ef"
+    },
+    {
+      "path": "src-tauri/src/services/completion_tests.rs",
+      "before": "ce30aaa307b90797d463fbbc7520f012f1ca5627ca67eb3358e3a8bc25026b90",
+      "after": "ced9a418bad9ed2d6b7d0bf1b65d58e87e9a50f7d671b8be22e3a0ebbecb241b"
+    },
+    {
+      "path": "tests/review-completion.test.tsx",
+      "before": "e62ca609118e886949143a9aa0821ca68584823527be0065d459f9483264a353",
+      "after": "98ac326831ed6475bf0540aa8c60eab658aacb1a1e0f202c07d55806b7798ee0"
+    },
+    {
+      "path": "src-tauri/src/commands.rs",
+      "before": "5b8ebbaa4f649617258bccbbe174dd188feb44a7c89ee827747bda686c39fdac",
+      "after": "3437f2e11ffde8084d0bfcf6c444e29383411e06d017d3aed3ea6ca2f2e4a320"
+    },
+    {
+      "path": "src-tauri/src/core/fs_atomic.rs",
+      "before": "274097da907ad96b89fd9ee916237badbbcc9d63179bd1fa6182c5b0e4e98b63",
+      "after": "43b6b12f58c80dbb96e089f686f5f88ba663f450e35b3a0431f325da4efc8219"
+    },
+    {
+      "path": "src-tauri/src/services/agents.rs",
+      "before": "552b57494ca51ac0c4487ccb111cdb3f07918b35c5d7294015ff6b0e606d4752",
+      "after": "ecdac24010c8d9d29574d0f52b703ba45ced6cd31880e2219f1f31652d563871"
+    },
+    {
+      "path": "src-tauri/src/services/installer.rs",
+      "before": "984339634237ffd17cd2b7222790f053122e0fd50835a4f76ec55187e0527ba0",
+      "after": "ca1356b989bef76988187edd09681e74b83d71f0fb72ee5a13836395555e5a67"
+    },
+    {
+      "path": "src-tauri/src/services/mod.rs",
+      "before": "fe27effdd5f0cf6b34f1124413f949ef6cb5ddbe796dd30bf92688f41ec6d115",
+      "after": "9bef1069b6fc84a54a670872cc93785d2930ab33bd1563837e747158f982ed4b"
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "before": "4d4844268fa8dfae2e0640d8767d97cc345649b2b312fd4b362919e2ba685215",
+      "after": "9090ff7cc10c685a3e923d0d5bfeb6f6d4a3466c3eedc2784a1ae4ed122c0daf"
+    },
+    {
+      "path": "src-tauri/src/services/watcher.rs",
+      "before": "9f0cc86e69e2ccac2c924b4fbde7342f207aff1a778e681dd26f8c241c0a6320",
+      "after": "f36c09c8c395ce0196cd2be8302ec76a14fed7cf87094170119664dddaa8c3d3"
+    },
+    {
+      "path": "src/components/modals/ScanModals.tsx",
+      "before": "276eaeeca63ef09b58b713645bca4a768bd78bd7389f77b95269a1a066d3f689",
+      "after": "e794616543326e0cc09f5ac010e44138de176ba58ba7c6c277510672765f2833"
+    }
+  ],
+  "unchanged_initial_files": 286,
+  "deleted_initial_files": [],
+  "unexpected_changes": [],
+  "firepit_log_preserved": true,
+  "new_source_files": [
+    "src-tauri/src/services/source_policy.rs",
+    "src-tauri/src/services/scan_cache.rs"
+  ],
+  "new_report": "docs/review-fixes-r01-r03.md",
+  "evidence_directory": "docs/qa/review-fixes-r01-r03"
+}

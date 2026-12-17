@@ -1,0 +1,14 @@
+
+> skill-manager@0.1.1 build /Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub
+> tsc -b && vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 73 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                    0.46 kB │ gzip:   0.29 kB
+dist/assets/index-Dul4JONs.css    16.91 kB │ gzip:   4.07 kB
+dist/assets/webview-HMuXMg-P.js   16.91 kB │ gzip:   3.66 kB
+dist/assets/index-DlRM9pqu.js    429.85 kB │ gzip: 130.05 kB
+✓ built in 661ms

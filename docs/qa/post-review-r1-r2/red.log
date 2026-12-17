@@ -1,0 +1,26 @@
+   Compiling skill-manager v0.1.1 (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.66s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-cb6ccd0b5ee4b094)
+
+running 2 tests
+
+thread 'services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery' (2104403) panicked at src/services/completion_tests.rs:112:5:
+partial recovery must not acknowledge the pre-existing unknown cause
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery ... FAILED
+
+thread 'services::completion_tests::postreview_removed_root_does_not_keep_phantom_consumer' (2104402) panicked at src/services/completion_tests.rs:81:51:
+assertion `left == right` failed: removed root must not keep B active
+  left: 2
+ right: 1
+test services::completion_tests::postreview_removed_root_does_not_keep_phantom_consumer ... FAILED
+
+failures:
+
+failures:
+    services::completion_tests::postreview_removed_root_does_not_keep_phantom_consumer
+    services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 133 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `--lib`

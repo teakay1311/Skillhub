@@ -1,0 +1,9 @@
+[package]
+name="skillhub_independent_f01_f03_review"
+version="0.1.0"
+edition="2021"
+[dependencies]
+skill_manager_lib={package="skill-manager",path="/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri"}
+serde_json="1"
+tempfile="3"
+rusqlite={version="0.32",features=["bundled","modern_sqlite"]}

@@ -25,12 +25,22 @@ pub struct InspectedPackage {
     pub safety_reasons: Vec<String>,
 }
 
+#[cfg(test)]
+thread_local! { static INSPECTION_PATHS: std::cell::RefCell<Vec<std::path::PathBuf>> = const { std::cell::RefCell::new(Vec::new()) }; }
+
+#[cfg(test)]
+pub(crate) fn take_inspection_paths() -> Vec<std::path::PathBuf> {
+    INSPECTION_PATHS.with(|paths| std::mem::take(&mut *paths.borrow_mut()))
+}
+
 /// Computes the deterministic §16.1 package SHA-256 over a directory tree:
 /// - Versioned length-framed manifest of sorted UTF-8 relative paths, entry type, size, per-file SHA-256, executable bit
 /// - Excludes mtime, UUID, display_name; preserves exact line endings
 /// - Enforces MAX_PACKAGE_BYTES (100 MiB), MAX_PACKAGE_FILES (5,000), MAX_PACKAGE_DEPTH (32)
 /// - Runs local static secret scanner on every file (AC08)
 pub fn inspect_package_dir(root_dir: &Path, require_folder_matches_slug: bool) -> AppResult<InspectedPackage> {
+    #[cfg(test)]
+    INSPECTION_PATHS.with(|paths| paths.borrow_mut().push(root_dir.to_path_buf()));
     if !root_dir.is_dir() {
         return Err(AppError::validation("Đường dẫn gói Skill phải là thư mục hợp lệ."));
     }
@@ -233,7 +243,19 @@ impl CasStore {
 
     /// Stores a verified package directory into the immutable CAS store without overwriting existing identical hash.
     pub fn store_package(&self, source_dir: &Path, require_folder_matches_slug: bool) -> AppResult<InspectedPackage> {
+        self.store_package_checked(source_dir, require_folder_matches_slug, false)
+    }
+
+    /// Adoption must reject a newly sensitive/invalid source before CAS publication.
+    pub fn store_safe_package(&self, source_dir: &Path, require_folder_matches_slug: bool) -> AppResult<InspectedPackage> {
+        self.store_package_checked(source_dir, require_folder_matches_slug, true)
+    }
+
+    fn store_package_checked(&self, source_dir: &Path, require_folder_matches_slug: bool, require_safe: bool) -> AppResult<InspectedPackage> {
         let inspected = inspect_package_dir(source_dir, require_folder_matches_slug)?;
+        if require_safe && (!inspected.safety_reasons.is_empty() || inspected.validation_error.is_some()) {
+            return Err(AppError::validation("Gói không hợp lệ hoặc có nội dung nhạy cảm. Hãy xử lý nguồn và quét lại."));
+        }
         let dest = self.package_dir(&inspected.package_hash);
         if dest.exists() {
             // Content-addressed: verify existing copy still matches hash

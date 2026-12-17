@@ -210,6 +210,7 @@ export interface CloudState {
 }
 
 export interface ObservedLocation {
+  sourcePaths?: string[];
   path: string;
   agents: string[];
   scope: InstallScope;
@@ -220,6 +221,8 @@ export interface ObservedLocation {
 }
 
 export interface ObservedSkill {
+  contentReadable?: boolean;
+  contentBlockReason?: string | null;
   packageHash?: string | null;
   matchedSkillUuid?: string | null;
   key: string;

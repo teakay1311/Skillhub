@@ -1,0 +1,72 @@
+{
+  "scope": [
+    "R1",
+    "R2"
+  ],
+  "new_regressions": 7,
+  "rust_library": {
+    "passed": 139,
+    "failed": 0,
+    "ignored_existing_benchmark": 1
+  },
+  "repair_example": {
+    "passed": 5,
+    "failed": 0
+  },
+  "frontend": {
+    "passed": 43,
+    "failed": 0
+  },
+  "typecheck": "passed",
+  "build": "passed",
+  "diff_check": 0,
+  "R1": {
+    "B_count": 0,
+    "library_agents": [
+      "A"
+    ],
+    "profile_agents": [
+      "A"
+    ]
+  },
+  "R2": {
+    "warning_after_partial_recovery": true,
+    "needs_rescan_after_partial_recovery": "1"
+  },
+  "database_checks": {
+    "lost_warning": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "original_cache_fixed": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "permission_fixed": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "removed_root_consumer": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "retarget": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "stale_consumer": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "unknown_warning": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    }
+  },
+  "limits": [
+    "No native UI or real-device smoke test",
+    "Cloud tests use localhost mocks",
+    "No user library, live cloud, release or installer changes",
+    "No independent model review in this implementation turn"
+  ]
+}

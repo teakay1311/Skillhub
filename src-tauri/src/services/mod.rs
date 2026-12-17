@@ -6,9 +6,15 @@ pub mod library;
 pub mod marketplace;
 pub mod oauth;
 pub mod scanner;
+pub(crate) mod scan_cache;
+pub(crate) mod source_policy;
+pub(crate) mod source_registry;
 pub mod token_store;
 pub mod transfer;
 pub mod watcher;
+
+#[cfg(test)]
+mod completion_tests;
 
 #[cfg(test)]
 mod tests_gate_b {
@@ -1651,10 +1657,11 @@ mod tests_gate_b {
             None,
         )
         .unwrap();
-        assert!(!scan.observations.iter().any(|o| o
-            .locations
-            .iter()
-            .any(|l| l.path.ends_with("outside-link") || l.path.ends_with("cycle"))));
+        let external = scan.observations.iter().find(|o| o.locations.iter()
+            .any(|l| l.source_paths.iter().any(|p| p.ends_with("outside-link")))).unwrap();
+        assert_eq!(external.state_code, "readonly");
+        assert!(!external.content_readable && external.skill_md.is_empty() && external.content_hash.is_none());
+        assert!(scan.observations.iter().any(|o| o.state_code == "invalid" && o.locations.iter().any(|l| l.path.ends_with("cycle"))));
         assert!(scan.observations.iter().any(|o| o
             .locations
             .iter()
@@ -1913,7 +1920,7 @@ mod tests_gate_b {
             .unwrap();
             assert_eq!(
                 (result.ok_count, result.error_count, result.linked_count),
-                (1, 1, 1)
+                if legacy { (0, 2, 0) } else { (1, 1, 1) }
             );
             assert!(r1.join("private/SKILL.md").is_file());
             assert!(!db

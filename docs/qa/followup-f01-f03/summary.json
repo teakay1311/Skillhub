@@ -1,0 +1,78 @@
+{
+  "scope": [
+    "F-01",
+    "F-02",
+    "F-03"
+  ],
+  "tests": {
+    "rust_library_passed": 132,
+    "rust_library_ignored_existing_benchmark": 1,
+    "repair_passed": 4,
+    "frontend_passed": 43,
+    "new_followup_regressions": 11,
+    "typecheck": "passed",
+    "web_build": "passed"
+  },
+  "F-01": {
+    "update_ok": 0,
+    "update_skipped": 1,
+    "uninstall_ok": 0,
+    "uninstall_skipped": 1,
+    "target_preserved": true,
+    "alias_resolves": true
+  },
+  "F-02": {
+    "installation_agents": [
+      "A"
+    ],
+    "profile_agents": [
+      "A"
+    ]
+  },
+  "F-03": {
+    "A_still_unreadable": true,
+    "warning_after_B": true,
+    "requirements": {
+      "version": 1,
+      "pending": [],
+      "dirty_roots": [
+        {
+          "agent_uuid": "17373a41-0924-4f11-aeb0-b2d54a9398d9",
+          "root_uuid": null,
+          "root_path": "/private/tmp/skillhub-fixes-f01-f03-20261217/lost-warning-9sPL62/A",
+          "scope": "Global",
+          "project_uuid": null
+        }
+      ],
+      "processed_invalidations": []
+    }
+  },
+  "database_checks": {
+    "lost_warning": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "original_cache_fixed": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "permission_fixed": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "retarget": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    },
+    "stale_consumer": {
+      "foreign_key_violations": 0,
+      "integrity": "ok"
+    }
+  },
+  "limits": [
+    "No native UI or real device smoke test",
+    "Cloud tests use local mocks; no live cloud verification",
+    "No user library or Agent data repaired",
+    "No release or installer built"
+  ]
+}

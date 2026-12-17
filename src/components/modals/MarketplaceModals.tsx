@@ -288,6 +288,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
                   const mapped = {
                     key: entry.key,
                     entryId: entry.entry_id,
+                    packageHash: entry.package_hash,
                     commitSha: entry.commit_sha,
                     n: entry.name,
                     d: entry.description,

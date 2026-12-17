@@ -1,0 +1,80 @@
+{
+  "baseline_file_count": 324,
+  "changed_existing": [
+    {
+      "path": "docs/data-repair.md",
+      "before_sha256": "7e0e258c98a9f5e230c4542de09ff497da93eee71b6ff15686a4a81e62a0bb81",
+      "after_sha256": "2d53e38a6f3c36707ace60e3644ad12db6c14c062c564e057352b108774b39f8"
+    },
+    {
+      "path": "src-tauri/examples/repair_local_data.rs",
+      "before_sha256": "05af9c50424651b7441ad3f631a512c9695bf65d65f59a5d3b1cc715e23d42ef",
+      "after_sha256": "a6d4def17a09caf0d6971f3e48de5774f37604c4877161b065324be90d3267be"
+    },
+    {
+      "path": "src-tauri/src/services/completion_tests.rs",
+      "before_sha256": "ced9a418bad9ed2d6b7d0bf1b65d58e87e9a50f7d671b8be22e3a0ebbecb241b",
+      "after_sha256": "2464fb7b1358925626bf66c982f3c7d85c69b87e9cf55f80a1664119b61aef9c"
+    },
+    {
+      "path": "src-tauri/src/services/scan_cache.rs",
+      "before_sha256": "470dd2c4242a01fd9b792582689c0924e35e6835e66998d0fd62b1a4538cbe00",
+      "after_sha256": "bb55dc4c0b660d9d0cc203aaeb175ba01b4cd8a88118239cd6bd57c2e10c7506"
+    },
+    {
+      "path": "src-tauri/src/services/source_policy.rs",
+      "before_sha256": "37698669573df8b35bbd53b2de1e12a91f699157a4229e9aeb1eca21291713a3",
+      "after_sha256": "15b63adaa4f17cd05c6122784ca5143cbdef7d573fc3e40b06ea05be6f496adc"
+    },
+    {
+      "path": "src-tauri/src/services/agents.rs",
+      "before_sha256": "ecdac24010c8d9d29574d0f52b703ba45ced6cd31880e2219f1f31652d563871",
+      "after_sha256": "ecbf2d5baf8ca224b0c58433fadbdcb429dc995e2750b055ed3c8740793e664d"
+    },
+    {
+      "path": "src-tauri/src/services/cloud_restore.rs",
+      "before_sha256": "96fc392229914542cbc05f7c54b5239da9e1ebbbe1d02cdde8b0a34681c5d587",
+      "after_sha256": "d6b38fd2838849fcebb232aeb7b451cd87cae971460564e30c72a6cc01c2349d"
+    },
+    {
+      "path": "src-tauri/src/services/installer.rs",
+      "before_sha256": "ca1356b989bef76988187edd09681e74b83d71f0fb72ee5a13836395555e5a67",
+      "after_sha256": "aaa6ce2bcaf4565ca90f028fa592bd42e2593a35c844f842f4787627a5b1911b"
+    },
+    {
+      "path": "src-tauri/src/services/library.rs",
+      "before_sha256": "1a803c058a86430603632ace624db01915578cc64d23953bac32e3c605915e61",
+      "after_sha256": "3e34ca9068a0eee0106a75987c4aa7603dc0ac80687607112ef939496dfe690a"
+    },
+    {
+      "path": "src-tauri/src/services/mod.rs",
+      "before_sha256": "9bef1069b6fc84a54a670872cc93785d2930ab33bd1563837e747158f982ed4b",
+      "after_sha256": "7f486d078c89f6e0030a294c50e4a1395272420d424e5389d4f181047a5c805f"
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "before_sha256": "9090ff7cc10c685a3e923d0d5bfeb6f6d4a3466c3eedc2784a1ae4ed122c0daf",
+      "after_sha256": "70338a2d48ab04a2454aed7d11936f81d34fc50cac7c44bf13d0033283c995bf"
+    }
+  ],
+  "new_files": [
+    "docs/followup-f01-f03.md",
+    "docs/qa/followup-f01-f03/build.log",
+    "docs/qa/followup-f01-f03/diff-check.log",
+    "docs/qa/followup-f01-f03/focused-final.log",
+    "docs/qa/followup-f01-f03/frontend.log",
+    "docs/qa/followup-f01-f03/probe.log",
+    "docs/qa/followup-f01-f03/probe/Cargo.toml",
+    "docs/qa/followup-f01-f03/probe/main.rs",
+    "docs/qa/followup-f01-f03/red-tests.log",
+    "docs/qa/followup-f01-f03/reproductions.json",
+    "docs/qa/followup-f01-f03/rust-all-final.log",
+    "docs/qa/followup-f01-f03/scope-integrity.json",
+    "docs/qa/followup-f01-f03/summary.json",
+    "docs/qa/followup-f01-f03/typecheck.log",
+    "src-tauri/src/services/source_registry.rs"
+  ],
+  "missing": [],
+  "unchanged_baseline_count": 313,
+  "prior_reports_and_firepit_unchanged": true
+}

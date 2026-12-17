@@ -1,0 +1,21 @@
+{
+  "plan": {
+    "version": 1,
+    "root": "/private/tmp/skillhub-fixes-20261217/native-qa/library",
+    "root_identity": "16777231:120977245",
+    "workspace": "ffb238ed-b598-4ea9-8196-3ffec8665553",
+    "fingerprint": "0c7bef9565c546817bbfc0f81b4b44a1133688683e59874f3e43134621515b0a",
+    "approved_names": {},
+    "changes": [
+      {
+        "kind": "invalidate_cache",
+        "run_uuid": "b474c3d7-7812-449b-96bc-64b30d9e5053"
+      }
+    ],
+    "review": []
+  },
+  "backup": "/private/tmp/skillhub-fixes-20261217/native-qa/final-repair-receipt.before.sqlite",
+  "backup_sha256": "17ed69d03251255d6399265c6f49d7ba8a3b72876585a48cd95b4f8f582d6aaf",
+  "after_fingerprint": "602239910fd094baced1d60c9ac604e975c0f051e8428c7231fdfe1eee436a53",
+  "status": "prepared"
+}
