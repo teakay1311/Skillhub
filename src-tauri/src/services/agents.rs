@@ -274,6 +274,7 @@ pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
 
     let mut guard = db.conn.lock().unwrap();
     let conn = guard.transaction()?;
+    super::folder_store::reject_active_overlap(&conn,&normalized)?;
     let duplicate = {
         let mut stmt = conn.prepare("SELECT agent_uuid,display_name FROM agents")?;
         let names = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
@@ -569,8 +570,10 @@ pub fn scan_root_add(
     scope: &str,
     agent_uuid: Option<&str>,
 ) -> AppResult<Vec<ScanRootDto>> {
+    if !matches!(scope,"Global"|"Project") {return Err(AppError::validation("Phạm vi quét không hợp lệ."));}
     let expanded = expand_user_path(raw_path.trim())?;
     let canonical = canonicalize_best_effort(&expanded);
+    super::folder_store::reject_active_overlap(&db.conn.lock().unwrap(),&canonical)?;
     if is_forbidden_system_root(&canonical) {
         return Err(AppError::validation("Không thể thêm thư mục hệ thống làm phạm vi quét."));
     }
@@ -638,9 +641,11 @@ pub fn scan_root_add(
                 .and_then(|v| v.get("supports_project").and_then(|b| b.as_bool()))
                 .unwrap_or(false);
             if !supports {
+                if agent_uuid.is_some() {return Err(AppError::validation("Agent này chỉ hỗ trợ phạm vi Global."));}
                 continue;
             }
             let Some(sub) = project_subdir_for_adapter(&akey, &caps) else {
+                if agent_uuid.is_some() {return Err(AppError::validation("Agent chưa khai báo đường dẫn Project."));}
                 continue;
             };
             let root_path = project_root(&canonical, &sub)?;
@@ -706,6 +711,7 @@ pub fn scan_root_add(
             permission_state: "ok".into(),
         });
     }
+    if added.is_empty() {return Ok(added);}
     conn.commit()?;
     drop(guard);
 

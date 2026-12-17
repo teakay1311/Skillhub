@@ -249,9 +249,9 @@ export function createInitialMarketplaceState(): MarketplaceState {
 
 export function createInitialCloudState(): CloudState {
   return {
-    signed: false,
+    connected: false,
     known: false,
-    account: { name: 'Kiên (mẫu)', email: 'kien@example.invalid' },
+    account: { name: 'Kiên (mẫu)', folderPath: 'iCloud Drive/Skillhub-mau' },
     baseline: '',
     baseItems: [],
     baseMeta: null,

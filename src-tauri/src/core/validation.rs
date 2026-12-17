@@ -461,7 +461,7 @@ pub fn scan_for_secrets(rel_path: &str, bytes: &[u8]) -> Vec<String> {
             ("-----BEGIN EC PRIVATE KEY-----", "Chứa khóa EC riêng tư"),
             ("ghp_", "Phát hiện chuỗi giống GitHub Personal Access Token"),
             ("github_pat_", "Phát hiện chuỗi giống GitHub Fine-grained Token"),
-            ("AIzaSy", "Phát hiện chuỗi giống Google API Key"),
+            ("AIzaSy", "Phát hiện chuỗi giống API Key"),
             ("AKIA", "Phát hiện chuỗi giống AWS Access Key"),
             ("sk-ant-", "Phát hiện chuỗi giống Anthropic API Key"),
             ("sk-proj-", "Phát hiện chuỗi giống OpenAI API Key"),

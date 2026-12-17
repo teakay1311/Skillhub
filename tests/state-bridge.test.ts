@@ -51,15 +51,15 @@ function makeEmptyBootstrap(): AppBootstrapDto {
     last_scan: null,
     catalog_repos: [],
     catalog_entries: [],
-    sync_account: {
-      signed_in: false,
-      account_sub: null,
+    sync_connection: {
+      connected: false,
+      store_uuid: null,
       name: '',
-      email: '',
+      folder_path: '', state: 'disconnected', last_icloud_upload_at: null,
       status: 'Chưa đăng nhập',
       auto_sync: false,
       paused: true,
-      last_sync_at: null,
+      last_local_commit_at: null,
       device_uuid: 'dev-1',
       device_name: 'MacBook',
       dataset_epoch: 1,
@@ -67,13 +67,13 @@ function makeEmptyBootstrap(): AppBootstrapDto {
       remote_bytes: null,
       conflict_backup_count: 0,
       needs_first_setup: false,
-      workspace_switched_account: false,
+      workspace_switched_store: false,
     },
     device_profiles: [],
     conflict_backups: [],
     pending_draft: null,
     logs: [],
-    capabilities: { real_backend: true, google_oauth_configured: false },
+    capabilities: { real_backend: true, folder_sync_available: false },
   };
 }
 
@@ -277,8 +277,8 @@ describe('StateBridge & Dual-Mode Production Translator', () => {
 
   it('preserves CloudDeviceRecord adapterKey/customAgentUuid and deviceUuid identity', () => {
     const dto = makeEmptyBootstrap();
-    dto.sync_account.signed_in = true;
-    dto.sync_account.device_uuid = 'dev-this-mac';
+    dto.sync_connection.connected = true;
+    dto.sync_connection.device_uuid = 'dev-this-mac';
     dto.device_profiles.push(
       {
         device_uuid: 'dev-this-mac',
@@ -320,19 +320,19 @@ describe('StateBridge & Dual-Mode Production Translator', () => {
 
   it('keeps the Cloud probe count through settings refresh only for the current account', () => {
     const dto = makeEmptyBootstrap();
-    Object.assign(dto.sync_account, { signed_in: true, account_sub: 'A', remote_skill_count: 0 });
+    Object.assign(dto.sync_connection, { connected: true, store_uuid: 'A', remote_skill_count: 0 });
     const initial = bootstrapDtoToAppState(dto);
     initial.modal = 'cloudFirst';
     initial.draft = { existing: true, remoteCount: 7 };
-    dto.sync_account.auto_sync = !dto.sync_account.auto_sync;
+    dto.sync_connection.auto_sync = !dto.sync_connection.auto_sync;
     const updated = bootstrapDtoToAppState(dto, initial);
-    expect(updated.cloud.auto).toBe(dto.sync_account.auto_sync);
+    expect(updated.cloud.auto).toBe(dto.sync_connection.auto_sync);
     expect(updated.draft).toBe(initial.draft);
     const html = renderToStaticMarkup(React.createElement(
       AppContext.Provider, { value: { state: updated } as AppActions }, React.createElement(ModalHost),
     ));
     expect(html).toContain('7 Skill');
-    dto.sync_account.account_sub = 'B';
+    dto.sync_connection.store_uuid = 'B';
     const switched = bootstrapDtoToAppState(dto, updated);
     expect(switched.modal).toBeNull();
     expect(switched.draft.remoteCount).toBeUndefined();
@@ -340,10 +340,10 @@ describe('StateBridge & Dual-Mode Production Translator', () => {
 
   it('GAP-22: leaks zero demo/prototype copy when rendering Production Mode UI', () => {
     const dto = makeEmptyBootstrap();
-    dto.sync_account.signed_in = true;
-    dto.sync_account.name = 'User';
-    dto.sync_account.email = 'user@example.com';
-    dto.sync_account.remote_skill_count = 3;
+    dto.sync_connection.connected = true;
+    dto.sync_connection.name = 'User';
+    dto.sync_connection.folder_path = 'user@example.com';
+    dto.sync_connection.remote_skill_count = 3;
     dto.catalog_entries.push({
       entry_id: 'e1',
       key: 'org/repo:skills/demo',
@@ -392,7 +392,7 @@ describe('StateBridge & Dual-Mode Production Translator', () => {
       mpAction: noop,
       mpDownload: noop,
       mpRefresh: noop,
-      cloudLogin: noop,
+      cloudConnect: noop,
       cloudRun: noop,
       cloudRestore: noop,
       scanOpen: noop,
@@ -556,7 +556,7 @@ describe('StateBridge & Dual-Mode Production Translator', () => {
         mpAction: noop,
         mpDownload: noop,
         mpRefresh: noop,
-        cloudLogin: noop,
+        cloudConnect: noop,
         cloudRun: noop,
         cloudRestore: noop,
         scanOpen: noop,
@@ -715,33 +715,22 @@ it('preserves drafts while refreshing pending conflict and defaults legacy statu
   state.modal = 'metadata';
   state.draft = { name: 'unsaved' };
   const draft = state.draft;
-  dto.sync_account.pending_conflict = true;
+  dto.sync_connection.pending_conflict = true;
   state = bootstrapDtoToAppState(dto, state);
   expect(state.cloud.conflict).toBe(true);
   expect(state.draft).toBe(draft);
-  dto.sync_account.pending_conflict = false;
+  dto.sync_connection.pending_conflict = false;
   expect(bootstrapDtoToAppState(dto, state).cloud.conflict).toBe(false);
-  delete dto.sync_account.pending_conflict;
+  delete dto.sync_connection.pending_conflict;
   expect(bootstrapDtoToAppState(dto, state).cloud.conflict).toBe(false);
 });
 
-it('Google sign-in follows packaged OAuth capability without exposing setup variables', () => {
-  for (const configured of [false, true]) {
-    const dto = makeEmptyBootstrap();
-    dto.capabilities.google_oauth_configured = configured;
-    const state = bootstrapDtoToAppState(dto);
-    state.modal = 'cloudLogin';
-    state.draft = {};
-    const html = renderToStaticMarkup(
-      React.createElement(
-        AppContext.Provider,
-        { value: { state, closeModal: () => {} } as unknown as AppActions },
-        React.createElement(ModalHost),
-      ),
-    );
-    expect(html).toContain('Tiếp tục với Google');
-    expect(html.includes('disabled=""')).toBe(!configured);
-    expect(html.includes('Vui lòng cập nhật ứng dụng')).toBe(!configured);
-    expect(html).not.toContain('SKILL_MANAGER_GOOGLE_CLIENT_ID');
-  }
+it('folder connection shows both explicit setup choices without account login', () => {
+  const state = bootstrapDtoToAppState(makeEmptyBootstrap());
+  state.modal = 'cloudConnect'; state.draft = {};
+  const html = renderToStaticMarkup(React.createElement(AppContext.Provider, { value: { state, closeModal: () => {}, cloudConnect: () => {} } as unknown as AppActions }, React.createElement(ModalHost)));
+  expect(html).toContain('Tạo kho đồng bộ mới');
+  expect(html).toContain('Kết nối kho hiện có');
+  expect(html).not.toContain('Google');
+  expect(html).not.toContain('SKILL_MANAGER_GOOGLE');
 });

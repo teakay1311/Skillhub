@@ -5,3 +5,5 @@ pub mod fs_atomic;
 pub mod models;
 pub mod ops;
 pub mod validation;
+
+pub mod sync_migration;

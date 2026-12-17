@@ -661,7 +661,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
                     ),
                   {
                     onSuccess: (added) => {
-                      if (!added.length) { update((st) => { st.draft.err = 'Không có thư mục quét mới được thêm.'; }); return; }
+                      if (!added.length) { update((st) => { st.draft.err = 'Không có thư mục mới được thêm.'; }); return; }
                       openModal('scanRoots');
                       notify('Đã thêm thư mục quét.');
                     },

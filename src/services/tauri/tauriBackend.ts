@@ -179,15 +179,17 @@ export interface CatalogEntryDto {
   local_skill_uuid?: string | null;
 }
 
-export interface SyncAccountDto {
-  signed_in: boolean;
-  account_sub?: string | null;
+export interface SyncStatusDto {
+  connected: boolean;
+  store_uuid?: string | null;
   name: string;
-  email: string;
+  folder_path: string;
+  state: string;
+  last_icloud_upload_at?: string | null;
   status: string;
   auto_sync: boolean;
   paused: boolean;
-  last_sync_at?: string | null;
+  last_local_commit_at?: string | null;
   device_uuid: string;
   device_name: string;
   dataset_epoch: number;
@@ -196,7 +198,7 @@ export interface SyncAccountDto {
   conflict_backup_count: number;
   pending_conflict?: boolean;
   needs_first_setup: boolean;
-  workspace_switched_account: boolean;
+  workspace_switched_store: boolean;
 }
 
 export interface DeviceProfileRecordDto {
@@ -352,7 +354,7 @@ export interface SyncNowOutcomeDto {
   uploaded_packages: number;
   downloaded_packages: number;
   conflicts: SyncConflictItemDto[];
-  account: SyncAccountDto;
+  account: SyncStatusDto;
 }
 
 export interface EditorCommitResultDto {
@@ -379,7 +381,7 @@ export interface AppBootstrapDto {
   last_scan?: ScanRunResultDto | null;
   catalog_repos: CatalogRepoDto[];
   catalog_entries: CatalogEntryDto[];
-  sync_account: SyncAccountDto;
+  sync_connection: SyncStatusDto;
   device_profiles: DeviceProfileDto[];
   conflict_backups: ConflictBackupDto[];
   pending_draft?: EditorDraftDto | null;
@@ -552,21 +554,13 @@ export const tauriBackend = {
   marketplaceUpdateSkill: (skillUuid: string, expectedCommit: string, expectedHash: string, acceptReviewRisk = false) =>
     invoke<SkillDto>('marketplace_update_skill', { skillUuid, expectedCommit, expectedHash, acceptReviewRisk }),
 
-  // 6. OAuth, Cloud Sync & Restore
-  oauthStartSignin: () =>
-    invoke<{ authorize_url: string; redirect_uri: string; state: string }>('oauth_start_signin'),
-  oauthAwaitSignin: (timeoutSecs = 180) =>
-    invoke<{
-      account_sub: string;
-      email: string;
-      display_name: string;
-      needs_first_setup: boolean;
-      workspace_switched_account: boolean;
-    }>('oauth_await_signin', { timeoutSecs }),
-  oauthCancelSignin: () => invoke<void>('oauth_cancel_signin'),
-  oauthSignOut: () => invoke<SyncAccountDto>('oauth_sign_out'),
+  // 6. User-selected iCloud folder, sync and restore
+  syncFolderCreate: (parentPath: string) => invoke<SyncStatusDto>('sync_folder_create', { parentPath }),
+  syncFolderConnect: (folderPath: string) => invoke<SyncStatusDto>('sync_folder_connect', { folderPath }),
+  syncFolderDisconnect: () => invoke<SyncStatusDto>('sync_folder_disconnect'),
+  syncStatus: () => invoke<SyncStatusDto>('sync_status'),
   syncSetSettings: (args: { autoSync?: boolean; paused?: boolean }) =>
-    invoke<SyncAccountDto>('sync_set_settings', args),
+    invoke<SyncStatusDto>('sync_set_settings', args),
   syncProbe: () => invoke<[boolean,number]>('sync_probe'),
   syncFirstSetup: (mode: 'upload_local' | 'download_remote' | 'merge') =>
     invoke<SyncNowOutcomeDto>('sync_first_setup', { mode }),
@@ -575,7 +569,7 @@ export const tauriBackend = {
     choices: { conflict_id: string; signature: string; choice: string }[],
     mode?: 'merge' | 'download_remote' | 'upload_local',
   ) => invoke<SyncNowOutcomeDto>('sync_resolve_conflict', { choices, mode: mode ?? null }),
-  syncDeleteCloudData: () => invoke<SyncAccountDto>('sync_delete_cloud_data'),
+  syncDeleteCloudData: () => invoke<SyncStatusDto>('sync_delete_cloud_data'),
   syncRestoreConflictBackup: (backupId: string) =>
     invoke<string>('sync_restore_conflict_backup', { backupId }),
   syncDeleteConflictBackup: (backupId: string) =>
@@ -643,7 +637,7 @@ export const tauriBackend = {
 
   subscribeEvents: async (handlers: {
     onLibraryChanged?: () => void;
-    onSyncChanged?: (acc: SyncAccountDto) => void;
+    onSyncChanged?: (acc: SyncStatusDto) => void;
     onExternalChanges?: (ev: { changed_paths: string[]; overflow: boolean; detected_at: string }) => void;
   }): Promise<UnlistenFn[]> => {
     const unlisteners: UnlistenFn[] = [];
@@ -652,7 +646,7 @@ export const tauriBackend = {
     }
     if (handlers.onSyncChanged) {
       unlisteners.push(
-        await listen<SyncAccountDto>('sync-status-changed', (ev) =>
+        await listen<SyncStatusDto>('sync-status-changed', (ev) =>
           handlers.onSyncChanged?.(ev.payload),
         ),
       );

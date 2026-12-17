@@ -63,7 +63,7 @@ describe('Validation helpers', () => {
 describe('Cloud Sync 3-way merge & project mapping', () => {
   it('detects conflicts when both local and remote edit same skill and creates backup on commit', () => {
     const s = createInitialAppState();
-    s.cloud.signed = true;
+    s.cloud.connected = true;
     s.cloud.remote = createCloudFixture(s);
     cloudMerge(s);
     cloudSave(s);
@@ -88,7 +88,7 @@ describe('Cloud Sync 3-way merge & project mapping', () => {
 
   it('flags duplicate project mapping paths', () => {
     const s = createInitialAppState();
-    s.cloud.signed = true;
+    s.cloud.connected = true;
     s.cloud.remote = createCloudFixture(s);
     cloudMerge(s);
     cloudSave(s);

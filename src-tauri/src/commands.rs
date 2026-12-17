@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
-use tokio::sync::Mutex as AsyncMutex;
 
 use crate::core::db::Database;
 use crate::core::error::{AppError, AppResult};
@@ -10,7 +9,7 @@ use crate::core::models::{
     AgentDto, AppBootstrapDto, CatalogEntryDto, CatalogRepoDto, ConflictBackupDto,
     DeviceProfileDto, EditorDraftDto, FilePreviewDto, FileTreeEntryDto, GroupDto,
     ImportCandidateDto, ImportInspectDto, InstallPlanDto, InstallRecordDto, LogEntryDto,
-    OperationSummaryDto, ScanRootDto, ScanRunResultDto, SkillDto, SyncAccountDto,
+    OperationSummaryDto, ScanRootDto, ScanRunResultDto, SkillDto, SyncStatusDto,
 };
 use crate::core::ops::OperationManager;
 use crate::services::agents::{
@@ -26,7 +25,7 @@ use crate::services::cloud_restore::{
     device_profiles_list as svc_device_profiles_list, CloudRestoreRequest,
 };
 use crate::services::cloud_sync::{
-    sync_account_status as svc_sync_account_status,
+    sync_status as svc_sync_status,
     sync_delete_cloud_data as svc_sync_delete_cloud_data,
     sync_delete_conflict_backup as svc_sync_delete_conflict_backup,
     sync_first_setup as svc_sync_first_setup,
@@ -63,15 +62,10 @@ use crate::services::marketplace::{
     marketplace_toggle_repo as svc_marketplace_toggle_repo,
     marketplace_update_skill as svc_marketplace_update_skill, MarketplaceDownloadRequest,
 };
-use crate::services::oauth::{
-    complete_oauth_session, oauth_sign_out as svc_oauth_sign_out, start_oauth_session,
-    OAuthConfig, OAuthSignInOutcome, OAuthStartResult, PendingOAuthSession,
-};
 use crate::services::scanner::{
     scan_adopt as svc_scan_adopt, scan_last_result, scan_start as svc_scan_start, ScanAdoptRequest,
     ScanStartOptions,
 };
-use crate::services::token_store::{MacOsKeychainStore, TokenStore};
 use crate::services::transfer::{
     create_local_backup as svc_create_local_backup, export_skills as svc_export_skills,
     import_commit as svc_import_commit, import_inspect as svc_import_inspect,
@@ -84,9 +78,6 @@ pub struct AppBackendState {
     pub db: Arc<Database>,
     pub ops: Arc<OperationManager>,
     pub watcher: Arc<FileWatcherManager>,
-    pub token_store: Arc<dyn TokenStore>,
-    pub oauth_cancel: AsyncMutex<Option<tokio::sync::oneshot::Sender<()>>>,
-    pub pending_oauth: Arc<AsyncMutex<Option<(u64, PendingOAuthSession)>>>,
 }
 
 impl AppBackendState {
@@ -107,9 +98,6 @@ impl AppBackendState {
             db: Arc::new(db),
             ops: Arc::new(OperationManager::new()),
             watcher: Arc::new(FileWatcherManager::new()),
-            token_store: Arc::new(MacOsKeychainStore::new()),
-            oauth_cancel: AsyncMutex::new(None),
-            pending_oauth: Arc::new(AsyncMutex::new(None)),
         }
     }
 }
@@ -123,7 +111,7 @@ fn emit_library_refreshed(app: &AppHandle) {
     let _ = app.emit("library-changed", serde_json::json!({ "ts": chrono::Utc::now().to_rfc3339() }));
 }
 
-fn emit_sync_changed(app: &AppHandle, acc: &SyncAccountDto) {
+fn emit_sync_changed(app: &AppHandle, acc: &SyncStatusDto) {
     let _ = app.emit("sync-status-changed", acc);
 }
 
@@ -132,11 +120,9 @@ fn sync_error_status<T>(
     db: &crate::core::db::Database,
     result: AppResult<T>,
 ) -> AppResult<T> {
-    let result = crate::services::cloud_sync::record_auth_error(db, result);
-    if result.as_ref().is_err_and(|e| e.code == "GOOGLE_REAUTH") {
-        if let Ok(account) = svc_sync_account_status(db) {
-            emit_sync_changed(app, &account);
-        }
+    let result = crate::services::cloud_sync::record_sync_error(db, result);
+    if result.is_err() {
+        if let Ok(status) = svc_sync_status(db) { emit_sync_changed(app, &status); }
     }
     result
 }
@@ -163,7 +149,7 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
     let last_scan = scan_last_result(db)?;
     let catalog_repos = svc_marketplace_list_repos(db)?;
     let catalog_entries = svc_marketplace_list_entries(db, "", None, None)?;
-    let sync_account = svc_sync_account_status(db)?;
+    let sync_connection = svc_sync_status(db)?;
     let device_profiles = svc_device_profiles_list(db)?;
     let conflict_backups = svc_sync_list_conflict_backups(db)?;
     let pending_draft = get_pending_recovery_draft(db)?;
@@ -173,8 +159,8 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
     capabilities.insert("scan_cache_requires_rescan".into(),
         crate::services::scanner::scan_cache_requires_rescan(db)?);
     capabilities.insert(
-        "google_oauth_configured".into(),
-        OAuthConfig::from_env().is_ok(),
+        "folder_sync_available".into(),
+        true,
     );
     capabilities.insert("real_backend".into(), true);
     capabilities.insert("watcher_active".into(), state.watcher.watched_count() > 0);
@@ -193,7 +179,7 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
         last_scan,
         catalog_repos,
         catalog_entries,
-        sync_account,
+        sync_connection,
         device_profiles,
         conflict_backups,
         pending_draft,
@@ -236,7 +222,7 @@ pub async fn settings_migrate_storage(
     new_root: String,
 ) -> AppResult<String> {
     let _publication = state.ops.publishing.try_lock().map_err(|_| {
-        AppError::validation("Đang xác minh thay đổi trên Drive. Vui lòng thử lại.")
+        AppError::validation("Đang xác minh thay đổi trong kho đồng bộ. Vui lòng thử lại.")
     })?;
     let _ds = state
         .ops
@@ -294,7 +280,7 @@ pub async fn settings_restore_backup(
     mode: String,
 ) -> AppResult<OperationSummaryDto> {
     let _publication = state.ops.publishing.try_lock().map_err(|_| {
-        AppError::validation("Đang xác minh thay đổi trên Drive. Vui lòng thử lại.")
+        AppError::validation("Đang xác minh thay đổi trong kho đồng bộ. Vui lòng thử lại.")
     })?;
     let _ds = state
         .ops
@@ -928,13 +914,13 @@ pub async fn marketplace_update_skill(
 }
 
 // ============================================================================
-// 6. GOOGLE OAUTH, CLOUD SYNC, CONFLICT BACKUPS & CROSS-DEVICE RESTORE
+// 6. FOLDER SYNC, CONFLICT BACKUPS & CROSS-DEVICE RESTORE
 // ============================================================================
 
 #[tauri::command]
-pub fn sync_account_status(state: State<'_, AppBackendState>) -> AppResult<SyncAccountDto> {
+pub fn sync_status(state: State<'_, AppBackendState>) -> AppResult<SyncStatusDto> {
     let _dataset = state.dataset_read()?;
-    svc_sync_account_status(&state.db)
+    svc_sync_status(&state.db)
 }
 
 #[tauri::command]
@@ -943,7 +929,7 @@ pub fn sync_set_settings(
     state: State<'_, AppBackendState>,
     auto_sync: Option<bool>,
     paused: Option<bool>,
-) -> AppResult<SyncAccountDto> {
+) -> AppResult<SyncStatusDto> {
     let _dataset = state.dataset_read()?;
     let _commit = state
         .ops
@@ -958,85 +944,27 @@ pub fn sync_set_settings(
     Ok(acc)
 }
 
-#[tauri::command]
-pub async fn oauth_start_signin(state: State<'_, AppBackendState>) -> AppResult<OAuthStartResult> {
-    let mut slot = state.pending_oauth.try_lock()
-        .map_err(|_| AppError::validation("Đang xử lý phiên Google. Vui lòng thử lại."))?;
-    let generation = state.ops.generation();
-    let cfg = OAuthConfig::from_env()?;
-    let (start, session) = start_oauth_session(cfg).await?;
-    *slot = Some((generation, session));
-    Ok(start)
+async fn connect_sync_folder(app:AppHandle,state:State<'_,AppBackendState>,path:String,create:bool)->AppResult<SyncStatusDto> {
+    let _dataset=state.dataset_read()?;
+    let _sync=state.ops.sync_lock.try_lock().map_err(|_|AppError::validation("Đang đồng bộ. Vui lòng thử lại."))?;
+    let _publishing=state.ops.publishing.try_lock().map_err(|_|AppError::validation("Đang công bố phiên bản."))?;
+    state.ops.invalidate_cloud();
+    let db=Arc::clone(&state.db);
+    tokio::task::spawn_blocking(move||if create{crate::services::folder_store::create(&db,&path)}else{crate::services::folder_store::connect(&db,&path)}).await.map_err(|e|AppError::internal(e.to_string()))??;
+    let status=svc_sync_status(&state.db)?;emit_sync_changed(&app,&status);emit_library_refreshed(&app);Ok(status)
 }
-
 #[tauri::command]
-pub async fn oauth_await_signin(
-    app: AppHandle,
-    state: State<'_, AppBackendState>,
-    timeout_secs: Option<u64>,
-) -> AppResult<OAuthSignInOutcome> {
-    let mut cancel_slot = state.oauth_cancel.lock().await;
-    let (generation, session) = state
-        .pending_oauth
-        .lock()
-        .await
-        .take()
-        .ok_or_else(|| AppError::validation("Không có phiên đăng nhập Google đang chờ."))?;
-    let (send, recv) = tokio::sync::oneshot::channel();
-    *cancel_slot = Some(send);
-    drop(cancel_slot);
-    let _account_guard = state
-        .ops
-        .sync_lock
-        .try_lock()
-        .map_err(|_| AppError::validation("Đang đồng bộ. Vui lòng thử lại."))?;
-    state
-        .ops
-        .cloud_scope(async {
-            if generation != state.ops.generation() {
-                return Err(AppError::cancelled());
-            }
-            let outcome = tokio::select! {
-                biased;
-                _ = recv => return Err(AppError::cancelled()),
-                result = complete_oauth_session(
-                &state.db,
-                Arc::clone(&state.token_store),
-                session,
-                timeout_secs.unwrap_or(180),
-            ) => result?,
-            };
-            if let Ok(acc) = svc_sync_account_status(&state.db) {
-                emit_sync_changed(&app, &acc);
-            }
-            Ok(outcome)
-        })
-        .await
-}
-
+pub async fn sync_folder_create(app:AppHandle,state:State<'_,AppBackendState>,parent_path:String)->AppResult<SyncStatusDto>{connect_sync_folder(app,state,parent_path,true).await}
 #[tauri::command]
-pub async fn oauth_cancel_signin(state: State<'_, AppBackendState>) -> AppResult<()> {
-    state.oauth_cancel.lock().await.take();
-    *state.pending_oauth.lock().await = None;
-    Ok(())
-}
-
+pub async fn sync_folder_connect(app:AppHandle,state:State<'_,AppBackendState>,folder_path:String)->AppResult<SyncStatusDto>{connect_sync_folder(app,state,folder_path,false).await}
 #[tauri::command]
-pub async fn oauth_sign_out(
-    app: AppHandle,
-    state: State<'_, AppBackendState>,
-) -> AppResult<SyncAccountDto> {
-    // Serialize only OAuth handshakes during revocation. Storage migration is free
-    // to proceed once the service has completed the local transaction.
-    let mut cancel = state.oauth_cancel.lock().await;
-    let mut slot = state.pending_oauth.try_lock()
-        .map_err(|_| AppError::validation("Đang xử lý phiên Google. Vui lòng thử lại."))?;
-    cancel.take();
-    slot.take();
-    drop(cancel);
-    let cfg = OAuthConfig::from_env().ok();
-    svc_oauth_sign_out(&state.db, &state.ops, &state.token_store, cfg.as_ref(),
-        |account| emit_sync_changed(&app, account)).await
+pub async fn sync_folder_disconnect(app:AppHandle,state:State<'_,AppBackendState>)->AppResult<SyncStatusDto>{
+    let _dataset=state.dataset_read()?;
+    let _publishing=state.ops.publishing.try_lock().map_err(|_|AppError::validation("Đang công bố phiên bản."))?;
+    state.ops.invalidate_cloud();
+    let _sync=tokio::time::timeout(std::time::Duration::from_secs(30),state.ops.sync_lock.lock()).await.map_err(|_|AppError::validation("Đang dừng thao tác đồng bộ. Vui lòng thử lại."))?;
+    crate::services::folder_store::disconnect(&state.db)?;
+    let status=svc_sync_status(&state.db)?;emit_sync_changed(&app,&status);Ok(status)
 }
 
 #[tauri::command]
@@ -1047,7 +975,7 @@ pub async fn sync_probe(app: AppHandle, state: State<'_, AppBackendState>) -> Ap
             let _sync = state.ops.sync_lock.lock().await;
             sync_error_status(
                 &app, &state.db,
-                crate::services::cloud_sync::probe_drive(&state.db, Arc::clone(&state.token_store))
+                crate::services::cloud_sync::probe_folder(&state.db)
                     .await,
             )
         })
@@ -1066,10 +994,7 @@ pub async fn sync_first_setup(
             let res = svc_sync_first_setup(
                 &state.db,
                 &state.ops,
-                Arc::clone(&state.token_store),
                 &mode,
-                None,
-                None,
             )
             .await;
             let res = sync_error_status(&app, &state.db, res)?;
@@ -1091,12 +1016,9 @@ pub async fn sync_now(
             let result = svc_sync_now(
                 &state.db,
                 &state.ops,
-                Arc::clone(&state.token_store),
-                None,
-                None,
             ).await;
             if result.is_err() {
-                if let Ok(current) = svc_sync_account_status(&state.db) {
+                if let Ok(current) = svc_sync_status(&state.db) {
                     emit_sync_changed(&app, &current);
                 }
             }
@@ -1124,10 +1046,7 @@ pub async fn sync_resolve_conflict(
             let result = sync_now_with_mode(
                 &state.db,
                 &state.ops,
-                Arc::clone(&state.token_store),
                 mode.as_deref(),
-                None,
-                None,
                 &choices,
             )
             .await;
@@ -1145,20 +1064,17 @@ pub async fn sync_resolve_conflict(
 pub async fn sync_delete_cloud_data(
     app: AppHandle,
     state: State<'_, AppBackendState>,
-) -> AppResult<SyncAccountDto> {
+) -> AppResult<SyncStatusDto> {
     state
         .ops
         .cloud_scope(async {
             let acc = svc_sync_delete_cloud_data(
                 &state.db,
                 &state.ops,
-                Arc::clone(&state.token_store),
-                None,
-                None,
             )
             .await;
             if acc.is_err() {
-                if let Ok(current) = svc_sync_account_status(&state.db) {
+                if let Ok(current) = svc_sync_status(&state.db) {
                     emit_sync_changed(&app, &current);
                 }
             }

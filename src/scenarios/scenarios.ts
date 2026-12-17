@@ -86,8 +86,8 @@ function mpScene(s: AppState, fn: () => void = () => {}) {
   fn();
 }
 
-function cloudLoginState(s: AppState, existing: boolean) {
-  s.cloud.signed = true;
+function cloudConnectState(s: AppState, existing: boolean) {
+  s.cloud.connected = true;
   if (!s.cloud.known) {
     s.cloud.remote = existing ? createCloudFixture(s) : null;
     s.cloud.known = true;
@@ -97,7 +97,7 @@ function cloudLoginState(s: AppState, existing: boolean) {
 
 function cloudScene(s: AppState, fn: () => void = () => {}) {
   navTo(s, 'settings');
-  s.cloud.signed = true;
+  s.cloud.connected = true;
   s.cloud.known = true;
   s.inst = [];
   s.cloud.remote = createCloudFixture(s);
@@ -614,16 +614,16 @@ export const SCENARIOS: Record<string, ScenarioBuilder> = {
 
   // === CLOUD SYNC (43) ===
   'sync-signed-out': (s) => navTo(s, 'settings'),
-  'sync-login': (s) => setModal(s, 'cloudLogin'),
-  'sync-authorize': (s) => setModal(s, 'cloudAuthorize'),
+  'sync-login': (s) => setModal(s, 'cloudConnect'),
+  'sync-authorize': (s) => setModal(s, 'cloudConnect'),
   'sync-auth-error': (s) => setModal(s, 'cloudAuthError'),
   'sync-first-new': (s) => {
     navTo(s, 'settings');
-    cloudLoginState(s, false);
+    cloudConnectState(s, false);
   },
   'sync-first-existing': (s) => {
     navTo(s, 'settings');
-    cloudLoginState(s, true);
+    cloudConnectState(s, true);
   },
   'sync-first-result': (s) =>
     cloudScene(s, () => setModal(s, 'cloudFirstResult', { existing: true })),

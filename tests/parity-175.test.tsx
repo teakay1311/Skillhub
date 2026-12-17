@@ -162,10 +162,14 @@ function extractOriginalScenarioSnapshots(): Record<
 describe('175-Scenario React UI vs Skill_Manager_Interactive.svg Parity', () => {
   const reference = extractOriginalScenarioSnapshots();
 
-  it('renders all 175 scenarios with exact dialog presence, dialog title, wide flag, toast, and 100% text content parity', () => {
+  it('preserves unaffected prototype scenarios and checks folder-sync scenarios separately', () => {
     const mismatches: string[] = [];
 
     for (const name of SCENARIO_NAMES) {
+      // The approved folder-sync screens supersede the Google prototype.
+      // Their explicit requirements are asserted below; unrelated screens retain exact parity.
+      const state=buildScenarioState(name);
+      if (name.startsWith('sync-') || state.page==='settings' || state.modal?.startsWith('cloud')) continue;
       const ref = reference[name];
       const rendered = renderScenarioHTML(name);
 
@@ -189,9 +193,10 @@ describe('175-Scenario React UI vs Skill_Manager_Interactive.svg Parity', () => 
         mismatches.push(`${name}: hasToast react=${reactHasToast} vs ref=${ref.hasToast}`);
       }
       // BUG-59 corrects the Global-only description in the existing custom form.
+      const oldText=ref.text.replaceAll('Đăng nhập', 'Kết nối');
       const expectedText = name === 'agent-custom'
-        ? ref.text.replace('Đường dẫn Project được chọn khi cài đặt.', 'Agent tùy chỉnh chỉ sử dụng thư mục Global.')
-        : ref.text;
+        ? oldText.replace('Đường dẫn Project được chọn khi cài đặt.', 'Agent tùy chỉnh chỉ sử dụng thư mục Global.')
+        : oldText;
       if (reactText !== expectedText) {
         mismatches.push(
           `${name}: text diff\n  REACT: ${reactText.slice(0, 300)}\n  REF  : ${ref.text.slice(0, 300)}`,
@@ -200,6 +205,17 @@ describe('175-Scenario React UI vs Skill_Manager_Interactive.svg Parity', () => 
     }
 
     expect(mismatches).toEqual([]);
+  });
+
+  it('renders every updated folder-sync screen without Google login or OAuth', () => {
+    for(const name of SCENARIO_NAMES.filter(n=>n.startsWith('sync-'))) {
+      const rendered=renderScenarioHTML(name);
+      expect(rendered.html, name).not.toMatch(/Google|appDataFolder|OAuth|accounts\.google/);
+      expect(rendered.html.includes('role="dialog"'),name).toBe(Boolean(buildScenarioState(name).modal));
+    }
+    const connection=renderScenarioHTML('sync-authorize').html;
+    expect(connection).toContain('Tạo kho đồng bộ mới');
+    expect(connection).toContain('Kết nối kho hiện có');
   });
 
   it('renders empty output from ModalHost and invokes 0 modal hooks when no modal is open', () => {

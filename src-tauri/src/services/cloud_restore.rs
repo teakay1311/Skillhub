@@ -13,7 +13,7 @@ use crate::core::ops::{CancelHandle, OperationManager};
 use crate::services::installer::{
     install_apply_pairs, install_plan_pairs, InstallTargetSpec,
 };
-use crate::services::oauth::hostname_fallback;
+use crate::services::folder_native::hostname_fallback;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CloudRestoreRequest {
@@ -88,9 +88,9 @@ pub fn build_current_device_profile(db: &Database) -> AppResult<DeviceProfileDto
     })
 }
 
-/// Lists all active synced device profiles for the active Google account (plus current machine).
+/// Lists all active synced device profiles for the active sync store (plus current machine).
 pub fn device_profiles_list(db: &Database) -> AppResult<Vec<DeviceProfileDto>> {
-    let sub = db.get_meta("active_sync_account_sub")?.unwrap_or_default();
+    let sub = db.get_meta("active_sync_store_uuid")?.unwrap_or_default();
     let mut out = Vec::new();
     let current = build_current_device_profile(db)?;
     let current_id = current.device_uuid.clone();
@@ -100,7 +100,7 @@ pub fn device_profiles_list(db: &Database) -> AppResult<Vec<DeviceProfileDto>> {
         let mut stmt = conn.prepare(
             "SELECT device_uuid, display_name, is_current, records_json, updated_at
              FROM sync_device_profiles
-             WHERE account_sub = ?1 AND deleted_at IS NULL
+             WHERE store_uuid = ?1 AND deleted_at IS NULL
              ORDER BY is_current DESC, updated_at DESC",
         )?;
         let rows = stmt.query_map(params![sub], |r| {
@@ -143,16 +143,16 @@ pub fn device_profile_rename(
     if device_uuid == current_id {
         db.set_meta("local_device_name", trimmed)?;
     }
-    let sub = db.get_meta("active_sync_account_sub")?.unwrap_or_default();
+    let sub = db.get_meta("active_sync_store_uuid")?.unwrap_or_default();
     if !sub.is_empty() {
         let conn = db.conn.lock().unwrap();
         conn.execute(
-            "UPDATE sync_device_profiles SET display_name = ?1, updated_at = ?2 WHERE account_sub = ?3 AND device_uuid = ?4",
+            "UPDATE sync_device_profiles SET display_name = ?1, updated_at = ?2 WHERE store_uuid = ?3 AND device_uuid = ?4",
             params![trimmed, Utc::now().to_rfc3339(), sub, device_uuid],
         )?;
         if device_uuid == current_id {
             conn.execute(
-                "UPDATE sync_accounts SET device_name = ?1, dirty_pending = 1 WHERE account_sub = ?2",
+                "UPDATE sync_stores SET device_name = ?1, dirty_pending = 1 WHERE store_uuid = ?2",
                 params![trimmed, sub],
             )?;
         }
@@ -167,20 +167,20 @@ pub fn device_profile_remove(db: &Database, device_uuid: &str) -> AppResult<()> 
             "Không thể xóa hồ sơ của thiết bị hiện tại.",
         ));
     }
-    let sub = db.get_meta("active_sync_account_sub")?.unwrap_or_default();
+    let sub = db.get_meta("active_sync_store_uuid")?.unwrap_or_default();
     if sub.is_empty() {
-        return Err(AppError::not_found("Chưa đăng nhập tài khoản đồng bộ."));
+        return Err(AppError::not_found("Chưa kết nối kho đồng bộ."));
     }
     let conn = db.conn.lock().unwrap();
     let changed = conn.execute(
-        "UPDATE sync_device_profiles SET deleted_at = ?1 WHERE account_sub = ?2 AND device_uuid = ?3",
+        "UPDATE sync_device_profiles SET deleted_at = ?1 WHERE store_uuid = ?2 AND device_uuid = ?3",
         params![Utc::now().to_rfc3339(), sub, device_uuid],
     )?;
     if changed == 0 {
         return Err(AppError::not_found("Không tìm thấy hồ sơ thiết bị để xóa."));
     }
     conn.execute(
-        "UPDATE sync_accounts SET dirty_pending = 1 WHERE account_sub = ?1",
+        "UPDATE sync_stores SET dirty_pending = 1 WHERE store_uuid = ?1",
         params![sub],
     )?;
     Ok(())

@@ -139,7 +139,7 @@ fn check(conn: &Connection) -> Result<()> {
         [],
         |r| r.get(0),
     )?;
-    if version != "1" {
+    if version != "2" {
         return Err("Unsupported schema".into());
     }
     Ok(())
@@ -393,7 +393,7 @@ fn execute(root: &Path, conn: &Connection, changes: &[Change]) -> Result<()> {
         }
     }
     if changes.iter().any(|c| matches!(c, Change::Rename { .. })) {
-        conn.execute("UPDATE sync_accounts SET paused=1,dirty_pending=1", [])?;
+        conn.execute("UPDATE sync_stores SET paused=1,dirty_pending=1", [])?;
         conn.execute("INSERT INTO app_meta(key,value) VALUES ('sync_dirty_since',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [chrono::Utc::now().timestamp().to_string()])?;
     }
     if changes.iter().any(|c| matches!(c, Change::InvalidateCache { .. })) {
@@ -501,9 +501,9 @@ fn rollback(root: &Path, receipt: &Receipt) -> Result<()> {
         .iter()
         .any(|c| matches!(c, Change::Rename { .. }))
     {
-        tx.execute("DELETE FROM sync_accounts", [])?;
+        tx.execute("DELETE FROM sync_stores", [])?;
         tx.execute(
-            "INSERT INTO sync_accounts SELECT * FROM prior.sync_accounts",
+            "INSERT INTO sync_stores SELECT * FROM prior.sync_stores",
             [],
         )?;
         tx.execute("DELETE FROM app_meta WHERE key='sync_dirty_since'", [])?;
@@ -770,7 +770,7 @@ mod tests {
         let (t, root) = fixture();
         let conn = connection(&root, true).unwrap();
         conn.execute("INSERT INTO skills(skill_uuid,display_name,group_uuid,slug,revision,state,created_at,updated_at) VALUES ('draft',?1,?2,'demo',1,'active','qa','qa')",params!["x".repeat(250)+" (bản nháp)",skill_manager_lib::core::models::UNGROUPED_UUID]).unwrap();
-        conn.execute("INSERT INTO sync_accounts(account_sub,email,display_name,dataset_uuid,enabled,paused,auto_sync,device_uuid,device_name) VALUES ('qa','qa@example.invalid','QA','qa-dataset',1,0,1,'qa-device','QA')",[]).unwrap();
+        conn.execute("INSERT INTO sync_stores(store_uuid,folder_path,display_name,dataset_uuid,enabled,paused,auto_sync,device_uuid,device_name) VALUES ('qa','qa@example.invalid','QA','qa-dataset',1,0,1,'qa-device','QA')",[]).unwrap();
         let audit = make_plan(&root, &conn, BTreeMap::new()).unwrap();
         assert!(!audit
             .changes
@@ -786,7 +786,7 @@ mod tests {
         let conn = connection(&root, false).unwrap();
         assert_eq!(
             conn.query_row(
-                "SELECT paused,dirty_pending FROM sync_accounts",
+                "SELECT paused,dirty_pending FROM sync_stores",
                 [],
                 |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))
             )

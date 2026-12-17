@@ -14,7 +14,7 @@
 
 ## Cài đặt
 
-1. Mở [Releases](https://github.com/teakay1311/Skillhub/releases/latest), tải `Skillhub_0.1.0_universal.dmg`.
+1. Mở [Releases](https://github.com/teakay1311/Skillhub/releases/latest), tải `Skillhub_0.1.3_universal.dmg`.
 2. Mở DMG, kéo **Skill Manager** vào **Applications**.
 3. Mở ứng dụng từ Applications. Yêu cầu **macOS 11 trở lên**.
 
@@ -23,7 +23,7 @@ Bản phát hành được ký ad-hoc và chưa được Apple notarize. Nếu m
 Có thể đối chiếu tệp tải về với `SHA256SUMS` trong cùng Release bằng lệnh:
 
 ```sh
-shasum -a 256 Skillhub_0.1.0_universal.dmg
+shasum -a 256 Skillhub_0.1.3_universal.dmg
 ```
 
 ## Tính năng
@@ -34,7 +34,9 @@ shasum -a 256 Skillhub_0.1.0_universal.dmg
 - **Dữ liệu:** nhập/xuất ZIP, sao lưu và khôi phục thư viện.
 - **An toàn khi thao tác:** xem trước thay đổi, kiểm tra nội dung nhạy cảm và bảo vệ vị trí chỉ đọc.
 
-Mã nguồn v0.1.1 có cấu hình đăng nhập Google cho bản phân phối chính thức. **DMG v0.1.0 trên GitHub Releases chưa có cấu hình này**. Khi dùng bản v0.1.1 được đóng gói chính thức, người dùng không phải nhập Client ID hoặc thiết lập biến môi trường. Các chức năng quản lý Skill cục bộ dùng được độc lập. Xem [cấu hình OAuth](docs/google-oauth.md) và [chính sách quyền riêng tư](https://skillhub-desktop-1311.web.app/privacy.html).
+**v0.1.3 đồng bộ qua thư mục iCloud Drive**, không cần máy chủ riêng hoặc tài khoản ứng dụng. Mỗi Mac giữ SQLite và thư viện làm việc riêng; chỉ gói Skill và phiên bản đồng bộ nằm trong thư mục iCloud. Xem [hướng dẫn iCloud](docs/icloud-sync.md) và [chính sách quyền riêng tư](docs/privacy.md).
+
+Bản mới nhất gồm đồng bộ iCloud và các sửa lỗi liên kết nguồn quét, consumer, cảnh báo quét lại và khôi phục dữ liệu. Xem [ghi chú phát hành](docs/releases-v0.1.3.md).
 
 ## Giao diện
 
@@ -66,13 +68,11 @@ rustup target add aarch64-apple-darwin x86_64-apple-darwin
 APPLE_SIGNING_IDENTITY=- pnpm tauri build --target universal-apple-darwin --bundles dmg -- --locked
 ```
 
-Để build bản phân phối chính thức có đầy đủ Google OAuth Desktop, dùng JSON Desktop client của project Skillhub đã tải từ Google Console:
+Build bằng script có sẵn, không cần JSON hoặc khóa dịch vụ:
 
 ```sh
-python3 scripts/build-macos-release.py /duong/dan/client.json
+python3 scripts/build-macos-release.py
 ```
-
-Script kiểm tra đúng Client ID/project và truyền cấu hình bằng môi trường tiến trình build. Giữ JSON ngoài kho mã nguồn; không commit file này hoặc token người dùng. Client secret của Desktop client được đóng gói trong binary để Google chấp nhận token exchange/refresh; nó không phải cơ chế giữ bí mật trên thiết bị người dùng. Các bản fork cần dùng cấu hình OAuth riêng. Xem [chi tiết cấu hình](docs/google-oauth.md).
 
 Kiểm tra mã nguồn:
 

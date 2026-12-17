@@ -94,7 +94,7 @@ export interface AppActions {
   mpFilter: () => void;
   mpResetFilter: () => void;
   // Cloud Sync actions
-  cloudLogin: (existing: boolean) => void;
+  cloudConnect: (createNew: boolean) => void;
   cloudFinish: (first?: boolean, existing?: boolean) => void;
   cloudRun: () => void;
   cloudResolve: (d: ModalDraft) => void;
@@ -183,15 +183,15 @@ export const AppProvider: React.FC<{
     if (s.productionMode && type === 'cloudFirst') {
       const currentDraft = s.draft;
       currentDraft.probing = true;
-      const account = s.cloud.accountSub;
+      const account = s.cloud.storeUuid;
       void tauriBackend.syncProbe().then(([existing,count]) => {
         const latest = stateRef.current;
-        if (latest.modal !== 'cloudFirst' || latest.draft !== currentDraft || latest.cloud.accountSub !== account) return;
+        if (latest.modal !== 'cloudFirst' || latest.draft !== currentDraft || latest.cloud.storeUuid !== account) return;
         latest.cloud.remoteSkillCount = count;
         Object.assign(currentDraft, { existing, remoteCount: count, probing: false });
         rerender();
       }).catch(error => {
-        if (stateRef.current.draft !== currentDraft || stateRef.current.cloud.accountSub !== account) return;
+        if (stateRef.current.draft !== currentDraft || stateRef.current.cloud.storeUuid !== account) return;
         stateRef.current.modal = 'error';
         stateRef.current.draft = extractErrorMessage(error);
         rerender();
@@ -436,7 +436,7 @@ export const AppProvider: React.FC<{
           });
         }
         const info = extractErrorMessage(err);
-        if (info.code === 'GOOGLE_REAUTH') await refreshFromBackendInternal();
+        if (info.code === 'ICLOUD_WAITING') await refreshFromBackendInternal();
         if (info.code === 'CANCELLED' && opts.opId && stateRef.current.draft.opId === opts.opId) {
           closeModalInternal(stateRef.current);
           notifyInternal(stateRef.current, 'Đã hủy thao tác.');
@@ -511,7 +511,7 @@ export const AppProvider: React.FC<{
   const cloudFinishInternal = useCallback(
     (s: AppState, first = false, existing = false) => {
       const c = s.cloud;
-      if (!c.signed || c.paused) {
+      if (!c.connected || c.paused) {
         c.decisions = [];
         closeModalInternal(s);
         return;
@@ -546,8 +546,8 @@ export const AppProvider: React.FC<{
   const cloudRunInternal = useCallback(
     (s: AppState) => {
       if (s.productionMode) {
-        if (!s.cloud.signed) {
-          openModalInternal(s, 'cloudLogin');
+        if (!s.cloud.connected) {
+          openModalInternal(s, 'cloudConnect');
           return;
         }
         if (s.cloud.needsFirstSetup) {
@@ -560,7 +560,7 @@ export const AppProvider: React.FC<{
         }
         void runBackendInternal(() => tauriBackend.syncNow(), {
           progressTitle: 'Đang đồng bộ',
-          progressMsg: 'Đối chiếu thư viện và hồ sơ thiết bị với Google Drive.',
+          progressMsg: 'Đối chiếu thư viện và hồ sơ thiết bị với thư mục iCloud.',
           onSuccess: (res) => {
             const st = stateRef.current;
             if (res.status === 'conflicts' && res.conflicts.length > 0) {
@@ -595,8 +595,8 @@ export const AppProvider: React.FC<{
         return;
       }
       const c = s.cloud;
-      if (!c.signed) {
-        openModalInternal(s, 'cloudLogin');
+      if (!c.connected) {
+        openModalInternal(s, 'cloudConnect');
         return;
       }
       if (c.paused) {
@@ -853,21 +853,13 @@ export const AppProvider: React.FC<{
     },
     closeModal: () => {
       const s = stateRef.current;
-      if (s.productionMode && (s.modal === 'progress' || s.modal === 'cloudAuthorize')) {
+      if (s.modal === 'cloudConnect') loginToken.current++;
+      if (s.productionMode && s.modal === 'progress') {
         const draft = s.draft;
-        if (draft.cancelling) return;
-        const login = s.modal === 'cloudAuthorize';
-        if (!login && !draft.opId) return;
+        if (draft.cancelling || !draft.opId) return;
         draft.cancelling = true;
         rerender();
-        const request = login ? tauriBackend.oauthCancelSignin() : tauriBackend.operationCancel(draft.opId);
-        void request.then(() => {
-          if (login && stateRef.current.draft === draft) {
-            loginToken.current++;
-            closeModalInternal(stateRef.current);
-            rerender();
-          }
-        }).catch((error) => {
+        void tauriBackend.operationCancel(draft.opId).catch(error => {
           if (stateRef.current.draft !== draft) return;
           draft.cancelling = false;
           notifyInternal(stateRef.current, extractErrorMessage(error).message);
@@ -1156,51 +1148,40 @@ export const AppProvider: React.FC<{
       });
       rerender();
     },
-    cloudLogin: (existing) => {
+    cloudConnect: (createNew) => {
       if (signingIn.current) return;
       const token = ++loginToken.current;
       const s = stateRef.current;
       if (s.productionMode) {
         void (async () => {
+          const workspace = s.backendMeta?.workspaceUuid;
           try {
             signingIn.current = true;
-            const start = await tauriBackend.oauthStartSignin();
-            if (token !== loginToken.current) return;
-            if (stateRef.current.backendMeta) {
-              stateRef.current.backendMeta.activeOAuthUrl = start.authorize_url;
-            }
-            openModalInternal(stateRef.current, 'cloudAuthorize', {
-              waiting: true,
-              authorizeUrl: start.authorize_url,
-            });
+            s.draft.connecting = true;
             rerender();
-            await tauriBackend.openExternalUrl(start.authorize_url);
-            if (token !== loginToken.current) return;
-            const outcome = await tauriBackend.oauthAwaitSignin(180);
+            const folder = await tauriBackend.pickDirectory(createNew ? 'Chọn thư mục cha trong iCloud Drive' : 'Chọn kho Skillhub trong iCloud Drive');
+            if (!folder || Array.isArray(folder) || token !== loginToken.current) return;
+            if (stateRef.current.backendMeta?.workspaceUuid !== workspace) throw new Error('Thư viện đã thay đổi; hãy chọn thư mục lại.');
+            await (createNew ? tauriBackend.syncFolderCreate(folder) : tauriBackend.syncFolderConnect(folder));
             if (token !== loginToken.current) return;
             await refreshFromBackendInternal(true);
-            if (outcome.needs_first_setup) {
-              openModalInternal(stateRef.current, 'cloudFirst', {
-                existing: (stateRef.current.cloud.remoteSkillCount ?? 0) > 0,
-                switched: outcome.workspace_switched_account,
-              });
-            } else {
-              closeModalInternal(stateRef.current);
-              notifyInternal(stateRef.current, `Đã đăng nhập ${outcome.email}.`);
+            openModalInternal(stateRef.current, 'cloudFirst', { existing: !createNew });
+            rerender();
+          } catch (error) {
+            if (token === loginToken.current) {
+              openModalInternal(stateRef.current, 'cloudAuthError', { message: extractErrorMessage(error).message });
+              rerender();
             }
+          } finally {
+            signingIn.current = false;
+            if (stateRef.current.draft) stateRef.current.draft.connecting = false;
             rerender();
-          } catch (err) {
-            const info = extractErrorMessage(err);
-            if (token !== loginToken.current || info.code === 'CANCELLED') return;
-            openModalInternal(stateRef.current, 'cloudAuthError', {
-              message: info.message,
-            });
-            rerender();
-          } finally { signingIn.current = false; }
+          }
         })();
         return;
       }
-      s.cloud.signed = true;
+      s.cloud.connected = true;
+      const existing = !createNew;
       if (!s.cloud.known) {
         s.cloud.remote = existing ? createCloudFixture(s) : null;
         s.cloud.known = true;
@@ -1230,7 +1211,7 @@ export const AppProvider: React.FC<{
           () => tauriBackend.syncResolveConflict(choices, d.setupMode),
           {
             progressTitle: 'Đang xác minh phiên bản',
-            progressMsg: 'Đối chiếu dữ liệu thư viện và Google Drive.',
+            progressMsg: 'Đối chiếu dữ liệu thư viện và thư mục iCloud.',
             onSuccess: (result) => {
               const st = stateRef.current;
               const cf = result.conflicts[0];
@@ -1430,7 +1411,7 @@ export const AppProvider: React.FC<{
             },
             onSyncChanged: (account) => {
               if (cancelled) return;
-              if (account.signed_in && account.account_sub === stateRef.current.cloud.accountSub &&
+              if (account.connected && account.store_uuid === stateRef.current.cloud.storeUuid &&
                   account.pending_conflict && !stateRef.current.cloud.conflict) {
                 notifyInternal(stateRef.current, 'Có xung đột cần xử lý. Mở Đồng bộ ngay để đối chiếu.');
               }
@@ -1539,7 +1520,7 @@ export const AppProvider: React.FC<{
       if (e.key === 'Escape') {
         e.preventDefault();
         if (s.modal) {
-          if (s.productionMode && (s.modal === 'cloudAuthorize' || s.modal === 'progress')) {
+          if (s.productionMode && s.modal === 'progress') {
             actionsRef.current?.closeModal();
             return;
           }

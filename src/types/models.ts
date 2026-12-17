@@ -109,6 +109,8 @@ export interface MarketplaceSkill {
   entryId?: string;
   commitSha?: string;
   backendStatus?: string;
+  connectionState?: string;
+  lastIcloudUpload?: string | null;
   statusNote?: string | null;
   localSkillUuid?: string | null;
 }
@@ -130,7 +132,7 @@ export interface MarketplaceState {
 
 export interface CloudAccount {
   name: string;
-  email: string;
+  folderPath: string;
 }
 
 export interface CloudDeviceRecord {
@@ -172,6 +174,7 @@ export interface CloudProjectMapEntry {
 
 export interface CloudConflictBackup {
   key: string;
+  availableOffline?: boolean;
   local: SkillItem | null;
   remote: SkillItem | null;
   choice: 'keep' | 'local' | 'remote';
@@ -184,7 +187,9 @@ export interface CloudConflictDecision {
 
 export interface CloudState {
   backendStatus?: string;
-  signed: boolean;
+  connectionState?: string;
+  lastIcloudUpload?: string | null;
+  connected: boolean;
   known: boolean;
   account: CloudAccount;
   baseline: string;
@@ -200,11 +205,11 @@ export interface CloudState {
   projectMap: CloudProjectMapEntry[];
   conflictBackups: CloudConflictBackup[];
   decisions: CloudConflictDecision[];
-  accountSub?: string | null;
+  storeUuid?: string | null;
   deviceUuid?: string;
   datasetEpoch?: number;
   needsFirstSetup?: boolean;
-  workspaceSwitchedAccount?: boolean;
+  workspaceSwitchedStore?: boolean;
   remoteSkillCount?: number;
   conflictBackupCount?: number;
 }
@@ -352,8 +357,7 @@ export type ModalType =
   | 'mpSaved'
   | 'mpFailure'
   // 21 Cloud Sync modals
-  | 'cloudLogin'
-  | 'cloudAuthorize'
+  | 'cloudConnect'
   | 'cloudAuthError'
   | 'cloudFirst'
   | 'cloudFirstResult'
@@ -425,7 +429,6 @@ export interface BackendRuntimeMeta {
     dirty: boolean;
     updatedAt: string;
   } | null;
-  activeOAuthUrl?: string | null;
 }
 
 export interface AppState {
