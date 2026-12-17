@@ -2,7 +2,7 @@ use chrono::Utc;
 use reqwest::header::{HeaderMap, HeaderValue, ETAG, IF_NONE_MATCH, RETRY_AFTER, USER_AGENT};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::time::Duration;
 
@@ -150,7 +150,8 @@ struct BranchCommit {
 
 #[derive(Debug, Deserialize)]
 struct GitTreeResp {
-    sha: String,
+    #[serde(rename="sha")]
+    _sha: String,
     tree: Vec<GitTreeItem>,
     #[serde(default)]
     truncated: bool,
@@ -164,9 +165,11 @@ struct GitTreeItem {
     item_type: String,
     #[serde(default)]
     size: u64,
+    #[serde(default)]
+    sha: Option<String>,
 }
 
-fn evaluate_catalog_risk(skill_md: &str, files: &[String]) -> (String, Option<String>) {
+pub(super) fn evaluate_catalog_risk(skill_md: &str, files: &[String]) -> (String, Option<String>) {
     // Hard block dangerous / invalid packages
     if let Err(e) = parse_and_validate_skill_md(skill_md) {
         return ("blocked".into(), Some(e.message));
@@ -212,26 +215,53 @@ fn evaluate_catalog_risk(skill_md: &str, files: &[String]) -> (String, Option<St
 
 /// Lists all curated and user-added GitHub Marketplace repositories (§8.1).
 pub fn marketplace_list_repos(db: &Database) -> AppResult<Vec<CatalogRepoDto>> {
-    let conn = db.conn.lock().unwrap();
-    let mut stmt = conn.prepare(
-        "SELECT repo_id, canonical_repo, enabled, index_state, entry_count, updated_at
-         FROM catalog_repos
-         WHERE deleted_at IS NULL
-         ORDER BY canonical_repo ASC",
-    )?;
-    let rows = stmt
+    repos_conn(&db.conn.lock().unwrap())
+}
+
+fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
+    let mut stmt=conn.prepare("SELECT repo_id,canonical_repo,enabled,index_state,entry_count,updated_at FROM catalog_repos WHERE deleted_at IS NULL ORDER BY canonical_repo ASC")?;
+    let raw = stmt
         .query_map([], |r| {
-            Ok(CatalogRepoDto {
-                repo_id: r.get(0)?,
-                repo: r.get(1)?,
-                enabled: r.get::<_, i64>(2)? != 0,
-                state: r.get(3)?,
-                count: r.get::<_, i64>(4)? as usize,
-                updated_at: r.get(5)?,
-            })
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, bool>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, usize>(4)?,
+                r.get::<_, Option<String>>(5)?,
+            ))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(rows)
+    raw.into_iter()
+        .map(|(repo_id, repo, enabled, state, count, updated_at)| {
+            let meta = super::catalog_cache::state(conn, &repo_id)?;
+            Ok(CatalogRepoDto {
+                repo_id,
+                repo,
+                enabled,
+                state,
+                count,
+                updated_at,
+                data_origin: (!meta.origin.is_empty()).then_some(meta.origin),
+                snapshot_built_at: meta.snapshot_built_at,
+                last_checked_at: meta.last_checked_at,
+                next_refresh_at: meta.next_refresh_at,
+                last_error_code: meta.last_error_code,
+            })
+        })
+        .collect()
+}
+
+/// All catalog projections, including local package status, share one SQLite read snapshot.
+pub fn marketplace_catalog_snapshot(
+    db: &Database,
+) -> AppResult<(Vec<CatalogRepoDto>, Vec<CatalogEntryDto>)> {
+    let conn = db.conn.lock().unwrap();
+    let tx = conn.unchecked_transaction()?;
+    let repos = repos_conn(&tx)?;
+    let entries = entries_conn(&tx, "", None, None)?;
+    tx.commit()?;
+    Ok((repos, entries))
 }
 
 pub(crate) fn validate_repo(repo: &str) -> AppResult<()> {
@@ -246,7 +276,7 @@ pub(crate) fn restore_repo(conn: &rusqlite::Connection, id: &str, repo: &str, en
     let existing: Option<String> = conn.query_row("SELECT repo_id FROM catalog_repos WHERE canonical_repo=?1 COLLATE NOCASE",params![repo],|r|r.get(0)).optional()?;
     if let Some(key) = existing {
         if !keep_existing {
-            conn.execute("UPDATE catalog_repos SET enabled=?1,deleted_at=?2 WHERE repo_id=?3",params![enabled,deleted,key])?;
+            conn.execute("UPDATE catalog_repos SET enabled=?1,deleted_at=?2,revision=revision+1 WHERE repo_id=?3 AND (enabled!=?1 OR deleted_at IS NOT ?2)",params![enabled,deleted,key])?;
         }
     } else {
         conn.execute("INSERT INTO catalog_repos(repo_id,canonical_repo,enabled,deleted_at) VALUES(?1,?2,?3,?4)",params![id,repo,enabled,deleted])?;
@@ -256,57 +286,46 @@ pub(crate) fn restore_repo(conn: &rusqlite::Connection, id: &str, repo: &str, en
 
 pub fn marketplace_add_repo(db: &Database, raw_input: &str) -> AppResult<CatalogRepoDto> {
     let trimmed = raw_input.trim();
-    let canonical_repo = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        let parsed = parse_github_url(trimmed, true)?;
-        parsed.canonical_repo
+    let canonical = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        parse_github_url(trimmed, true)?.canonical_repo
     } else {
-        let parts: Vec<&str> = trimmed.trim_matches('/').split('/').collect();
-        if parts.len() != 2 || parts[0].is_empty() || parts[1].is_empty() {
-            return Err(AppError::validation(
-                "Nhập repository theo dạng owner/repo hoặc URL GitHub HTTPS hợp lệ.",
-            ));
-        }
-        format!("{}/{}", parts[0], parts[1])
+        trimmed.trim_matches('/').to_string()
     };
-
-    validate_repo(&canonical_repo)?;
-    let repo_id = uuid::Uuid::new_v4().to_string();
-    let conn = db.conn.lock().unwrap();
-    let existing: Option<String> = conn
+    validate_repo(&canonical)?;
+    let mut conn = db.conn.lock().unwrap();
+    let tx = conn.transaction()?;
+    let old: Option<(String, Option<String>)> = tx
         .query_row(
-            "SELECT repo_id FROM catalog_repos WHERE LOWER(canonical_repo) = LOWER(?1) AND deleted_at IS NULL",
-            params![canonical_repo],
-            |r| r.get(0),
+            "SELECT repo_id,deleted_at FROM catalog_repos WHERE canonical_repo=?1 COLLATE NOCASE",
+            [&canonical],
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
-    if existing.is_some() {
-        return Err(AppError::validation(
-            "Repository này đã có trong danh sách nguồn Marketplace.",
-        ));
-    }
-
-    conn.execute(
-        "INSERT INTO catalog_repos (repo_id, canonical_repo, enabled, index_state, entry_count, revision)
-         VALUES (?1, ?2, 1, 'Chưa lập chỉ mục', 0, 1)
-         ON CONFLICT(canonical_repo) DO UPDATE SET enabled = 1, deleted_at = NULL, etag=NULL,indexed_commit=NULL,entry_count=0,index_state='Chưa lập chỉ mục', revision = revision + 1",
-        params![repo_id, canonical_repo],
-    )?;
-    let actual_id: String = conn.query_row(
-        "SELECT repo_id FROM catalog_repos WHERE canonical_repo = ?1",
-        params![canonical_repo],
-        |r| r.get(0),
-    )?;
+    let id = if let Some((id, deleted)) = old {
+        if deleted.is_none() {
+            return Err(AppError::validation(
+                "Repository này đã có trong danh sách nguồn Marketplace.",
+            ));
+        }
+        tx.execute("UPDATE catalog_repos SET enabled=1,deleted_at=NULL,etag=NULL,indexed_commit=NULL,entry_count=0,updated_at=NULL,index_state='Chưa lập chỉ mục',revision=revision+1 WHERE repo_id=?1",[&id])?;
+        // Re-adding is an explicit user action, so the previous source cache provenance is reset.
+        tx.execute(
+            "DELETE FROM app_meta WHERE key=?1",
+            [format!("catalog_cache_v1:{id}")],
+        )?;
+        id
+    } else {
+        let id = uuid::Uuid::new_v4().to_string();
+        tx.execute("INSERT INTO catalog_repos(repo_id,canonical_repo,enabled,index_state,entry_count,revision) VALUES(?1,?2,1,'Chưa lập chỉ mục',0,1)",params![id,canonical])?;
+        id
+    };
+    tx.commit()?;
     drop(conn);
-
-    db.append_log("catalog_repo_add", "Đã thêm nguồn Marketplace", &canonical_repo)?;
-    Ok(CatalogRepoDto {
-        repo_id: actual_id,
-        repo: canonical_repo,
-        enabled: true,
-        state: "Chưa lập chỉ mục".into(),
-        count: 0,
-        updated_at: None,
-    })
+    db.append_log("catalog_repo_add", "Đã thêm nguồn Marketplace", &canonical)?;
+    marketplace_list_repos(db)?
+        .into_iter()
+        .find(|r| r.repo_id == id)
+        .ok_or_else(|| AppError::not_found("Nguồn Marketplace đã thay đổi."))
 }
 
 pub fn marketplace_toggle_repo(db: &Database, repo_id: &str, enabled: bool) -> AppResult<()> {
@@ -322,267 +341,231 @@ pub fn marketplace_toggle_repo(db: &Database, repo_id: &str, enabled: bool) -> A
 }
 
 pub fn marketplace_remove_repo(db: &Database, repo_id: &str) -> AppResult<()> {
-    let conn = db.conn.lock().unwrap();
+    let mut conn = db.conn.lock().unwrap();
+    let tx = conn.transaction()?;
     let now = Utc::now().to_rfc3339();
-    conn.execute("DELETE FROM catalog_entries WHERE repo_id = ?1", params![repo_id])?;
-    let changed = conn.execute(
+    tx.execute(
+        "DELETE FROM catalog_entries WHERE repo_id = ?1",
+        params![repo_id],
+    )?;
+    let changed = tx.execute(
         "UPDATE catalog_repos SET deleted_at = ?1, enabled = 0, etag=NULL,indexed_commit=NULL,entry_count=0,revision = revision + 1 WHERE repo_id = ?2",
         params![now, repo_id],
     )?;
     if changed == 0 {
         return Err(AppError::not_found("Không tìm thấy repository để xóa."));
     }
+    tx.commit()?;
     Ok(())
 }
 
-/// Refreshes index for one repo or all enabled repos from GitHub REST API with ETag caching (§8.1, AC34, AC37).
+/// Refresh complete sources independently. Command callers wrap this in the dataset generation guard.
 pub async fn marketplace_refresh_index(
     db: &Database,
     repo_id_opt: Option<&str>,
     cfg: Option<GitHubConfig>,
 ) -> AppResult<Vec<CatalogRepoDto>> {
+    use super::catalog_cache::{self, CatalogEntry};
     let config = cfg.unwrap_or_else(GitHubConfig::from_env);
     let client = build_http_client()?;
-
-    let targets: Vec<(String, String, Option<String>)> = {
+    let root = db.root_path();
+    let workspace = db.get_meta("workspace_uuid")?;
+    let targets: Vec<(String, String, i64)> = {
         let conn = db.conn.lock().unwrap();
-        let mut out = Vec::new();
-        if let Some(rid) = repo_id_opt {
-            let mut stmt = conn.prepare(
-                "SELECT repo_id, canonical_repo, etag FROM catalog_repos WHERE repo_id = ?1 AND deleted_at IS NULL",
-            )?;
-            for r in stmt.query_map(params![rid], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
-                out.push(r?);
-            }
-        } else {
-            let mut stmt = conn.prepare(
-                "SELECT repo_id, canonical_repo, etag FROM catalog_repos WHERE enabled = 1 AND deleted_at IS NULL",
-            )?;
-            for r in stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))? {
-                out.push(r?);
-            }
-        }
-        out
+        let mut stmt=conn.prepare("SELECT repo_id,canonical_repo,revision FROM catalog_repos WHERE enabled=1 AND deleted_at IS NULL AND (?1 IS NULL OR repo_id=?1)")?;
+        let rows = stmt
+            .query_map(params![repo_id_opt], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })?
+            .collect::<Result<_, _>>()?;
+        rows
     };
-
     let mut first_error = None;
-    for (repo_id, canonical_repo, prev_etag) in targets {
-        let result: AppResult<()> = async {
-        validate_repo(&canonical_repo)?;
-        let repo_url = format!("{}/repos/{}", config.api_base, canonical_repo);
-        let repo_resp = client.get(&repo_url).send().await.map_err(|e| {
-            AppError::network(
-                "GITHUB_OFFLINE",
-                "Không thể kết nối GitHub",
-                format!("Lỗi mạng khi đọc {}: {}", canonical_repo, e),
-                None,
-            )
-        })?;
-        if !repo_resp.status().is_success() {
-            let err = map_github_error(repo_resp.status(), repo_resp.headers());
-            return Err(err);
-        }
-        let info: RepoInfoResp = repo_resp.json().await.map_err(|e| {
-            AppError::internal(format!("Phản hồi metadata repo không hợp lệ: {}", e))
-        })?;
-        let license = info
-            .license
-            .and_then(|l| l.spdx_id)
-            .unwrap_or_else(|| "Unspecified".into());
-
-        // Fetch recursive git tree with ETag conditional request
-        let tree_url = format!(
-            "{}/repos/{}/git/trees/{}?recursive=1",
-            config.api_base, canonical_repo, info.default_branch
-        );
-        let mut req = client.get(&tree_url);
-        let complete:bool=db.conn.lock().unwrap().query_row("SELECT entry_count>0 AND entry_count=(SELECT COUNT(*) FROM catalog_entries WHERE repo_id=?1) FROM catalog_repos WHERE repo_id=?1",params![repo_id],|r|r.get(0))?;
-        if let Some(ref et) = prev_etag.filter(|_|complete) {
-            req = req.header(IF_NONE_MATCH, et);
-        }
-        let tree_resp = req.send().await.map_err(|e| {
-            AppError::network(
-                "GITHUB_OFFLINE",
-                "Không thể tải cây thư mục GitHub",
-                format!("{}", e),
-                None,
-            )
-        })?;
-
-        if tree_resp.status().as_u16() == 304 {
-            if !complete {return Err(AppError::validation("Bộ nhớ đệm chưa đầy đủ."));}
-            // Unchanged — update timestamp only
-            let conn = db.conn.lock().unwrap();
-            conn.execute(
-                "UPDATE catalog_repos SET index_state = 'Đã cập nhật', updated_at = ?1 WHERE repo_id = ?2",
-                params![Utc::now().to_rfc3339(), repo_id],
-            )?;
-            return Ok(());
-        }
-        if !tree_resp.status().is_success() {
-            return Err(map_github_error(tree_resp.status(), tree_resp.headers()));
-        }
-
-        let new_etag = tree_resp
-            .headers()
-            .get(ETAG)
-            .and_then(|v| v.to_str().ok())
-            .map(|s| s.to_string());
-        let tree_body: GitTreeResp = tree_resp.json().await.map_err(|e| {
-            AppError::internal(format!("Dữ liệu cây GitHub không hợp lệ: {}", e))
-        })?;
-        if tree_body.truncated { return Err(AppError::validation("Danh mục GitHub chưa đầy đủ. Đã giữ bộ nhớ đệm cũ.")); }
-        let commit_sha = tree_body.sha.clone();
-
-        // Find all skill directories containing SKILL.md
-        let mut skill_dirs: Vec<String> = Vec::new();
-        let mut files_by_dir: HashMap<String, Vec<String>> = HashMap::new();
-
-        for item in &tree_body.tree {
-            if item.item_type != "blob" {
+    for (repo_id, canonical_repo, revision) in targets {
+        let still_current = |conn: &rusqlite::Connection| -> AppResult<bool> {
+            let same:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM catalog_repos WHERE repo_id=?1 AND canonical_repo=?2 AND enabled=1 AND deleted_at IS NULL AND revision=?3)",params![repo_id,canonical_repo,revision],|r|r.get(0))?;
+            let current: Option<String> = conn
+                .query_row(
+                    "SELECT value FROM app_meta WHERE key='workspace_uuid'",
+                    [],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            Ok(same && current == workspace)
+        };
+        let mut result = Ok(());
+        for attempt in 0..2 {
+            result = async {
+            validate_repo(&canonical_repo)?;
+            let (mut meta,old_commit,complete,old_md,previous_etag,cache_before)={
+                let conn=db.conn.lock().unwrap();
+                if !still_current(&conn)? {return Ok(());}
+                let meta=catalog_cache::state(&conn,&repo_id)?;
+                if meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).is_some_and(|t|t>Utc::now()) && meta.last_error_code.as_deref()==Some("RATE_LIMITED") {
+                    return Err(AppError::network("RATE_LIMITED","Đạt giới hạn truy cập GitHub API","Đang chờ thời điểm thử lại do GitHub cung cấp.",meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|t|(t.timestamp()-Utc::now().timestamp()).max(1) as u64)));
+                }
+                let cache = catalog_cache::representation(&conn, &repo_id, &meta)?;
+                let previous_etag: Option<String> = conn.query_row("SELECT etag FROM catalog_repos WHERE repo_id=?1", [&repo_id], |r| r.get(0))?;
+                let mut stmt=conn.prepare("SELECT skill_dir,COALESCE(skill_md_cache,'') FROM catalog_entries WHERE repo_id=?1")?;
+                let old:HashMap<String,String>=stmt.query_map([&repo_id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<Result<_,_>>()?;
+                let complete = cache.is_complete();
+                let commit = cache.commit.clone();
+                (meta,commit,complete,old,previous_etag,cache)
+            };
+            let response=client.get(format!("{}/repos/{}",config.api_base,canonical_repo)).send().await
+                .map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể kết nối GitHub",e.to_string(),None))?;
+            if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+            let info:RepoInfoResp=response.json().await.map_err(|_|AppError::validation("Metadata GitHub không hợp lệ."))?;
+            let license=info.license.and_then(|l|l.spdx_id).unwrap_or_else(||"Unspecified".into());
+            // A commit is resolved once, independently of the tree object's SHA.
+            let mut commit_url=url::Url::parse(&format!("{}/repos/{}/commits/",config.api_base,canonical_repo)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
+            commit_url.path_segments_mut().map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?.pop_if_empty().push(&info.default_branch);
+            let mut commit_request=client.get(commit_url);
+            if complete && meta.reference.as_deref()==Some(info.default_branch.as_str()) {
+                if let Some(etag)=&meta.commit_etag {commit_request=commit_request.header(IF_NONE_MATCH,etag);}
+            }
+            let response=commit_request.send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc phiên bản GitHub",e.to_string(),None))?;
+            let commit_sha=if response.status().as_u16()==304 {
+                if !complete{return Err(AppError::validation("Bộ nhớ đệm chưa đầy đủ."));}
+                old_commit.clone().ok_or_else(||AppError::validation("Thiếu commit đã lưu."))?
+            } else {
+                if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+                meta.commit_etag=response.headers().get(ETAG).and_then(|v|v.to_str().ok()).map(str::to_owned);
+                let commit:serde_json::Value=response.json().await.map_err(|_|AppError::validation("Phiên bản GitHub không hợp lệ."))?;
+                commit["sha"].as_str().ok_or_else(||AppError::validation("Thiếu commit GitHub."))?.to_string()
+            };
+            meta.reference=Some(info.default_branch.clone());
+            // Validate even when a complete cache lets us avoid downloading the tree.
+            github_raw_url(&config.raw_base,&canonical_repo,&commit_sha,"SKILL.md")?;
+            let mut unchanged=complete && old_commit.as_deref()==Some(commit_sha.as_str());
+            let mut new_etag=previous_etag.clone();
+            let mut entries=Vec::new();
+            if !unchanged {
+                let mut tree_url=url::Url::parse(&format!("{}/repos/{}/git/trees/",config.api_base,canonical_repo)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
+                tree_url.path_segments_mut().map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?.pop_if_empty().push(&commit_sha);
+                tree_url.set_query(Some("recursive=1"));
+                let mut req=client.get(tree_url);
+                // ETags belong to this representation; only send one for the same pinned commit.
+                if complete && old_commit.as_deref()==Some(&commit_sha) {
+                    if let Some(etag)=&previous_etag{req=req.header(IF_NONE_MATCH,etag);}
+                }
+                let response=req.send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc cây GitHub",e.to_string(),None))?;
+                if response.status().as_u16()==304 {
+                    if !complete || old_commit.as_deref()!=Some(&commit_sha){return Err(AppError::validation("Bộ nhớ đệm chưa đầy đủ."));}
+                    unchanged=true;
+                } else {
+                    if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+                    new_etag=response.headers().get(ETAG).and_then(|v|v.to_str().ok()).map(str::to_owned);
+                    let tree:GitTreeResp=response.json().await.map_err(|_|AppError::validation("Cây GitHub không hợp lệ."))?;
+                    if tree.truncated{return Err(AppError::validation("Danh mục GitHub chưa đầy đủ. Đã giữ cache cũ."));}
+                    let mut skill_dirs:BTreeMap<String,Option<String>>=BTreeMap::new();
+                    for item in &tree.tree {
+                        if item.item_type!="blob"{continue;}
+                        let path=if item.path=="SKILL.md"{Some("")}else{item.path.strip_suffix("/SKILL.md")};
+                        if let Some(path)=path {skill_dirs.insert(path.into(),item.sha.clone());}
+                    }
+                    let mut blobs=BTreeMap::new();
+                    for (path,blob) in skill_dirs {
+                        let prefix=if path.is_empty(){String::new()}else{format!("{path}/")};
+                        let mut files=tree.tree.iter().filter(|i|i.item_type=="blob").filter_map(|i|i.path.strip_prefix(&prefix).map(str::to_owned)).collect::<Vec<_>>();
+                        files.sort();
+                        let cached=blob.as_ref().filter(|b|meta.md_blobs.get(&path)==Some(b)).and_then(|_|old_md.get(&path));
+                        let md=if let Some(md)=cached {md.clone()}else {
+                            let url=github_raw_url(&config.raw_base,&canonical_repo,&commit_sha,&format!("{prefix}SKILL.md"))?;
+                            let mut response=client.get(url).send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc đủ SKILL.md",e.to_string(),None))?;
+                            if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+                            let mut bytes=Vec::new();
+                            while let Some(chunk)=response.chunk().await.map_err(|_|AppError::validation("Không đọc được SKILL.md."))? {
+                                if bytes.len()+chunk.len()>crate::core::models::MAX_SKILL_MD_BYTES as usize{return Err(AppError::validation("SKILL.md vượt giới hạn 1 MiB. Đã giữ cache cũ."));}
+                                bytes.extend_from_slice(&chunk);
+                            }
+                            String::from_utf8(bytes).map_err(|_|AppError::validation("SKILL.md không phải UTF-8."))?
+                        };
+                        let parsed=parse_and_validate_skill_md(&md).ok();
+                        let name=parsed.as_ref().map(|p|p.name.clone()).unwrap_or_else(||path.rsplit('/').next().filter(|s|!s.is_empty()).unwrap_or("root-skill").into());
+                        let description=parsed.as_ref().map(|p|p.description.clone()).unwrap_or_else(||"Không thể đọc mô tả SKILL.md".into());
+                        let (risk,_)=evaluate_catalog_risk(&md,&files);
+                        let category=category_for(parsed.as_ref().and_then(|p|p.metadata.get("category")).map(String::as_str),&format!("{path} {name} {description}"),None);
+                        let requirements=parsed.as_ref().and_then(|p|p.compatibility.clone()).unwrap_or_default();
+                        if let Some(b)=&blob{blobs.insert(path.clone(),b.clone());}
+                        entries.push(CatalogEntry{path,name,description,category,requirements,risk,files,skill_md:md,license:license.clone(),md_blob:blob});
+                    }
+                    meta.md_blobs=blobs;
+                }
+            }
+            if db.root_path()!=root{return Err(AppError::cancelled());}
+            let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+            if !still_current(&tx)? {return Ok(());}
+            let mut published = catalog_cache::state(&tx, &repo_id)?;
+            if catalog_cache::representation(&tx, &repo_id, &published)? != cache_before {
+                return Err(AppError::conflict("CATALOG_CACHE_CHANGED", "Danh mục đã thay đổi", "Cache đã được dọn hoặc thay thế trong lúc kiểm tra. Vui lòng thử lại.", None));
+            }
+            let checked_at = Utc::now();
+            let now = checked_at.to_rfc3339();
+            published.commit_etag = meta.commit_etag;
+            published.reference = meta.reference;
+            published.last_checked_at = Some(now.clone());
+            published.next_refresh_at = Some((checked_at + chrono::Duration::hours(24)).to_rfc3339());
+            published.last_error_code = None;
+            if !unchanged {
+                catalog_cache::write_entries(&tx,&repo_id,&canonical_repo,&commit_sha,&now,&entries)?;
+                published.origin=if entries.is_empty(){"live_empty"}else{"live"}.into();
+                published.snapshot_version=None;published.snapshot_built_at=None;published.complete=true;
+                published.md_blobs = meta.md_blobs;
+                tx.execute("UPDATE catalog_repos SET etag=?1,indexed_commit=?2,entry_count=?3,index_state='Đã cập nhật',updated_at=?4 WHERE repo_id=?5",params![new_etag,commit_sha,entries.len(),now,repo_id])?;
+            } else {
+                tx.execute("UPDATE catalog_repos SET index_state='Đã kiểm tra' WHERE repo_id=?1",[&repo_id])?;
+            }
+            catalog_cache::save_state(&tx,&repo_id,&published)?;
+            tx.commit()?;Ok(())
+        }.await;
+            if attempt == 0
+                && result
+                    .as_ref()
+                    .is_err_and(|e: &AppError| e.code == "CATALOG_CACHE_CHANGED")
+            {
+                // Re-read only this source after the transaction/HTTP state has been dropped.
                 continue;
             }
-            if item.path == "SKILL.md" {
-                skill_dirs.push(String::new());
-            } else if let Some(dir) = item.path.strip_suffix("/SKILL.md") {
-                skill_dirs.push(dir.to_string());
+            break;
+        }
+        if let Err(error) = result {
+            if db.root_path() != root {
+                return Err(AppError::cancelled());
             }
-        }
-        skill_dirs.sort();
-        skill_dirs.dedup();
-
-        for dir in &skill_dirs {
-            let prefix = if dir.is_empty() {
-                String::new()
-            } else {
-                format!("{}/", dir)
-            };
-            let mut dir_files = Vec::new();
-            for item in &tree_body.tree {
-                if item.item_type != "blob" {
-                    continue;
-                }
-                if prefix.is_empty() {
-                    dir_files.push(item.path.clone());
-                } else if let Some(rel) = item.path.strip_prefix(&prefix) {
-                    dir_files.push(rel.to_string());
-                }
+            if error.code == "CATALOG_CACHE_CHANGED" {
+                // No stale success/error metadata may replace the cache that won this race.
+                first_error.get_or_insert(error);
+                continue;
             }
-            dir_files.sort();
-            files_by_dir.insert(dir.clone(), dir_files);
-        }
-
-        let now = Utc::now().to_rfc3339();
-        let mut indexed_entries = Vec::new();
-        for dir in &skill_dirs {
-            let raw_skill_path = if dir.is_empty() {
-                "SKILL.md".to_string()
-            } else {
-                format!("{}/SKILL.md", dir)
-            };
-            let raw_url=github_raw_url(&config.raw_base,&canonical_repo,&commit_sha,&raw_skill_path)?;
-            let md_text = match client.get(raw_url).send().await {
-                Ok(r) if r.status().is_success() => r.text().await.map_err(|e| AppError::internal(e.to_string()))?,
-                Ok(r)=>return Err(map_github_error(r.status(),r.headers())),
-                Err(_) => return Err(AppError::validation("Không thể đọc đủ SKILL.md. Đã giữ danh mục cũ.")),
-            };
-
-            let files = files_by_dir.get(dir).cloned().unwrap_or_default();
-            let (risk, _risk_note) = evaluate_catalog_risk(&md_text, &files);
-            let parsed = parse_and_validate_skill_md(&md_text).ok();
-            let slug_fallback = dir
-                .rsplit('/')
-                .next()
-                .filter(|s| !s.is_empty())
-                .unwrap_or("root-skill")
-                .to_string();
-            let display_name = parsed
-                .as_ref()
-                .map(|p| p.name.clone())
-                .unwrap_or(slug_fallback);
-            let description = parsed
-                .as_ref()
-                .map(|p| p.description.clone())
-                .unwrap_or_else(|| "Không thể đọc mô tả SKILL.md".into());
-            let category = category_for(
-                parsed.as_ref().and_then(|p| p.metadata.get("category")).map(String::as_str),
-                &format!("{dir} {display_name} {description}"),
-                None,
-            );
-            let requirements = parsed
-                .as_ref()
-                .and_then(|p| p.compatibility.clone())
-                .unwrap_or_default();
-
-            indexed_entries.push((
-                dir.clone(),
-                display_name,
-                description,
-                category,
-                requirements,
-                risk,
-                files,
-                md_text,
-            ));
-        }
-
-        {
             let mut conn = db.conn.lock().unwrap();
             let tx = conn.transaction()?;
-            tx.execute("DELETE FROM catalog_entries WHERE repo_id = ?1", params![repo_id])?;
-            for (dir, name, desc, cat, reqs, risk, files, md) in &indexed_entries {
-                let entry_id = uuid::Uuid::new_v4().to_string();
-                tx.execute(
-                    "INSERT INTO catalog_entries (
-                        entry_id, repo_id, canonical_repo, skill_dir, display_name, description,
-                        category, commit_sha, updated_at, license, requirements, risk, files_json, skill_md_cache
-                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
-                    params![
-                        entry_id,
-                        repo_id,
-                        canonical_repo,
-                        dir,
-                        name,
-                        desc,
-                        cat,
-                        commit_sha,
-                        now,
-                        license,
-                        reqs,
-                        risk,
-                        serde_json::to_string(files)?,
-                        md
-                    ],
-                )?;
+            if !still_current(&tx)? {
+                continue;
             }
-            let state_label = if tree_body.truncated {
-                "Đã lập chỉ mục (cắt bớt cây lớn)"
-            } else {
-                "Đã cập nhật"
-            };
+            let mut meta = catalog_cache::state(&tx, &repo_id)?;
+            if meta.rate_limit_deadline(Utc::now()).is_none() {
+                meta.last_error_code = Some(error.code.clone());
+                meta.next_refresh_at = Some(
+                    (Utc::now()
+                        + chrono::Duration::seconds(
+                            error.retry_after_secs.unwrap_or(300).min(i64::MAX as u64) as i64,
+                        ))
+                    .to_rfc3339(),
+                );
+            }
+            catalog_cache::save_state(&tx, &repo_id, &meta)?;
             tx.execute(
-                "UPDATE catalog_repos
-                 SET etag = ?1, indexed_commit = ?2, entry_count = ?3, index_state = ?4, updated_at = ?5
-                 WHERE repo_id = ?6",
-                params![
-                    new_etag,
-                    commit_sha,
-                    indexed_entries.len() as i64,
-                    state_label,
-                    now,
-                    repo_id
-                ],
+                "UPDATE catalog_repos SET index_state=?1 WHERE repo_id=?2",
+                params![format!("Lỗi: {}", error.title), repo_id],
             )?;
             tx.commit()?;
-        }
-        Ok(())
-        }.await;
-        if let Err(e) = result {
-            db.conn.lock().unwrap().execute("UPDATE catalog_repos SET index_state=?1 WHERE repo_id=?2",params![format!("Lỗi: {}", e.title), repo_id])?;
-            first_error.get_or_insert(e);
+            first_error.get_or_insert(error);
         }
     }
-    if let Some(e) = first_error { return Err(e); }
+    if let Some(error) = first_error {
+        return Err(error);
+    }
     marketplace_list_repos(db)
 }
 
@@ -597,7 +580,7 @@ const CATEGORY_RULES_V1: &[(&str, &[&str])] = &[
     ("Khác", &[]),
 ];
 
-fn category_for(declared: Option<&str>, text: &str, cached: Option<&str>) -> String {
+pub(super) fn category_for(declared: Option<&str>, text: &str, cached: Option<&str>) -> String {
     if let Some(label) = declared.or(cached) {
         let normalized = normalize_key(label);
         if let Some((name, _)) = CATEGORY_RULES_V1.iter().find(|(name, _)| normalize_key(name) == normalized) {
@@ -614,13 +597,21 @@ fn category_for(declared: Option<&str>, text: &str, cached: Option<&str>) -> Str
 type LocalSkills = Vec<(String,String,String,Option<String>)>;
 type StatusIndex = (LocalSkills,std::collections::HashSet<String>);
 fn status_index(db: &Database) -> AppResult<StatusIndex> {
-    let conn = db.conn.lock().unwrap();
+    status_index_conn(&db.conn.lock().unwrap())
+}
+
+fn status_index_conn(conn: &rusqlite::Connection) -> AppResult<StatusIndex> {
     let mut stmt = conn.prepare("SELECT skill_uuid,state,COALESCE(package_hash,''),source_json FROM skills WHERE state IN ('active','trash')")?;
-    let skills = stmt.query_map([],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?)))?.collect::<Result<_,_>>()?;
+    let skills = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
     let mut stmt = conn.prepare("SELECT DISTINCT observed_hash FROM physical_installations WHERE presence='present' AND observed_hash IS NOT NULL")?;
-    let observed = stmt.query_map([],|r|r.get(0))?.collect::<Result<_,_>>()?;
+    let observed = stmt
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
     Ok((skills, observed))
 }
+
 
 fn compute_entry_status(
     index: &StatusIndex,
@@ -720,6 +711,15 @@ pub fn marketplace_list_entries(
     category: Option<&str>,
     repo_filter: Option<&str>,
 ) -> AppResult<Vec<CatalogEntryDto>> {
+    entries_conn(&db.conn.lock().unwrap(), query, category, repo_filter)
+}
+
+fn entries_conn(
+    conn: &rusqlite::Connection,
+    query: &str,
+    category: Option<&str>,
+    repo_filter: Option<&str>,
+) -> AppResult<Vec<CatalogEntryDto>> {
     let raw_rows: Vec<(
         String,
         String,
@@ -736,7 +736,6 @@ pub fn marketplace_list_entries(
         Option<String>,
         Option<String>,
     )> = {
-        let conn = db.conn.lock().unwrap();
         let mut stmt = conn.prepare(
             "SELECT ce.entry_id, ce.canonical_repo, ce.skill_dir, ce.display_name, ce.description,
                     ce.category, ce.commit_sha, ce.updated_at, ce.license, ce.requirements, ce.risk,
@@ -770,7 +769,7 @@ pub fn marketplace_list_entries(
     };
 
     let q_norm = normalize_key(query);
-    let index = status_index(db)?;
+    let index = status_index_conn(conn)?;
     let mut out = Vec::new();
     for (
         entry_id,
@@ -794,9 +793,14 @@ pub fn marketplace_list_entries(
                 continue;
             }
         }
-        let parsed = skill_md_cache.as_deref().and_then(|md| parse_and_validate_skill_md(md).ok());
+        let parsed = skill_md_cache
+            .as_deref()
+            .and_then(|md| parse_and_validate_skill_md(md).ok());
         let cat = category_for(
-            parsed.as_ref().and_then(|p| p.metadata.get("category")).map(String::as_str),
+            parsed
+                .as_ref()
+                .and_then(|p| p.metadata.get("category"))
+                .map(String::as_str),
             &format!("{skill_dir} {name} {description}"),
             parsed.is_none().then_some(cat.as_str()),
         );
@@ -806,7 +810,10 @@ pub fn marketplace_list_entries(
             }
         }
         if !q_norm.is_empty() {
-            let hay = normalize_key(&format!("{} {} {} {}", name, description, canonical_repo, skill_dir));
+            let hay = normalize_key(&format!(
+                "{} {} {} {}",
+                name, description, canonical_repo, skill_dir
+            ));
             if !hay.contains(&q_norm) {
                 continue;
             }
@@ -822,7 +829,11 @@ pub fn marketplace_list_entries(
         )?;
         let files: Vec<String> = serde_json::from_str(&files_json).unwrap_or_default();
         let rev = commit_sha.chars().take(7).collect::<String>();
-        let key = format!("{}:{}", canonical_repo.to_lowercase(), skill_dir.trim_matches('/'));
+        let key = format!(
+            "{}:{}",
+            canonical_repo.to_lowercase(),
+            skill_dir.trim_matches('/')
+        );
 
         out.push(CatalogEntryDto {
             package_hash: pkg_hash,
@@ -932,11 +943,19 @@ pub async fn marketplace_inspect_url(
         (repo_info.default_branch.clone(), String::new())
     };
 
-    // Fetch recursive tree for resolved_ref
+    // Pin the commit before reading its tree and files, including refs containing slashes.
+    let mut commit_url=url::Url::parse(&format!("{}/repos/{}/commits/",config.api_base,canonical_repo)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
+    commit_url.path_segments_mut().map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?.pop_if_empty().push(&resolved_ref);
+    let response=client.get(commit_url).send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc phiên bản GitHub",e.to_string(),None))?;
+    if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+    let commit:serde_json::Value=response.json().await.map_err(|_|AppError::validation("Phiên bản GitHub không hợp lệ."))?;
+    let commit_sha=commit["sha"].as_str().ok_or_else(||AppError::validation("Thiếu commit GitHub."))?.to_string();
+    github_raw_url(&config.raw_base,&canonical_repo,&commit_sha,"SKILL.md")?;
+    // Fetch recursive tree for the pinned commit.
     let tree_resp = client
         .get(format!(
             "{}/repos/{}/git/trees/{}?recursive=1",
-            config.api_base, canonical_repo, resolved_ref
+            config.api_base, canonical_repo, commit_sha
         ))
         .send()
         .await
@@ -951,7 +970,6 @@ pub async fn marketplace_inspect_url(
     if tree_body.truncated {
         return Err(AppError::validation("Danh mục GitHub chưa đầy đủ."));
     }
-    let commit_sha = tree_body.sha.clone();
 
     let prefix = if skill_dir.is_empty() {
         String::new()
@@ -1374,24 +1392,9 @@ pub async fn marketplace_update_skill(
     .await
 }
 
-/// Prunes cached catalog entries older than 24 hours if cache exceeds 100 MiB (§8.1).
+/// Prune complete expired sources, with a verified bundled floor for enabled defaults.
 pub fn marketplace_prune_cache(db: &Database) -> AppResult<usize> {
-    let conn = db.conn.lock().unwrap();
-    let cutoff = (Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
-    let total_bytes: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(LENGTH(COALESCE(skill_md_cache, ''))), 0) FROM catalog_entries",
-        [],
-        |r| r.get(0),
-    )?;
-    if total_bytes > 100 * 1024 * 1024 {
-        conn.execute("UPDATE catalog_repos SET etag=NULL,indexed_commit=NULL,entry_count=0 WHERE repo_id IN (SELECT repo_id FROM catalog_entries WHERE updated_at<?1)",params![cutoff])?;
-        let deleted = conn.execute(
-            "DELETE FROM catalog_entries WHERE updated_at < ?1",
-            params![cutoff],
-        )?;
-        return Ok(deleted);
-    }
-    Ok(0)
+    super::catalog_cache::prune(db)
 }
 
 #[cfg(test)]

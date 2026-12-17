@@ -78,6 +78,7 @@ pub struct AppBackendState {
     pub db: Arc<Database>,
     pub ops: Arc<OperationManager>,
     pub watcher: Arc<FileWatcherManager>,
+    catalog_refresh_lock: tokio::sync::Mutex<()>,
 }
 
 impl AppBackendState {
@@ -94,10 +95,14 @@ impl AppBackendState {
     }
 
     pub fn new(db: Database) -> Self {
+        if let Err(error)=crate::services::catalog_cache::seed_bundled_catalog(&db) {
+            let _=db.append_log("catalog_seed","Chưa đọc được danh mục đi kèm ứng dụng",&error.title);
+        }
         Self {
             db: Arc::new(db),
             ops: Arc::new(OperationManager::new()),
             watcher: Arc::new(FileWatcherManager::new()),
+            catalog_refresh_lock: tokio::sync::Mutex::new(()),
         }
     }
 }
@@ -135,6 +140,10 @@ fn sync_error_status<T>(
 pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstrapDto> {
     let _dataset = state.dataset_read()?;
     let db = &state.db;
+    // Restore/re-enable can make a default source eligible again without recreating app state.
+    if let Err(error)=crate::services::catalog_cache::seed_bundled_catalog(db) {
+        eprintln!("Catalog seed unavailable: {}",error.code);
+    }
     let workspace_uuid = db.get_meta("workspace_uuid")?.unwrap_or_default();
     let storage_root = db.root_path().to_string_lossy().to_string();
     let lang = "Tiếng Việt".to_string();
@@ -147,8 +156,7 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
     let installations = svc_installations_list(db)?;
     let scan_roots = svc_scan_roots_list(db)?;
     let last_scan = scan_last_result(db)?;
-    let catalog_repos = svc_marketplace_list_repos(db)?;
-    let catalog_entries = svc_marketplace_list_entries(db, "", None, None)?;
+    let (catalog_repos,catalog_entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;
     let sync_connection = svc_sync_status(db)?;
     let device_profiles = svc_device_profiles_list(db)?;
     let conflict_backups = svc_sync_list_conflict_backups(db)?;
@@ -837,11 +845,14 @@ pub fn marketplace_remove_repo(
 
 #[tauri::command]
 pub async fn marketplace_refresh_index(
+    app: AppHandle,
     state: State<'_, AppBackendState>,
     repo_id: Option<String>,
 ) -> AppResult<Vec<CatalogRepoDto>> {
-    let _dataset = state.dataset_read()?;
-    svc_marketplace_refresh_index(&state.db, repo_id.as_deref(), None).await
+    let _refresh=state.catalog_refresh_lock.try_lock().map_err(|_|AppError::conflict("CATALOG_REFRESH_IN_PROGRESS","Đang làm mới danh mục","Đã có một lượt làm mới Marketplace đang chạy.",None))?;
+    let result=state.ops.cloud_scope(svc_marketplace_refresh_index(&state.db, repo_id.as_deref(), None)).await;
+    if result.as_ref().err().is_none_or(|e|e.code!="CANCELLED") {emit_library_refreshed(&app);}
+    result
 }
 
 #[tauri::command]

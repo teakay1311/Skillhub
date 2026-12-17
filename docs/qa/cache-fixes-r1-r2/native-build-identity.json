@@ -1,0 +1,5 @@
+{
+  "bundle_identifier": "com.skillhub.skillmanager.marketplaceqa",
+  "app": "/private/tmp/skillhub-marketplace-implementation-20261217/qa-target/debug/bundle/macos/Skill Manager.app",
+  "binary_sha256": "a227209c5989a57c674e164df6165720ae2a42e94fc932fcd9359db0d125afd7"
+}

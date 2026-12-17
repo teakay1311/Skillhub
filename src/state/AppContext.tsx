@@ -48,6 +48,7 @@ import {
   tauriBackend,
 } from '../services/tauri/tauriBackend';
 import { bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
+import { detachCatalogRefresh, refreshMarketplaceCatalog } from '../services/tauri/catalogService';
 
 export interface RunBackendOptions<T> {
   opId?: string;
@@ -91,6 +92,7 @@ export interface AppActions {
   mpAction: (p: MarketplaceSkill) => void;
   mpDownload: (p: MarketplaceSkill, update?: boolean) => void;
   mpRefresh: () => void;
+  mpEnsureCatalog: () => void;
   mpFilter: () => void;
   mpResetFilter: () => void;
   // Cloud Sync actions
@@ -1058,7 +1060,7 @@ export const AppProvider: React.FC<{
         rerender();
         return;
       }
-      if (s.mp.connection !== 'ready') {
+      if (!s.productionMode && s.mp.connection !== 'ready') {
         openModalInternal(s, 'mpNetwork', { key: p.key, reason: s.mp.connection });
         rerender();
         return;
@@ -1084,31 +1086,14 @@ export const AppProvider: React.FC<{
     mpRefresh: () => {
       const s = stateRef.current;
       if (s.productionMode) {
-        if (s.modal === 'progress') return;
-        void runBackendInternal(async () => {
-          try {
-            const result = await tauriBackend.marketplaceRefreshIndex();
-            catalogRevision.current++;
-            return result;
-          } catch (error) {
-            // A failed repository does not roll back the other repositories' commits.
-            catalogRevision.current++;
-            const info = extractErrorMessage(error);
-            try {
-              await refreshFromBackendInternal();
-            } catch (readError) {
-              throw {
-                ...info,
-                message: `${info.message} Không thể đọc lại danh mục. ${extractErrorMessage(readError).message}`,
-              };
-            }
-            throw error;
+        const workspace = s.backendMeta?.workspaceUuid;
+        const root = s.library;
+        void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true),
+          () => { catalogRevision.current++; }, rerender, true).then(result => {
+          if (result === 'updated' && stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === root) {
+            notifyInternal(stateRef.current, 'Đã kiểm tra danh mục Marketplace từ GitHub.');
+            rerender();
           }
-        }, {
-          progressTitle: 'Đang làm mới danh mục',
-          progressMsg: 'Kết nối GitHub API (ETag) để cập nhật chỉ mục repository công khai.',
-          closeModal: true,
-          toast: 'Đã làm mới danh mục Marketplace từ GitHub.',
         });
         return;
       }
@@ -1126,6 +1111,10 @@ export const AppProvider: React.FC<{
           notifyInternal(st, 'Đã làm mới danh mục mẫu. Không kết nối GitHub.');
         },
       );
+    },
+    mpEnsureCatalog: () => {
+      void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true),
+        () => { catalogRevision.current++; }, rerender);
     },
     mpFilter: () => {
       const s = stateRef.current;
@@ -1452,6 +1441,7 @@ export const AppProvider: React.FC<{
 
     return () => {
       cancelled = true;
+      detachCatalogRefresh(stateRef);
       unlisteners.forEach((fn) => fn());
       opTokenRef.current++;
       if (toastTimerRef.current !== null) {

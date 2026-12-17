@@ -175,6 +175,11 @@ export function bootstrapDtoToAppState(
     state: r.state,
     count: r.count,
     repoId: r.repo_id,
+    dataOrigin: r.data_origin,
+    snapshotBuiltAt: r.snapshot_built_at,
+    lastCheckedAt: r.last_checked_at,
+    nextRefreshAt: r.next_refresh_at,
+    lastErrorCode: r.last_error_code,
   }));
 
   const mpCatalog: MarketplaceSkill[] = dto.catalog_entries.map((e) => ({
@@ -299,6 +304,11 @@ export function bootstrapDtoToAppState(
       ...base.mp,
       repos: mpRepos,
       catalog: mpCatalog,
+      refreshing: prev?.backendMeta?.workspaceUuid === dto.workspace_uuid && prev?.library === dto.storage_root ? base.mp.refreshing : false,
+      connection: mpRepos.some(r => r.enabled && r.lastErrorCode === 'RATE_LIMITED') ? 'rate'
+        : mpRepos.some(r => r.enabled && r.lastErrorCode === 'GITHUB_OFFLINE') ? 'offline'
+        : mpRepos.some(r => r.enabled && r.lastErrorCode) ? 'error'
+        : mpRepos.some(r => r.dataOrigin || r.lastCheckedAt) ? 'ready' : base.mp.connection,
       refreshed: dto.catalog_entries.length > 0 || base.mp.refreshed,
     },
     scan: {

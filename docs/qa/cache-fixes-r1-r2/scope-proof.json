@@ -1,0 +1,18 @@
+{
+  "unrelated_tracked_diffs_changed": [],
+  "snapshot_sha256_unchanged": "514c5afe5ee9102649142d913be78dac760a268f3d4fb9d44891e94100ae67cb",
+  "original_main_clean": true,
+  "head": "4182dce224ad8ae38a896973f92257711993fbab",
+  "files_changed_this_round": [
+    "src-tauri/src/services/catalog_cache.rs",
+    "src-tauri/src/services/catalog_ready_tests.rs",
+    "src-tauri/src/services/marketplace.rs",
+    "tests/catalog-refresh.test.tsx"
+  ],
+  "dependency_or_schema_changes": false,
+  "merged": false,
+  "pushed": false,
+  "dmg_built": false,
+  "original_dmg_sha256": "b1951eafb578aaec79a01c64830548562d3daf3bed819f405e9a1ef396b43389",
+  "owned_qa_processes_remaining": 0
+}

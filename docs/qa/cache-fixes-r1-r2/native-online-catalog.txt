@@ -1,0 +1,49 @@
+The following is a diff from the previous accessibility tree for Window: "Skill Manager" with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+~				118 text field (settable) Tìm kiếm Marketplace, Placeholder: Tìm Agent Skills...
+~				119 button Bộ lọc Marketplace
+~				120 button Làm mới danh mục
+~				121 button Thao tác Marketplace
+~				122 text Khám phá Skill 643 Skill GitHub Danh mục đi kèm ứng dụng đã được đối chiếu với phiên bản GitHub.
+~				123 button Xem academy-guide
+~				124 button Tải academy-guide
+~				125 button Xem acreadiness-assess
+~				126 button Tải acreadiness-assess
++				127 button Xem acreadiness-generate-instructions
++				128 button Tải acreadiness-generate-instructions
++				129 button Xem acreadiness-policy
++				130 button Tải acreadiness-policy
++				131 button Xem activity-log
++				132 button Tải activity-log
++				133 button Xem ad-campaign-analyzer
++				134 button Tải ad-campaign-analyzer
++				135 button Xem add-educational-comments
++				136 button Tải add-educational-comments
++				137 button Xem adobe-after-effects-integrations
++				138 button Tải adobe-after-effects-integrations
++				139 button Xem adobe-after-effects-scripting
++				140 button Tải adobe-after-effects-scripting
++				141 button Xem adobe-illustrator-integrations
++				142 button Tải adobe-illustrator-integrations
++				143 button Xem adobe-illustrator-scripting
++				144 button Tải adobe-illustrator-scripting
++				145 button Xem agent-architecture
++				146 button Tải agent-architecture
++				147 button Xem agent-governance
++				148 button Tải agent-governance
++				149 button Xem agent-owasp-compliance
++				150 button Tải agent-owasp-compliance
++				151 button Xem agent-skill-stack
++				152 button Tải agent-skill-stack
++				153 button Xem agent-supply-chain
++				154 button Tải agent-supply-chain
++				155 button Xem agentic-eval
++				156 button Tải agentic-eval
++				157 button Xem agentic-workflows
++				158 button Tải agentic-workflows
++				159 button Xem agents-sdk
++				160 button Tải agents-sdk
++				161 button Xem ai-prompt-engineering-safety-review
++				162 button Tải ai-prompt-engineering-safety-review
++				163 button Hiển thị thêm
++				164 text 20 / 643
+The focused UI element is 2 HTML content Description: Skill Manager, URL: tauri://localhost/

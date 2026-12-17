@@ -734,3 +734,24 @@ it('folder connection shows both explicit setup choices without account login', 
   expect(html).not.toContain('Google');
   expect(html).not.toContain('SKILL_MANAGER_GOOGLE');
 });
+
+
+it('catalog provenance and refresh readback preserve draft/filter and reset loading only on workspace change', () => {
+  const dto = makeEmptyBootstrap();
+  dto.catalog_repos = [{ repo_id: 'source', repo: 'anthropics/skills', enabled: true, state: 'Bundled', count: 0,
+    data_origin: 'bundled', snapshot_built_at: '2026-12-17T00:00:00Z', last_checked_at: null,
+    next_refresh_at: null, last_error_code: null }];
+  const prev = bootstrapDtoToAppState(dto);
+  prev.mp.refreshing = true; prev.mp.q = 'writing'; prev.mp.category = 'Nội dung';
+  prev.modal = 'metadata'; prev.draft = { name: 'UNSAVED' };
+  prev.editor = { id: 1, mode: 'edit', text: 'UNSAVED EDITOR' };
+  const next = bootstrapDtoToAppState(dto, prev);
+  expect(next.mp.repos[0].dataOrigin).toBe('bundled');
+  expect(next.mp.repos[0].snapshotBuiltAt).toBe('2026-12-17T00:00:00Z');
+  expect(next.mp.refreshing).toBe(true); expect(next.mp.q).toBe('writing'); expect(next.mp.category).toBe('Nội dung');
+  expect(next.modal).toBe('metadata'); expect(next.draft).toBe(prev.draft); expect(next.editor).toBe(prev.editor);
+  dto.catalog_repos[0].last_error_code = 'RATE_LIMITED';
+  expect(bootstrapDtoToAppState(dto, next).mp.connection).toBe('rate');
+  dto.workspace_uuid = 'other-workspace';
+  expect(bootstrapDtoToAppState(dto, next).mp.refreshing).toBe(false);
+});

@@ -1,0 +1,199 @@
+--- before/src-tauri/src/services/catalog_cache.rs
++++ after/src-tauri/src/services/catalog_cache.rs
+@@ -73,6 +73,126 @@
+     pub commit_etag: Option<String>,
+     pub reference: Option<String>,
+     pub md_blobs: BTreeMap<String, String>,
++}
++
++impl CatalogState {
++    pub(crate) fn rate_limit_deadline(
++        &self,
++        now: chrono::DateTime<Utc>,
++    ) -> Option<chrono::DateTime<Utc>> {
++        (self.last_error_code.as_deref() == Some("RATE_LIMITED"))
++            .then(|| self.next_refresh_at.as_deref().and_then(parse_date))
++            .flatten()
++            .filter(|deadline| *deadline > now)
++    }
++
++    fn reset_verification(&mut self, now: chrono::DateTime<Utc>) {
++        if self.rate_limit_deadline(now).is_none() {
++            self.last_error_code = None;
++            self.next_refresh_at = None;
++        }
++        self.last_checked_at = None;
++        self.commit_etag = None;
++        self.reference = None;
++        self.md_blobs.clear();
++    }
++}
++
++fn parse_date(value: &str) -> Option<chrono::DateTime<Utc>> {
++    chrono::DateTime::parse_from_rfc3339(value)
++        .ok()
++        .map(|date| date.with_timezone(&Utc))
++}
++
++pub(crate) fn cache_freshness(
++    meta: &CatalogState,
++    content_date: &str,
++    now: chrono::DateTime<Utc>,
++) -> Option<chrono::DateTime<Utc>> {
++    meta.last_checked_at
++        .as_deref()
++        .and_then(parse_date)
++        .filter(|date| *date <= now)
++        .or_else(|| parse_date(content_date).filter(|date| *date <= now))
++}
++
++/// Identifies the cached representation, excluding concurrent package downloads and retry metadata.
++#[derive(Debug, PartialEq, Eq)]
++pub(crate) struct CacheRepresentation {
++    pub commit: Option<String>,
++    pub stored_count: i64,
++    pub actual_count: i64,
++    complete: bool,
++    origin: String,
++    snapshot_version: Option<String>,
++    snapshot_built_at: Option<String>,
++}
++
++impl CacheRepresentation {
++    pub(crate) fn is_complete(&self) -> bool {
++        self.complete
++            && self.commit.is_some()
++            && self.stored_count == self.actual_count
++            && (self.actual_count > 0 || self.origin == "live_empty")
++    }
++}
++
++pub(crate) fn representation(
++    conn: &Connection,
++    id: &str,
++    meta: &CatalogState,
++) -> AppResult<CacheRepresentation> {
++    let (commit, stored_count, actual_count) = conn.query_row(
++        "SELECT indexed_commit,entry_count,(SELECT COUNT(*) FROM catalog_entries WHERE repo_id=?1) FROM catalog_repos WHERE repo_id=?1",
++        [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
++    Ok(CacheRepresentation {
++        commit,
++        stored_count,
++        actual_count,
++        complete: meta.complete,
++        origin: meta.origin.clone(),
++        snapshot_version: meta.snapshot_version.clone(),
++        snapshot_built_at: meta.snapshot_built_at.clone(),
++    })
++}
++
++fn reconcile_legacy_metadata(tx: &Transaction<'_>, now: chrono::DateTime<Utc>) -> AppResult<()> {
++    const MARKER: &str = "catalog_cache_prune_fix_v1";
++    let done: bool = tx.query_row(
++        "SELECT EXISTS(SELECT 1 FROM app_meta WHERE key=?1 AND value='1')",
++        [MARKER],
++        |r| r.get(0),
++    )?;
++    if done {
++        return Ok(());
++    }
++    let mut stmt = tx.prepare("SELECT repo_id FROM catalog_repos")?;
++    let ids = stmt
++        .query_map([], |r| r.get::<_, String>(0))?
++        .collect::<Result<Vec<_>, _>>()?;
++    drop(stmt);
++    for id in ids {
++        let mut meta = state(tx, &id)?;
++        let cache = representation(tx, &id, &meta)?;
++        // Legacy ETags/blob IDs may describe the live cache that a fallback already replaced.
++        meta.reset_verification(now);
++        meta.complete = cache.is_complete();
++        if cache.actual_count == 0 && cache.commit.is_none() {
++            meta.origin = "pruned".into();
++        }
++        save_state(tx, &id, &meta)?;
++        let label = if meta.rate_limit_deadline(now).is_some() {
++            "Đạt giới hạn truy cập GitHub"
++        } else {
++            "Cần làm mới"
++        };
++        tx.execute(
++            "UPDATE catalog_repos SET index_state=?1 WHERE repo_id=?2",
++            params![label, id],
++        )?;
++    }
++    tx.execute("INSERT INTO app_meta(key,value) VALUES(?1,'1') ON CONFLICT(key) DO UPDATE SET value=excluded.value", [MARKER])?;
++    Ok(())
+ }
+ 
+ pub(crate) fn state(conn: &Connection, id: &str) -> AppResult<CatalogState> {
+@@ -303,13 +423,7 @@
+     meta.snapshot_built_at = Some(catalog.built_at.clone());
+     meta.complete = true;
+     // A HEAD ETag for a newer live cache cannot validate this older bundled representation.
+-    meta.commit_etag = None;
+-    meta.reference = None;
+-    meta.last_checked_at = None;
+-    if meta.last_error_code.as_deref() != Some("RATE_LIMITED") {
+-        meta.next_refresh_at = None;
+-        meta.last_error_code = None;
+-    }
++    meta.reset_verification(Utc::now());
+     meta.md_blobs = source
+         .entries
+         .iter()
+@@ -325,6 +439,7 @@
+ pub(crate) fn seed_catalog(db: &Database, catalog: &BundledCatalog) -> AppResult<()> {
+     let mut conn = db.conn.lock().unwrap();
+     let tx = conn.transaction()?;
++    reconcile_legacy_metadata(&tx, Utc::now())?;
+     for source in &catalog.repos {
+         let current:Option<(String,String)>=tx.query_row("SELECT repo_id,canonical_repo FROM catalog_repos WHERE canonical_repo=?1 COLLATE NOCASE AND enabled=1 AND deleted_at IS NULL AND indexed_commit IS NULL AND entry_count=0 AND NOT EXISTS(SELECT 1 FROM catalog_entries ce WHERE ce.repo_id=catalog_repos.repo_id)",[&source.repo],|r|Ok((r.get(0)?,r.get(1)?))).optional()?;
+         if let Some((id, canonical)) = current {
+@@ -348,18 +463,28 @@
+     if total <= limit {
+         return Ok(0);
+     }
+-    let cutoff = (Utc::now() - chrono::Duration::hours(24)).to_rfc3339();
+-    let mut stmt=tx.prepare("SELECT cr.repo_id,cr.canonical_repo,cr.enabled,cr.deleted_at,COUNT(ce.entry_id) FROM catalog_repos cr JOIN catalog_entries ce ON ce.repo_id=cr.repo_id GROUP BY cr.repo_id HAVING MAX(ce.updated_at)<?1 ORDER BY MAX(ce.updated_at)")?;
+-    let victims: Vec<(String, String, bool, Option<String>, usize)> = stmt
+-        .query_map([cutoff], |r| {
+-            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
++    let now = Utc::now();
++    let cutoff = now - chrono::Duration::hours(24);
++    let mut stmt=tx.prepare("SELECT cr.repo_id,cr.canonical_repo,cr.enabled,cr.deleted_at,COUNT(ce.entry_id),MAX(ce.updated_at) FROM catalog_repos cr JOIN catalog_entries ce ON ce.repo_id=cr.repo_id GROUP BY cr.repo_id ORDER BY MAX(ce.updated_at)")?;
++    let victims: Vec<(String, String, bool, Option<String>, usize, String)> = stmt
++        .query_map([], |r| {
++            Ok((
++                r.get(0)?,
++                r.get(1)?,
++                r.get(2)?,
++                r.get(3)?,
++                r.get(4)?,
++                r.get(5)?,
++            ))
+         })?
+         .collect::<Result<_, _>>()?;
+     drop(stmt);
+     let mut removed = 0;
+-    for (id, repo, enabled, deleted, count) in victims {
++    for (id, repo, enabled, deleted, count, content_date) in victims {
+         let meta = state(&tx, &id)?;
+-        if meta.origin == "bundled" {
++        if meta.origin == "bundled"
++            || !cache_freshness(&meta, &content_date, now).is_some_and(|date| date < cutoff)
++        {
+             continue;
+         }
+         if let Some(source) = catalog
+@@ -375,7 +500,9 @@
+             let mut meta = meta;
+             meta.complete = false;
+             meta.origin = "pruned".into();
+-            meta.md_blobs.clear();
++            meta.snapshot_version = None;
++            meta.snapshot_built_at = None;
++            meta.reset_verification(now);
+             save_state(&tx, &id, &meta)?;
+         }
+         removed += count;

@@ -1,0 +1,6 @@
+The following is a diff from the previous accessibility tree for Window: "Skill Manager" with ~ and + representing changed and added elements, respectively. Removed elements are summarized by ID range.
+~				84 toggle button SKILL.md, Value: off
+~				85 toggle button Tệp, Value: on
+~				90 button SKILL.md
++				91 button references/command.md
+The focused UI element is 2 HTML content Description: Skill Manager, URL: tauri://localhost/

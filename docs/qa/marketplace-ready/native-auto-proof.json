@@ -1,0 +1,35 @@
+{
+  "trigger": "native Marketplace navigation; no refresh button pressed; no harness refresh",
+  "elapsed_ms": 1008,
+  "all_four_checked": true,
+  "sources": [
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r001",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:17:19.127672+00:00",
+      "next_refresh_at": "2026-12-18T14:17:19.127679+00:00",
+      "last_error_code": null
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r002",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:17:19.371375+00:00",
+      "next_refresh_at": "2026-12-18T14:17:19.371390+00:00",
+      "last_error_code": null
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r003",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:17:19.499281+00:00",
+      "next_refresh_at": "2026-12-18T14:17:19.499304+00:00",
+      "last_error_code": null
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r004",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:17:19.643226+00:00",
+      "next_refresh_at": "2026-12-18T14:17:19.643245+00:00",
+      "last_error_code": null
+    }
+  ]
+}

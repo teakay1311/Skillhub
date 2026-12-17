@@ -1,0 +1,11 @@
+{
+  "head": "4182dce224ad8ae38a896973f92257711993fbab",
+  "branch": "codex/marketplace-ready",
+  "status": " M src-tauri/src/commands.rs\n M src-tauri/src/core/models.rs\n M src-tauri/src/services/marketplace.rs\n M src-tauri/src/services/mod.rs\n M src-tauri/tauri.conf.json\n M src/components/pages/MarketplacePage.tsx\n M src/services/tauri/stateBridge.ts\n M src/services/tauri/tauriBackend.ts\n M src/state/AppContext.tsx\n M src/types/models.ts\n M tests/state-bridge.test.ts\n?? docs/marketplace-ready.md\n?? docs/qa/marketplace-ready/\n?? src-tauri/examples/build_marketplace_snapshot.rs\n?? src-tauri/examples/verify_marketplace.rs\n?? src-tauri/resources/\n?? src-tauri/src/services/catalog_cache.rs\n?? src-tauri/src/services/catalog_ready_tests.rs\n?? src/services/tauri/catalogService.ts\n?? tests/catalog-refresh.test.tsx\n",
+  "files": {
+    "src-tauri/src/services/catalog_cache.rs": "ee6cacfe120607f753cf9b4603df94cf195b6d46b96950eec6632c69dd003260",
+    "src-tauri/src/services/marketplace.rs": "135c548f491ba6a8935b003cc44a5d2a4f74f2204c12728e23a5ee8e0c113454",
+    "src-tauri/src/services/catalog_ready_tests.rs": "cc5a632a3c38d70b562a8e2f4cfd18b19fafa156de353883792c7908fa428092",
+    "tests/catalog-refresh.test.tsx": "d92b975cfacc7327251fdbfe189a0cb0f56b1d00dcb295ff6fd707a53decb218"
+  }
+}

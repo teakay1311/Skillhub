@@ -1,0 +1,28 @@
+--- before/tests/catalog-refresh.test.tsx
++++ after/tests/catalog-refresh.test.tsx
+@@ -107,3 +107,25 @@
+   actions.mpAction(item);
+   expect(state.modal).toBe('mpUpdate');
+ });
++
++
++it('an evicted source is due immediately while an active rate deadline is retained', async () => {
++  const ref = fixture(); const request = vi.spyOn(tauriBackend, 'marketplaceRefreshIndex').mockResolvedValue([]);
++  ref.current.mp.repos[0] = { ...ref.current.mp.repos[0], count: 0, dataOrigin: 'pruned', nextRefreshAt: null, lastCheckedAt: null };
++  expect(await refreshMarketplaceCatalog(ref, async () => {}, vi.fn(), vi.fn())).toBe('updated');
++  expect(request).toHaveBeenCalledTimes(1);
++  detachCatalogRefresh(ref);
++  ref.current.mp.repos[0].nextRefreshAt = new Date(Date.now() + 60_000).toISOString();
++  ref.current.mp.repos[0].lastErrorCode = 'RATE_LIMITED';
++  expect(await refreshMarketplaceCatalog(ref, async () => {}, vi.fn(), vi.fn())).toBe('skipped');
++  expect(request).toHaveBeenCalledTimes(1);
++});
++
++it('repeated cache replacement reads the winning cache and keeps the user draft', async () => {
++  const ref = fixture(); const draft = ref.current.draft;
++  vi.spyOn(tauriBackend, 'marketplaceRefreshIndex').mockRejectedValue({ code: 'CATALOG_CACHE_CHANGED', title: 'Cache changed', message: 'Retry' });
++  const readback = vi.fn(async () => { ref.current.mp.catalog = []; });
++  expect(await refreshMarketplaceCatalog(ref, readback, vi.fn(), vi.fn())).toBe('failed');
++  expect(readback).toHaveBeenCalledTimes(1); expect(ref.current.mp.refreshing).toBe(false);
++  expect(ref.current.modal).toBe('metadata'); expect(ref.current.draft).toBe(draft);
++});

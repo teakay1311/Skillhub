@@ -1,0 +1,8 @@
+   Compiling skill-manager v0.1.3 (/Users/teakay/.codex/worktrees/marketplace-ready/Skillhub/src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.15s
+     Running `/Users/teakay/.codex/worktrees/release-v0.1.3/Skillhub/src-tauri/target/debug/examples/build_marketplace_snapshot /private/tmp/skillhub-marketplace-implementation-20261217/sources src-tauri/resources/marketplace-snapshot.json`
+Validated anthropics/skills: 17 included
+Validated openai/plugins: 131 included
+Validated vercel-labs/agent-skills: 9 included
+Validated github/awesome-copilot: 486 included
+Snapshot: 6852699 bytes

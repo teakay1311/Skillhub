@@ -1,0 +1,40 @@
+{
+  "sources_after_refresh": [
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r001",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:15:50.463856+00:00",
+      "next_refresh_at": "2026-12-18T14:15:50.463866+00:00",
+      "last_error_code": null
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r002",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:15:51.305536+00:00",
+      "next_refresh_at": "2026-12-18T14:15:51.305557+00:00",
+      "last_error_code": null
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r003",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:15:52.114773+00:00",
+      "next_refresh_at": "2026-12-18T14:15:52.114779+00:00",
+      "last_error_code": null
+    },
+    {
+      "key": "catalog_cache_v1:00000000-0000-4000-8000-00000000r004",
+      "origin": "bundled",
+      "last_checked_at": "2026-12-17T14:15:52.917590+00:00",
+      "next_refresh_at": "2026-12-18T14:15:52.917630+00:00",
+      "last_error_code": null
+    }
+  ],
+  "sqlite_integrity": "ok",
+  "foreign_key_violations": [],
+  "skills": [
+    [
+      "93d89c13-bb7d-4464-9490-2b437c6e8d24",
+      "bbeb8e009c0af62cde5f3955e88fd177b53c2eacdf75a25638a981f1c716a0a7"
+    ]
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "src-tauri/src/services/catalog_cache.rs": "c77bb92cec2f6e1bcf2acaf62f70def4aed8506a85217a97da89d3af2d0e3e90",
+  "src-tauri/src/services/marketplace.rs": "d76be163390b4343de1ae0fccca0f098a92cdb049fa1c9b4ee8cb59d7543bf76",
+  "src-tauri/src/services/catalog_ready_tests.rs": "72f370f626132cd9d35298bb3c21cea6d30ac691a3e2ef63a761f065fc501c04",
+  "tests/catalog-refresh.test.tsx": "9082c4af32d85169e33d2b1861cebe5dbc26b948155630fff2c624a02e81f0a3"
+}
