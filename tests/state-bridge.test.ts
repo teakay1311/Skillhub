@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest, groupUuidForName } from '../src/services/tauri/stateBridge';
+import { mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest, groupUuidForName } from '../src/services/tauri/stateBridge';
 import { isTauriProductionMode, type AppBootstrapDto } from '../src/services/tauri/tauriBackend';
 import { getVisibleSkills } from '../src/services/mock/libraryService';
 import { mpLocal, mpStatus } from '../src/services/mock/marketplaceService';
@@ -754,4 +754,27 @@ it('catalog provenance and refresh readback preserve draft/filter and reset load
   expect(bootstrapDtoToAppState(dto, next).mp.connection).toBe('rate');
   dto.workspace_uuid = 'other-workspace';
   expect(bootstrapDtoToAppState(dto, next).mp.refreshing).toBe(false);
+});
+
+describe('System consistency summary reader',()=>{
+  const entry=()=>({entry_id:'e-summary',key:'qa/source:skills/summary',name:'Summary',description:'Metadata',repo:'qa/source',category:'Khác',path:'skills/summary',commit_sha:'1'.repeat(40),rev:'1111111',date:'2026-12-17',license:'MIT',requirements:'',risk:'none' as const,files:['SKILL.md'],skill_md:'Body searchable only after loading',status:'Chưa tải',status_note:null,local_skill_uuid:null});
+  it('preserves loaded content only for the same workspace, root and commit',()=>{
+    const dto=makeEmptyBootstrap();dto.catalog_entries=[entry()];dto.catalog_repos=[{repo_id:'r',repo:'qa/source',enabled:true,state:'Live',count:1}];
+    const original=bootstrapDtoToAppState(dto);expect(original.mp.catalog[0].contentLoaded).toBe(true);
+    dto.capabilities.summary_payload=true;dto.catalog_entries[0].skill_md='';dto.catalog_entries[0].files=[];
+    const summary=bootstrapDtoToAppState(dto,original);expect(summary.mp.catalog[0].md).toContain('Body searchable');expect(summary.mp.catalog[0].contentLoaded).toBe(true);
+    dto.catalog_entries[0].commit_sha='2'.repeat(40);expect(bootstrapDtoToAppState(dto,summary).mp.catalog[0].contentLoaded).toBe(false);
+    dto.catalog_entries[0].commit_sha='1'.repeat(40);dto.storage_root='/qa/other-root';original.mp.discoveryActive=true;original.mp.discovery=[original.mp.catalog[0]];
+    const moved=bootstrapDtoToAppState(dto,original);expect(moved.mp.catalog[0].md).toBe('');expect(moved.mp.discoveryActive).toBe(false);expect(moved.mp.discovery).toEqual([]);
+  });
+  it('does not label a writable root as a detected application',()=>{
+    const dto=makeEmptyBootstrap();dto.agents[0].detected=false;dto.agents[0].ready=true;dto.agents[0].skills_readable=true;
+    const state=bootstrapDtoToAppState(dto);expect(state.agents[0].found).toBe(false);expect(state.agents[0].skillsReadable).toBe(true);
+  });
+});
+
+it('escalates queued catalog reads when a library mutation requests a full snapshot',()=>{
+  expect(mergeReadSections(['catalog'],[])).toEqual([]);
+  expect(mergeReadSections([],['catalog'])).toEqual([]);
+  expect(mergeReadSections(['catalog'],['library','catalog'])).toEqual(['catalog','library']);
 });

@@ -1,3 +1,4 @@
+import {canInstallAgent} from '../../services/agentCapabilities';
 import React, { useRef } from 'react';
 import type { ModalType } from '../../types/models';
 import { groupUuidForName } from '../../services/tauri/stateBridge';
@@ -1067,8 +1068,8 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               key={a.n}
               label={a.n}
               checked={targets.includes(a.n)}
-              extra={a.found ? 'Sẵn sàng' : 'Cần cấu hình'}
-              disabled={!a.found}
+              extra={canInstallAgent(s,a) ? 'Sẵn sàng' : 'Cần cấu hình'}
+              disabled={!canInstallAgent(s,a)}
               onChange={() =>
                 update((st) => {
                   const cur: string[] = st.draft.targets || [];
@@ -1609,7 +1610,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
                 display_name: n,
                 global_root: p,
                 supports_project: existingAg?.supportsProject ?? false,
-              }),
+              },d.applicationPath),
             {
               closeModal: true,
               toast: 'Đã lưu cấu hình AI Agent.',

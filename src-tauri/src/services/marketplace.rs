@@ -1,10 +1,9 @@
 use chrono::Utc;
-use reqwest::header::{HeaderMap, HeaderValue, ETAG, IF_NONE_MATCH, RETRY_AFTER, USER_AGENT};
+use reqwest::header::{HeaderMap, ETAG, IF_NONE_MATCH, RETRY_AFTER, ACCEPT};
 use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::time::Duration;
 
 use crate::core::cas::sanitize_relative_path;
 use crate::core::db::Database;
@@ -45,7 +44,7 @@ impl GitHubConfig {
     }
 }
 
-fn github_raw_url(base: &str, repo: &str, commit: &str, path: &str) -> AppResult<url::Url> {
+pub(super) fn github_raw_url(base: &str, repo: &str, commit: &str, path: &str) -> AppResult<url::Url> {
     validate_repo(repo)?;
     let valid = commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit());
     let fixture = cfg!(test)
@@ -69,22 +68,9 @@ fn github_raw_url(base: &str, repo: &str, commit: &str, path: &str) -> AppResult
     Ok(url)
 }
 
-fn build_http_client() -> AppResult<reqwest::Client> {
-    let mut headers = HeaderMap::new();
-    headers.insert(USER_AGENT, HeaderValue::from_static("SkillManager/1.0"));
-    headers.insert(
-        "Accept",
-        HeaderValue::from_static("application/vnd.github+json"),
-    );
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .default_headers(headers)
-        .timeout(Duration::from_secs(25))
-        .build()
-        .map_err(|e| AppError::internal(format!("Không thể tạo HTTP client GitHub: {}", e)))
-}
+fn build_http_client() -> AppResult<super::github_runtime::Client> {super::github_runtime::client(false)}
 
-fn map_github_error(status: reqwest::StatusCode, headers: &HeaderMap) -> AppError {
+pub(super) fn map_github_error(status: reqwest::StatusCode, headers: &HeaderMap) -> AppError {
     let code = status.as_u16();
     if code == 403 || code == 429 {
         let retry_after = headers
@@ -157,7 +143,7 @@ struct GitTreeResp {
     truncated: bool,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[allow(dead_code)]
 struct GitTreeItem {
     path: String,
@@ -242,6 +228,7 @@ fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
                 state,
                 count,
                 updated_at,
+                needs_live_index: !meta.live_index_complete,
                 data_origin: (!meta.origin.is_empty()).then_some(meta.origin),
                 snapshot_built_at: meta.snapshot_built_at,
                 last_checked_at: meta.last_checked_at,
@@ -257,6 +244,7 @@ pub fn marketplace_catalog_snapshot(
     db: &Database,
 ) -> AppResult<(Vec<CatalogRepoDto>, Vec<CatalogEntryDto>)> {
     let conn = db.conn.lock().unwrap();
+    if !conn.is_autocommit() { return Ok((repos_conn(&conn)?, entries_conn(&conn, "", None, None)?)); }
     let tx = conn.unchecked_transaction()?;
     let repos = repos_conn(&tx)?;
     let entries = entries_conn(&tx, "", None, None)?;
@@ -281,6 +269,8 @@ pub(crate) fn restore_repo(conn: &rusqlite::Connection, id: &str, repo: &str, en
     } else {
         conn.execute("INSERT INTO catalog_repos(repo_id,canonical_repo,enabled,deleted_at) VALUES(?1,?2,?3,?4)",params![id,repo,enabled,deleted])?;
     }
+    let actual:String=conn.query_row("SELECT repo_id FROM catalog_repos WHERE canonical_repo=?1 COLLATE NOCASE",[repo],|r|r.get(0))?;
+    super::catalog_cache::ensure_default_repo(conn,&actual);
     Ok(())
 }
 
@@ -319,6 +309,7 @@ pub fn marketplace_add_repo(db: &Database, raw_input: &str) -> AppResult<Catalog
         tx.execute("INSERT INTO catalog_repos(repo_id,canonical_repo,enabled,index_state,entry_count,revision) VALUES(?1,?2,1,'Chưa lập chỉ mục',0,1)",params![id,canonical])?;
         id
     };
+    super::catalog_cache::ensure_default_repo(&tx,&id);
     tx.commit()?;
     drop(conn);
     db.append_log("catalog_repo_add", "Đã thêm nguồn Marketplace", &canonical)?;
@@ -329,7 +320,8 @@ pub fn marketplace_add_repo(db: &Database, raw_input: &str) -> AppResult<Catalog
 }
 
 pub fn marketplace_toggle_repo(db: &Database, repo_id: &str, enabled: bool) -> AppResult<()> {
-    let conn = db.conn.lock().unwrap();
+    let mut guard = db.conn.lock().unwrap();
+    let conn=guard.transaction()?;
     let changed = conn.execute(
         "UPDATE catalog_repos SET enabled = ?1, revision = revision + 1 WHERE repo_id = ?2 AND deleted_at IS NULL",
         params![if enabled { 1 } else { 0 }, repo_id],
@@ -337,6 +329,8 @@ pub fn marketplace_toggle_repo(db: &Database, repo_id: &str, enabled: bool) -> A
     if changed == 0 {
         return Err(AppError::not_found("Không tìm thấy repository Marketplace."));
     }
+    if enabled{super::catalog_cache::ensure_default_repo(&conn,repo_id);}
+    conn.commit()?;
     Ok(())
 }
 
@@ -367,7 +361,7 @@ pub async fn marketplace_refresh_index(
 ) -> AppResult<Vec<CatalogRepoDto>> {
     use super::catalog_cache::{self, CatalogEntry};
     let config = cfg.unwrap_or_else(GitHubConfig::from_env);
-    let client = build_http_client()?;
+    let client = super::github_runtime::client(true)?;
     let root = db.root_path();
     let workspace = db.get_meta("workspace_uuid")?;
     let targets: Vec<(String, String, i64)> = {
@@ -382,6 +376,7 @@ pub async fn marketplace_refresh_index(
     };
     let mut first_error = None;
     for (repo_id, canonical_repo, revision) in targets {
+        let _repository=super::github_runtime::repository_slot().await?;
         let still_current = |conn: &rusqlite::Connection| -> AppResult<bool> {
             let same:bool=conn.query_row("SELECT EXISTS(SELECT 1 FROM catalog_repos WHERE repo_id=?1 AND canonical_repo=?2 AND enabled=1 AND deleted_at IS NULL AND revision=?3)",params![repo_id,canonical_repo,revision],|r|r.get(0))?;
             let current: Option<String> = conn
@@ -408,31 +403,30 @@ pub async fn marketplace_refresh_index(
                 let previous_etag: Option<String> = conn.query_row("SELECT etag FROM catalog_repos WHERE repo_id=?1", [&repo_id], |r| r.get(0))?;
                 let mut stmt=conn.prepare("SELECT skill_dir,COALESCE(skill_md_cache,'') FROM catalog_entries WHERE repo_id=?1")?;
                 let old:HashMap<String,String>=stmt.query_map([&repo_id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<Result<_,_>>()?;
-                let complete = cache.is_complete();
+                let complete = cache.is_complete() && meta.live_index_complete;
                 let commit = cache.commit.clone();
                 (meta,commit,complete,old,previous_etag,cache)
             };
             let response=client.get(format!("{}/repos/{}",config.api_base,canonical_repo)).send().await
-                .map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể kết nối GitHub",e.to_string(),None))?;
+                ?;
             if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
-            let info:RepoInfoResp=response.json().await.map_err(|_|AppError::validation("Metadata GitHub không hợp lệ."))?;
+            let info:RepoInfoResp=response.json().await?;
             let license=info.license.and_then(|l|l.spdx_id).unwrap_or_else(||"Unspecified".into());
             // A commit is resolved once, independently of the tree object's SHA.
             let mut commit_url=url::Url::parse(&format!("{}/repos/{}/commits/",config.api_base,canonical_repo)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
             commit_url.path_segments_mut().map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?.pop_if_empty().push(&info.default_branch);
-            let mut commit_request=client.get(commit_url);
+            let mut commit_request=client.get(commit_url).header(ACCEPT,"application/vnd.github.sha");
             if complete && meta.reference.as_deref()==Some(info.default_branch.as_str()) {
                 if let Some(etag)=&meta.commit_etag {commit_request=commit_request.header(IF_NONE_MATCH,etag);}
             }
-            let response=commit_request.send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc phiên bản GitHub",e.to_string(),None))?;
+            let response=commit_request.send().await?;
             let commit_sha=if response.status().as_u16()==304 {
                 if !complete{return Err(AppError::validation("Bộ nhớ đệm chưa đầy đủ."));}
                 old_commit.clone().ok_or_else(||AppError::validation("Thiếu commit đã lưu."))?
             } else {
                 if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
                 meta.commit_etag=response.headers().get(ETAG).and_then(|v|v.to_str().ok()).map(str::to_owned);
-                let commit:serde_json::Value=response.json().await.map_err(|_|AppError::validation("Phiên bản GitHub không hợp lệ."))?;
-                commit["sha"].as_str().ok_or_else(||AppError::validation("Thiếu commit GitHub."))?.to_string()
+                parse_commit_id(&response.text().await?)?
             };
             meta.reference=Some(info.default_branch.clone());
             // Validate even when a complete cache lets us avoid downloading the tree.
@@ -449,38 +443,29 @@ pub async fn marketplace_refresh_index(
                 if complete && old_commit.as_deref()==Some(&commit_sha) {
                     if let Some(etag)=&previous_etag{req=req.header(IF_NONE_MATCH,etag);}
                 }
-                let response=req.send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc cây GitHub",e.to_string(),None))?;
+                let response=req.send().await?;
                 if response.status().as_u16()==304 {
                     if !complete || old_commit.as_deref()!=Some(&commit_sha){return Err(AppError::validation("Bộ nhớ đệm chưa đầy đủ."));}
                     unchanged=true;
                 } else {
                     if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
                     new_etag=response.headers().get(ETAG).and_then(|v|v.to_str().ok()).map(str::to_owned);
-                    let tree:GitTreeResp=response.json().await.map_err(|_|AppError::validation("Cây GitHub không hợp lệ."))?;
-                    if tree.truncated{return Err(AppError::validation("Danh mục GitHub chưa đầy đủ. Đã giữ cache cũ."));}
+                    let tree:GitTreeResp=response.json().await?;
+                    let tree=if tree.truncated{fetch_full_tree(&client,&config.api_base,&canonical_repo,&commit_sha).await?}else{tree};
                     let mut skill_dirs:BTreeMap<String,Option<String>>=BTreeMap::new();
                     for item in &tree.tree {
                         if item.item_type!="blob"{continue;}
                         let path=if item.path=="SKILL.md"{Some("")}else{item.path.strip_suffix("/SKILL.md")};
                         if let Some(path)=path {skill_dirs.insert(path.into(),item.sha.clone());}
                     }
+                    let fetched=fetch_missing_markdown(&client,&config,&canonical_repo,&commit_sha,&skill_dirs,&meta.md_blobs,&old_md).await?;
                     let mut blobs=BTreeMap::new();
                     for (path,blob) in skill_dirs {
                         let prefix=if path.is_empty(){String::new()}else{format!("{path}/")};
                         let mut files=tree.tree.iter().filter(|i|i.item_type=="blob").filter_map(|i|i.path.strip_prefix(&prefix).map(str::to_owned)).collect::<Vec<_>>();
                         files.sort();
                         let cached=blob.as_ref().filter(|b|meta.md_blobs.get(&path)==Some(b)).and_then(|_|old_md.get(&path));
-                        let md=if let Some(md)=cached {md.clone()}else {
-                            let url=github_raw_url(&config.raw_base,&canonical_repo,&commit_sha,&format!("{prefix}SKILL.md"))?;
-                            let mut response=client.get(url).send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc đủ SKILL.md",e.to_string(),None))?;
-                            if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
-                            let mut bytes=Vec::new();
-                            while let Some(chunk)=response.chunk().await.map_err(|_|AppError::validation("Không đọc được SKILL.md."))? {
-                                if bytes.len()+chunk.len()>crate::core::models::MAX_SKILL_MD_BYTES as usize{return Err(AppError::validation("SKILL.md vượt giới hạn 1 MiB. Đã giữ cache cũ."));}
-                                bytes.extend_from_slice(&chunk);
-                            }
-                            String::from_utf8(bytes).map_err(|_|AppError::validation("SKILL.md không phải UTF-8."))?
-                        };
+                        let md=if let Some(md)=cached{md.clone()}else{fetched.get(&path).cloned().ok_or_else(||AppError::validation("Thiếu nội dung đã xác minh."))?};
                         let parsed=parse_and_validate_skill_md(&md).ok();
                         let name=parsed.as_ref().map(|p|p.name.clone()).unwrap_or_else(||path.rsplit('/').next().filter(|s|!s.is_empty()).unwrap_or("root-skill").into());
                         let description=parsed.as_ref().map(|p|p.description.clone()).unwrap_or_else(||"Không thể đọc mô tả SKILL.md".into());
@@ -510,7 +495,7 @@ pub async fn marketplace_refresh_index(
             if !unchanged {
                 catalog_cache::write_entries(&tx,&repo_id,&canonical_repo,&commit_sha,&now,&entries)?;
                 published.origin=if entries.is_empty(){"live_empty"}else{"live"}.into();
-                published.snapshot_version=None;published.snapshot_built_at=None;published.complete=true;
+                published.snapshot_version=None;published.snapshot_built_at=None;published.complete=true;published.live_index_complete=true;
                 published.md_blobs = meta.md_blobs;
                 tx.execute("UPDATE catalog_repos SET etag=?1,indexed_commit=?2,entry_count=?3,index_state='Đã cập nhật',updated_at=?4 WHERE repo_id=?5",params![new_etag,commit_sha,entries.len(),now,repo_id])?;
             } else {
@@ -878,11 +863,11 @@ pub async fn marketplace_inspect_url(
         .get(format!("{}/repos/{}", config.api_base, canonical_repo))
         .send()
         .await
-        .map_err(|e| AppError::network("GITHUB_OFFLINE", "Không thể kết nối GitHub", format!("{}", e), None))?;
+        ?;
     if !repo_resp.status().is_success() {
         return Err(map_github_error(repo_resp.status(), repo_resp.headers()));
     }
-    let repo_info: RepoInfoResp = repo_resp.json().await.map_err(|e| AppError::internal(format!("{}", e)))?;
+    let repo_info: RepoInfoResp = repo_resp.json().await?;
     let license = repo_info
         .license
         .and_then(|l| l.spdx_id)
@@ -946,10 +931,9 @@ pub async fn marketplace_inspect_url(
     // Pin the commit before reading its tree and files, including refs containing slashes.
     let mut commit_url=url::Url::parse(&format!("{}/repos/{}/commits/",config.api_base,canonical_repo)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
     commit_url.path_segments_mut().map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?.pop_if_empty().push(&resolved_ref);
-    let response=client.get(commit_url).send().await.map_err(|e|AppError::network("GITHUB_OFFLINE","Không thể đọc phiên bản GitHub",e.to_string(),None))?;
+    let response=client.get(commit_url).header(ACCEPT,"application/vnd.github.sha").send().await?;
     if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
-    let commit:serde_json::Value=response.json().await.map_err(|_|AppError::validation("Phiên bản GitHub không hợp lệ."))?;
-    let commit_sha=commit["sha"].as_str().ok_or_else(||AppError::validation("Thiếu commit GitHub."))?.to_string();
+    let commit_sha=parse_commit_id(&response.text().await?)?;
     github_raw_url(&config.raw_base,&canonical_repo,&commit_sha,"SKILL.md")?;
     // Fetch recursive tree for the pinned commit.
     let tree_resp = client
@@ -959,14 +943,14 @@ pub async fn marketplace_inspect_url(
         ))
         .send()
         .await
-        .map_err(|e| AppError::network("GITHUB_OFFLINE", "Không thể đọc cây tệp GitHub", format!("{}", e), None))?;
+        ?;
     if !tree_resp.status().is_success() {
         return Err(map_github_error(tree_resp.status(), tree_resp.headers()));
     }
     let tree_body: GitTreeResp = tree_resp
         .json()
         .await
-        .map_err(|e| AppError::internal(format!("{}", e)))?;
+        ?;
     if tree_body.truncated {
         return Err(AppError::validation("Danh mục GitHub chưa đầy đủ."));
     }
@@ -1009,7 +993,7 @@ pub async fn marketplace_inspect_url(
         )?)
         .send()
         .await
-        .map_err(|e| AppError::network("GITHUB_OFFLINE", "Không thể tải SKILL.md", format!("{}", e), None))?;
+        ?;
     if !md_resp.status().is_success() {
         return Err(map_github_error(md_resp.status(), md_resp.headers()));
     }
@@ -1132,10 +1116,7 @@ async fn download_checked(
             format!("{}/{}", req.path.trim_matches('/'), rel)
         };
         let url = github_raw_url(&config.raw_base, &req.repo, &req.commit_sha, &remote_path)?;
-        let resp = client.get(url).send().await.map_err(|e| {
-            let _ = fs::remove_dir_all(&stage_dir);
-            AppError::network("GITHUB_OFFLINE", "Tải tệp từ GitHub thất bại", format!("{}", e), None)
-        })?;
+        let resp = client.get(url).send().await?;
         if !resp.status().is_success() {
             let err = map_github_error(resp.status(), resp.headers());
             let _ = fs::remove_dir_all(&stage_dir);
@@ -1342,14 +1323,14 @@ pub async fn marketplace_update_skill(
             .get(format!("{}/repos/{}", config.api_base, source.repo))
             .send()
             .await
-            .map_err(|e| AppError::network("GITHUB_OFFLINE", "Không thể kết nối GitHub", format!("{}", e), None))?;
+            ?;
         if !repo_resp.status().is_success() {
             return Err(map_github_error(repo_resp.status(), repo_resp.headers()));
         }
         let info: RepoInfoResp = repo_resp
             .json()
             .await
-            .map_err(|e| AppError::internal(format!("Phản hồi metadata repo không hợp lệ: {}", e)))?;
+            ?;
         info.default_branch
     };
 
@@ -1445,5 +1426,322 @@ mod review_regressions {
                 |r| r.get::<_, bool>(0)
             )
             .unwrap());
+    }
+}
+
+/// Walk non-recursive subtrees if GitHub truncates the recursive representation.
+async fn fetch_full_tree(client:&super::github_runtime::Client,api:&str,repo:&str,commit:&str)->AppResult<GitTreeResp>{
+    let mut state={let cache=discovery_cache().lock().unwrap();cache.walks.iter().find(|w|w.repo==repo&&w.commit==commit).cloned()}
+        .unwrap_or_else(||TreeWalk{repo:repo.into(),commit:commit.into(),pending:vec![(String::new(),commit.into())],all:vec![],at:Utc::now().timestamp()});
+    while let Some((prefix,sha))=state.pending.last().cloned(){
+        {let mut cache=discovery_cache().lock().unwrap();cache.walks.retain(|w|!(w.repo==repo&&w.commit==commit));cache.walks.push(state.clone());trim_discovery(&mut cache);}
+        let response=client.get(format!("{api}/repos/{repo}/git/trees/{sha}")).send().await?;
+        if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+        let tree:GitTreeResp=response.json().await?;
+        if tree.truncated{return Err(AppError::validation("GitHub chưa cung cấp đủ cây con. Giữ tiến độ để thử tiếp."));}
+        state.pending.pop();
+        for mut item in tree.tree {
+            sanitize_relative_path(&item.path)?;item.path=format!("{prefix}{}",item.path);
+            if state.all.len()>=100_000{return Err(AppError::validation("Cây vượt ngân sách 100.000 mục; chưa đánh dấu đầy đủ."));}
+            if item.item_type=="tree"{if let Some(sha)=&item.sha{state.pending.push((format!("{}/",item.path),sha.clone()));}}
+            state.all.push(item);
+        }
+        state.at=Utc::now().timestamp();
+    }
+    discovery_cache().lock().unwrap().walks.retain(|w|!(w.repo==repo&&w.commit==commit));
+    Ok(GitTreeResp{tree:state.all,truncated:false,_sha:commit.into()})
+}
+
+async fn fetch_missing_markdown(client:&super::github_runtime::Client,cfg:&GitHubConfig,repo:&str,commit:&str,dirs:&BTreeMap<String,Option<String>>,blobs:&BTreeMap<String,String>,old:&HashMap<String,String>)->AppResult<HashMap<String,String>>{
+    let mut pending=std::collections::VecDeque::new();
+    for (path,blob) in dirs {
+        if blob.as_ref().is_some_and(|b|blobs.get(path)==Some(b))&&old.contains_key(path){
+            let file=if path.is_empty(){"SKILL.md".into()}else{format!("{path}/SKILL.md")};
+            super::github_runtime::prime_markdown(&github_raw_url(&cfg.raw_base,repo,commit,&file)?,&old[path]);continue;
+        }
+        let file=if path.is_empty(){"SKILL.md".into()}else{format!("{path}/SKILL.md")};
+        pending.push_back((path.clone(),github_raw_url(&cfg.raw_base,repo,commit,&file)?));
+    }
+    let mut jobs=tokio::task::JoinSet::new();let mut result=HashMap::new();
+    while !pending.is_empty()||!jobs.is_empty(){
+        while jobs.len()<2 {let Some((path,url))=pending.pop_front() else{break};let client=client.clone();jobs.spawn(async move{let response=client.get(url).send().await?;if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}Ok::<_,AppError>((path,response.text().await?))});}
+        if let Some(done)=jobs.join_next().await{let (path,md)=done.map_err(|e|AppError::internal(e.to_string()))??;result.insert(path,md);}
+    }Ok(result)
+}
+#[derive(Clone,Serialize,Deserialize)]
+struct TreeWalk {repo:String,commit:String,pending:Vec<(String,String)>,all:Vec<GitTreeItem>,at:i64}
+
+#[derive(Clone, Serialize, Deserialize)]
+struct DiscoveryTree {
+    origin: String,
+    repo: String,
+    commit: String,
+    tree: Vec<GitTreeItem>,
+    dirs: Vec<String>,
+    at: i64,
+}
+#[derive(Clone, Serialize, Deserialize, Default)]
+struct DiscoveryProgress {
+    commit: Option<String>,
+    license: String,
+    cursor: usize,
+    done: bool,
+    terminal: bool,
+    error: Option<String>,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct DiscoveryPage {
+    origin: String,
+    query: String,
+    page: usize,
+    session_id: String,
+    repos: Vec<String>,
+    progress: Vec<DiscoveryProgress>,
+    next_repo: usize,
+    entries: Vec<CatalogEntryDto>,
+    total: usize,
+    incomplete: bool,
+    at: i64,
+}
+type DiscoveryKey = (String, String, usize);
+impl DiscoveryPage {
+    fn key(&self) -> DiscoveryKey { (self.origin.clone(), self.query.clone(), self.page) }
+}
+#[derive(Default)]
+struct DiscoveryCache {
+    pages: Vec<DiscoveryPage>,
+    repos: Vec<DiscoveryTree>,
+    walks: Vec<TreeWalk>,
+    active: std::collections::HashSet<DiscoveryKey>,
+}
+fn discovery_cache() -> &'static std::sync::Mutex<DiscoveryCache> {
+    static C: std::sync::OnceLock<std::sync::Mutex<DiscoveryCache>> = std::sync::OnceLock::new();
+    C.get_or_init(Default::default)
+}
+const DISCOVERY_BUDGET: usize = 16 * 1024 * 1024;
+fn discovery_bytes(cache: &DiscoveryCache) -> usize {
+    serde_json::to_vec(&cache.pages).map_or(usize::MAX / 8, |v| v.len()) * 3
+        + serde_json::to_vec(&(&cache.repos, &cache.walks)).map_or(usize::MAX / 8, |v| v.len()) * 2
+}
+fn trim_discovery(cache: &mut DiscoveryCache) {
+    let now = Utc::now().timestamp();
+    cache.pages.retain(|p| now-p.at < 900 || cache.active.contains(&p.key()));
+    cache.repos.retain(|p| now-p.at < 86400);
+    cache.walks.retain(|w| now-w.at < 86400);
+    while cache.walks.len() > 2 { cache.walks.remove(0); }
+    // Page summaries and progress are one unit. Heavy trees are expendable.
+    while cache.pages.len() > 20 || discovery_bytes(cache) > DISCOVERY_BUDGET {
+        if !cache.repos.is_empty() { cache.repos.remove(0); }
+        else if !cache.walks.is_empty() { cache.walks.remove(0); }
+        else if let Some(i) = cache.pages.iter().position(|p| !cache.active.contains(&p.key())) { cache.pages.remove(i); }
+        else { break; }
+    }
+}
+struct DiscoveryLease(DiscoveryKey);
+impl Drop for DiscoveryLease {
+    fn drop(&mut self) { discovery_cache().lock().unwrap().active.remove(&self.0); }
+}
+fn discovery_expired() -> AppError {
+    AppError::conflict("DISCOVERY_EXPIRED", "Kết quả tìm kiếm đã hết hiệu lực", "Hãy bấm Tìm trên GitHub để bắt đầu lại. Danh sách đang xem được giữ nguyên.", None)
+}
+fn save_discovery_page(page: &DiscoveryPage) -> AppResult<()> {
+    let mut cache = discovery_cache().lock().unwrap();
+    let key = page.key();
+    let old = cache.pages.iter().position(|p| p.key()==key).map(|i| cache.pages.remove(i));
+    cache.pages.push(page.clone());
+    trim_discovery(&mut cache);
+    if discovery_bytes(&cache) > DISCOVERY_BUDGET {
+        cache.pages.retain(|p| p.key()!=key);
+        if let Some(old) = old { cache.pages.push(old); }
+        return Err(AppError::validation("Metadata tìm kiếm vượt ngân sách cache. Đã giữ tiến độ hợp lệ trước đó; hãy thu hẹp từ khóa."));
+    }
+    Ok(())
+}
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscoveryResult {
+    pub entries: Vec<CatalogEntryDto>, pub repos: Vec<String>, pub checked: usize,
+    pub total_repositories: usize, pub page: usize, pub has_next_page: bool,
+    pub paused: bool, pub incomplete: bool, pub errors: Vec<String>, pub session_id: String,
+}
+#[derive(Deserialize)] struct SearchRepositories { items: Vec<SearchRepository>, total_count: usize, #[serde(default)] incomplete_results: bool }
+#[derive(Deserialize)] struct SearchRepository { full_name: String }
+
+pub async fn marketplace_discover(db: &Database, query: &str, page: usize, cfg: Option<GitHubConfig>) -> AppResult<DiscoveryResult> {
+    marketplace_discover_session(db, query, page, None, cfg).await
+}
+/// A page owns immutable identities and progress, never the evictable tree/Markdown body.
+pub async fn marketplace_discover_session(db: &Database, query: &str, page: usize, session: Option<&str>, cfg: Option<GitHubConfig>) -> AppResult<DiscoveryResult> {
+    let query = normalize_key(query);
+    if query.len()<2 || query.len()>200 || !(1..=100).contains(&page) { return Err(AppError::validation("Từ khóa cần 2–200 ký tự, trang 1–100.")); }
+    let cfg = cfg.unwrap_or_else(GitHubConfig::from_env);
+    let key = (cfg.api_base.clone(), query.clone(), page);
+    let cached = {
+        let mut cache = discovery_cache().lock().unwrap(); trim_discovery(&mut cache);
+        if cache.active.contains(&key) || cache.active.len()>=20 { return Err(AppError::conflict("DISCOVERY_IN_PROGRESS", "Đang xác minh GitHub", "Hãy chờ lượt tìm kiếm hiện tại hoàn tất.", None)); }
+        let cached = cache.pages.iter().find(|p| p.key()==key).cloned();
+        if session.is_some_and(|id| cached.as_ref().is_none_or(|p| p.session_id!=id)) { return Err(discovery_expired()); }
+        cache.active.insert(key.clone()); cached
+    };
+    let _lease = DiscoveryLease(key);
+    let client = build_http_client()?;
+    let deadline = tokio::time::Instant::now()+std::time::Duration::from_secs(60);
+    let mut state = if let Some(p)=cached { p } else {
+        let mut url = url::Url::parse(&format!("{}/search/repositories",cfg.api_base)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
+        url.query_pairs_mut().append_pair("q",&format!("{query} skill in:name,description,readme")).append_pair("per_page","10").append_pair("page",&page.to_string());
+        let search = tokio::time::timeout_at(deadline, async {
+            let response=client.get(url).send().await?;
+            if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+            response.json::<SearchRepositories>().await
+        }).await.map_err(|_|AppError::network("GITHUB_OFFLINE","Hết thời gian tìm GitHub","Hãy thử lại.",None))??;
+        let repos=search.items.into_iter().map(|r|r.full_name).filter(|r|validate_repo(r).is_ok()).collect::<Vec<_>>();
+        DiscoveryPage{origin:cfg.api_base.clone(),query:query.clone(),page,session_id:uuid::Uuid::new_v4().to_string(),progress:vec![DiscoveryProgress::default();repos.len()],repos,next_repo:0,entries:vec![],total:search.total_count,incomplete:search.incomplete_results,at:Utc::now().timestamp()}
+    };
+    save_discovery_page(&state)?;
+    // Count attempts, including failures, so errors cannot expand the three-repository budget.
+    let candidates=(0..state.repos.len()).map(|offset|(state.next_repo+offset)%state.repos.len()).filter(|&i|!state.progress[i].done&&!state.progress[i].terminal).take(3).collect::<Vec<_>>();
+    for i in candidates {
+        if tokio::time::Instant::now()>=deadline { break; }
+        let outcome=tokio::time::timeout_at(deadline,index_discovery_repo(&client,&cfg,&mut state,i)).await;
+        let mut stop=false;
+        match outcome {
+            Ok(Ok(())) => { state.progress[i].done=true; state.progress[i].error=None; }
+            Ok(Err(e)) => {
+                let retryable=matches!(e.kind,crate::core::error::ErrorKind::NetworkOrQuota|crate::core::error::ErrorKind::Cancelled);
+                state.progress[i].terminal=!retryable;
+                state.progress[i].error=Some(format!("{}: {}",state.repos[i],e.title));
+                stop=e.code=="RATE_LIMITED" || e.code=="DISCOVERY_EXPIRED";
+            }
+            Err(_) => { state.progress[i].error=Some(format!("{}: Hết thời gian; còn có thể tiếp tục xác minh.",state.repos[i])); stop=true; }
+        }
+        state.next_repo=(i+1)%state.repos.len();
+        state.at=Utc::now().timestamp(); save_discovery_page(&state)?;
+        if stop { break; }
+    }
+    let mut entries=state.entries.clone();
+    let index=status_index(db)?;
+    for e in &mut entries { let(status,note,local)=compute_entry_status(&index,&e.repo,&e.path,&e.commit_sha,&e.risk,e.package_hash.as_deref())?; e.status=status; if note.is_some(){e.status_note=note;} e.local_skill_uuid=local; }
+    Ok(DiscoveryResult{entries,repos:state.repos.clone(),checked:state.progress.iter().filter(|p|p.done).count(),total_repositories:state.total,page,has_next_page:page<100&&page*10<state.total.min(1000),paused:state.progress.iter().any(|p|!p.done&&!p.terminal),incomplete:state.incomplete,errors:state.progress.iter().filter_map(|p|p.error.clone()).collect(),session_id:state.session_id})
+}
+async fn discovery_tree(client:&super::github_runtime::Client,cfg:&GitHubConfig,repo:&str,commit:&str)->AppResult<DiscoveryTree>{
+    if let Some(tree)={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.repos.iter().find(|r|r.origin==cfg.api_base&&r.repo==repo&&r.commit==commit).cloned()}{return Ok(tree);}
+    let response=client.get(format!("{}/repos/{repo}/git/trees/{commit}?recursive=1",cfg.api_base)).send().await?;
+    if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+    let tree:GitTreeResp=response.json().await?;
+    let tree=if tree.truncated{fetch_full_tree(client,&cfg.api_base,repo,commit).await?}else{tree};
+    let mut dirs=tree.tree.iter().filter(|i|i.item_type=="blob").filter_map(|i|if i.path=="SKILL.md"{Some(String::new())}else{i.path.strip_suffix("/SKILL.md").map(str::to_owned)}).collect::<Vec<_>>();dirs.sort();dirs.dedup();
+    let tree=DiscoveryTree{origin:cfg.api_base.clone(),repo:repo.into(),commit:commit.into(),tree:tree.tree,dirs,at:Utc::now().timestamp()};
+    let mut c=discovery_cache().lock().unwrap();c.repos.push(tree.clone());trim_discovery(&mut c);Ok(tree)
+}
+fn discovery_files(tree:&DiscoveryTree,path:&str)->Vec<String>{
+    let prefix=if path.is_empty(){String::new()}else{format!("{path}/")};
+    tree.tree.iter().filter(|i|i.item_type=="blob").filter_map(|i|i.path.strip_prefix(&prefix).map(str::to_owned)).collect()
+}
+async fn index_discovery_repo(client:&super::github_runtime::Client,cfg:&GitHubConfig,state:&mut DiscoveryPage,i:usize)->AppResult<()> {
+    let _repository=super::github_runtime::repository_slot().await?;
+    let repo=state.repos[i].clone();
+    if state.progress[i].commit.is_none(){
+        let response=client.get(format!("{}/repos/{repo}",cfg.api_base)).send().await?;
+        if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+        let info:RepoInfoResp=response.json().await?;
+        let mut url=url::Url::parse(&format!("{}/repos/{repo}/commits/",cfg.api_base)).map_err(|_|AppError::validation("URL không hợp lệ."))?;
+        url.path_segments_mut().unwrap().pop_if_empty().push(&info.default_branch);
+        let response=client.get(url).header(ACCEPT,"application/vnd.github.sha").send().await?;
+        if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+        let commit=parse_commit_id(&response.text().await?)?;
+        github_raw_url(&cfg.raw_base,&repo,&commit,"SKILL.md")?;
+        state.progress[i].commit=Some(commit);state.progress[i].license=info.license.and_then(|l|l.spdx_id).unwrap_or_else(||"Unspecified".into());
+        state.at=Utc::now().timestamp();save_discovery_page(state)?;
+    }
+    let commit=state.progress[i].commit.clone().unwrap();
+    let tree=discovery_tree(client,cfg,&repo,&commit).await?;
+    while state.progress[i].cursor<tree.dirs.len(){
+        let path=tree.dirs[state.progress[i].cursor].clone();let files=discovery_files(&tree,&path);
+        let file=if path.is_empty(){"SKILL.md".into()}else{format!("{path}/SKILL.md")};
+        let response=client.get(github_raw_url(&cfg.raw_base,&repo,&commit,&file)?).send().await?;
+        if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+        let md=response.text().await?;let parsed=parse_and_validate_skill_md(&md).ok();let(risk,note)=evaluate_catalog_risk(&md,&files);
+        let name=parsed.as_ref().map(|p|p.name.clone()).unwrap_or_else(||path.rsplit('/').next().unwrap_or("root-skill").into());
+        let description=parsed.as_ref().map(|p|p.description.clone()).unwrap_or_else(||"SKILL.md không hợp lệ".into());
+        let category=category_for(parsed.as_ref().and_then(|p|p.metadata.get("category")).map(String::as_str),&format!("{name} {description} {path}"),None);
+        let key=format!("{}:{path}",repo.to_lowercase());
+        let entry=CatalogEntryDto{package_hash:None,entry_id:format!("discovery:{repo}:{commit}:{path}"),key:key.clone(),name,description,repo:repo.clone(),category,path,commit_sha:commit.clone(),rev:commit.chars().take(7).collect(),date:Utc::now().to_rfc3339(),license:state.progress[i].license.clone(),requirements:parsed.and_then(|p|p.compatibility).unwrap_or_default(),risk,files:vec![],skill_md:String::new(),status:String::new(),status_note:note,local_skill_uuid:None};
+        state.entries.retain(|e|e.key!=key);state.entries.push(entry);state.progress[i].cursor+=1;state.at=Utc::now().timestamp();
+        save_discovery_page(state)?;
+    }
+    Ok(())
+}
+/// Detail access is limited to a still-live verified identity, always at its pinned commit.
+pub async fn marketplace_discovery_detail(db:&Database,key:&str,commit:&str,cfg:Option<GitHubConfig>)->AppResult<CatalogEntryDto>{
+    marketplace_discovery_detail_session(db,key,commit,None,cfg).await
+}
+pub async fn marketplace_discovery_detail_session(db:&Database,key:&str,commit:&str,session:Option<&str>,cfg:Option<GitHubConfig>)->AppResult<CatalogEntryDto>{
+    let cfg=cfg.unwrap_or_else(GitHubConfig::from_env);
+    let mut entry={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().filter(|p|p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)).flat_map(|p|&p.entries).find(|e|e.key==key&&e.commit_sha==commit).cloned()}.ok_or_else(discovery_expired)?;
+    let client=build_http_client()?;let tree=discovery_tree(&client,&cfg,&entry.repo,commit).await?;
+    if !tree.dirs.contains(&entry.path){return Err(discovery_expired());}
+    entry.files=discovery_files(&tree,&entry.path);
+    let file=if entry.path.is_empty(){"SKILL.md".into()}else{format!("{}/SKILL.md",entry.path)};
+    let response=client.get(github_raw_url(&cfg.raw_base,&entry.repo,commit,&file)?).send().await?;
+    if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+    entry.skill_md=response.text().await?;
+    let(risk,note)=evaluate_catalog_risk(&entry.skill_md,&entry.files);entry.risk=risk;entry.status_note=note;
+    let index=status_index(db)?;let(status,note,local)=compute_entry_status(&index,&entry.repo,&entry.path,commit,&entry.risk,None)?;
+    entry.status=status;if note.is_some(){entry.status_note=note;}entry.local_skill_uuid=local;
+    let current={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().any(|p|p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)&&p.entries.iter().any(|e|e.entry_id==entry.entry_id))};
+    if !current{return Err(discovery_expired());}Ok(entry)
+}
+
+fn parse_commit_id(text:&str)->AppResult<String>{
+    let value=serde_json::from_str::<serde_json::Value>(text).ok();
+    let sha=value.as_ref().and_then(|v|v.get("sha").and_then(|v|v.as_str()).or_else(||v.as_str())).unwrap_or(text.trim());
+    if (sha.len()==40&&sha.bytes().all(|b|b.is_ascii_hexdigit())) || (cfg!(test)&&!sha.is_empty()&&sha.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_')){Ok(sha.to_owned())}else{Err(AppError::validation("Thiếu commit GitHub hợp lệ."))}
+}
+
+#[cfg(test)]
+mod tree_walk_regression {
+    use super::*;
+    use std::sync::{Arc,Mutex,atomic::{AtomicBool,Ordering}};
+    use tokio::{net::TcpListener,io::{AsyncReadExt,AsyncWriteExt}};
+    #[tokio::test]
+    async fn subtree_failure_resumes_without_refetching_verified_root(){
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let api=format!("http://127.0.0.1:{}",listener.local_addr().unwrap().port());let failing=Arc::new(AtomicBool::new(true));let paths=Arc::new(Mutex::new(Vec::<String>::new()));let f=failing.clone();let p=paths.clone();
+        let server=tokio::spawn(async move{while let Ok((mut socket,_))=listener.accept().await{let f=f.clone();let p=p.clone();tokio::spawn(async move{
+            let mut bytes=[0;4096];let n=socket.read(&mut bytes).await.unwrap();let request=String::from_utf8_lossy(&bytes[..n]);let path=request.lines().next().unwrap().split_whitespace().nth(1).unwrap().to_owned();p.lock().unwrap().push(path.clone());
+            let sha=path.rsplit('/').next().unwrap();let right=sha=="3".repeat(40);let status=if right&&f.load(Ordering::SeqCst){503}else{200};
+            let tree=if sha=="1".repeat(40){serde_json::json!([{"path":"left","type":"tree","sha":"2".repeat(40)},{"path":"right","type":"tree","sha":"3".repeat(40)}])}else{serde_json::json!([{"path":"skill/SKILL.md","type":"blob","sha":"a".repeat(40),"size":80}])};
+            let body=serde_json::json!({"sha":sha,"tree":tree,"truncated":false}).to_string();let response=format!("HTTP/1.1 {status} response\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());socket.write_all(response.as_bytes()).await.unwrap();
+        });}});
+        let client=build_http_client().unwrap();assert!(fetch_full_tree(&client,&api,"qa/resume-tree",&"1".repeat(40)).await.is_err());failing.store(false,Ordering::SeqCst);
+        let full=fetch_full_tree(&client,&api,"qa/resume-tree",&"1".repeat(40)).await.unwrap();assert!(!full.truncated);assert_eq!(full.tree.iter().filter(|i|i.path.ends_with("/SKILL.md")).count(),2);
+        assert_eq!(paths.lock().unwrap().iter().filter(|p|p.ends_with(&"1".repeat(40))).count(),1);server.abort();
+    }
+}
+
+#[cfg(test)]
+mod discovery_state_regressions {
+    use super::*;
+    use crate::services::discovery_repair_tests::fixture;
+    use std::sync::{Arc,atomic::{AtomicBool,AtomicUsize}};
+    #[tokio::test]
+    async fn evicted_tree_keeps_page_results_and_expired_session_cannot_resume(){
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();
+        let(cfg,server)=fixture(1,100,Arc::new(AtomicBool::new(false)),Arc::new(AtomicUsize::new(0))).await;
+        let result=marketplace_discover(&db,"repair immutable summary",1,Some(cfg.clone())).await.unwrap();
+        discovery_cache().lock().unwrap().repos.retain(|r|r.origin!=cfg.api_base);
+        let summary=&result.entries[0];let detail=marketplace_discovery_detail(&db,&summary.key,&summary.commit_sha,Some(cfg.clone())).await.unwrap();assert_eq!(detail.commit_sha,summary.commit_sha);assert!(detail.skill_md.contains("review fixture"));assert_eq!(detail.files,vec!["SKILL.md"]);
+        {let mut c=discovery_cache().lock().unwrap();let p=c.pages.iter_mut().find(|p|p.session_id==result.session_id).unwrap();p.at=0;}
+        let error=marketplace_discover_session(&db,"repair immutable summary",1,Some(&result.session_id),Some(cfg)).await.unwrap_err();assert_eq!(error.code,"DISCOVERY_EXPIRED");server.abort();
+    }
+    #[tokio::test]
+    async fn page_single_flight_and_metadata_limit_keep_last_valid_checkpoint(){
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();
+        let(cfg,server)=fixture(1,100,Arc::new(AtomicBool::new(false)),Arc::new(AtomicUsize::new(0))).await;
+        let result=marketplace_discover(&db,"repair checkpoint",1,Some(cfg.clone())).await.unwrap();
+        let page={discovery_cache().lock().unwrap().pages.iter().find(|p|p.session_id==result.session_id).unwrap().clone()};let key=page.key();
+        discovery_cache().lock().unwrap().active.insert(key.clone());let lease=DiscoveryLease(key);
+        let error=marketplace_discover(&db,"repair checkpoint",1,Some(cfg.clone())).await.unwrap_err();assert_eq!(error.code,"DISCOVERY_IN_PROGRESS");
+        let mut huge=page.clone();huge.entries[0].description="x".repeat(6*1024*1024);assert!(save_discovery_page(&huge).is_err());
+        {let c=discovery_cache().lock().unwrap();let kept=c.pages.iter().find(|p|p.session_id==result.session_id).unwrap();assert_eq!(kept.entries[0].description,page.entries[0].description);assert!(discovery_bytes(&c)<=DISCOVERY_BUDGET);}
+        drop(lease);let again=marketplace_discover(&db,"repair checkpoint",1,Some(cfg)).await.unwrap();assert_eq!(again.checked,1);assert_eq!(again.entries.len(),1);server.abort();
     }
 }

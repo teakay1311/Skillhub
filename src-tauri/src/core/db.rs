@@ -394,6 +394,20 @@ pub(crate) fn backup_records(conn: &Connection, key: &str) -> AppResult<HashMap<
 }
 
 impl Database {
+    /// A separate read-only connection pins one WAL snapshot across existing readers.
+    /// No initialization, journal recovery or metadata writes run on this view.
+    pub(crate) fn read_view(&self) -> AppResult<Self> {
+        let root = self.root_path();
+        let conn = Connection::open_with_flags(root.join("skill_manager.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000; BEGIN DEFERRED;")?;
+        Ok(Self {
+            conn: Mutex::new(conn),
+            imports: Mutex::new(HashMap::new()),
+            lifetime: Mutex::new(self.lifetime.lock().unwrap().try_clone()?),
+            library_root: Mutex::new(root),
+        })
+    }
+
     pub fn open(library_root: &Path) -> AppResult<Self> {
         fs::create_dir_all(library_root)?;
         super::sync_migration::migrate_if_needed(library_root)?;
@@ -650,6 +664,7 @@ impl Database {
 
         set_if_missing("schema_version", CURRENT_SCHEMA_VERSION)?;
         set_if_missing("workspace_uuid", &uuid::Uuid::new_v4().to_string())?;
+        set_if_missing("local_device_uuid", &uuid::Uuid::new_v4().to_string())?;
         set_if_missing("storage_root", &library_root.to_string_lossy())?;
         set_if_missing("lang", "Tiếng Việt")?;
         set_if_missing("watch_enabled", "1")?;
@@ -661,7 +676,7 @@ impl Database {
             params![UNGROUPED_UUID, UNGROUPED_NAME, normalize_key(UNGROUPED_NAME), now],
         )?;
 
-        // Seed 4 built-in Agent Registry entries (§16.2)
+        // Seed built-in Agent Registry entries (§16.2)
         let built_in_agents = [
             (
                 "00000000-0000-4000-8000-00000000a001",
@@ -699,6 +714,11 @@ impl Database {
                 params![id, key, name, root, caps],
             )?;
         }
+
+        conn.execute("INSERT OR IGNORE INTO agents (agent_uuid,adapter_key,display_name,global_root,is_custom,detected,ready,capabilities_json)
+            VALUES ('00000000-0000-4000-8000-00000000a005','hermes','Hermes Agent','~/.hermes/skills',0,0,0,'{\"supports_project\":false,\"layout\":\"categorized\"}')", [])?;
+
+        set_if_missing("system_consistency_v1", r#"{"adapter_version":1,"source_preview_version":1,"live_index_version":1}"#)?;
 
         // Seed 4 curated public GitHub repos (§8.1)
         let curated_repos = [
@@ -1324,7 +1344,14 @@ impl Database {
             } else if let Some(sp) = staging {
                 let conn = self.conn.lock().unwrap();
                 let p = PathBuf::from(sp);
-                if matches!(op_type.as_str(), "swap" | "remove") {
+                if op_type=="unlink_alias_v1" {
+                    let (status,payload):(String,String)=conn.query_row("SELECT status,payload_json FROM op_journal WHERE operation_uuid=?1",[op_id],|r|Ok((r.get(0)?,r.get(1)?)))?;
+                    let data:serde_json::Value=serde_json::from_str(&payload).unwrap_or_default();
+                    let workspace:Option<String>=conn.query_row("SELECT value FROM app_meta WHERE key='workspace_uuid'",[],|r|r.get(0)).optional()?;
+                    if data["workspace_uuid"].as_str()!=workspace.as_deref() || crate::services::linked_sources::recover(op_id,&status,&p,&payload).is_err(){
+                        conn.execute("UPDATE op_journal SET status='needs_review' WHERE operation_uuid=?1",[op_id])?;continue;
+                    }
+                } else if matches!(op_type.as_str(), "swap" | "remove") {
                     let (status, payload): (String, String) = conn.query_row(
                         "SELECT status,payload_json FROM op_journal WHERE operation_uuid=?1",
                         params![op_id],

@@ -1,9 +1,10 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { mpGet, mpStatus, mpVisible } from '../../services/mock/marketplaceService';
 import { norm } from '../../services/validation';
 import { Icon } from '../icons/Icon';
 import { Button, IconButton, Muted, Spacer } from '../common/FormControls';
+import { tauriBackend, extractErrorMessage } from '../../services/tauri/tauriBackend';
 import { MarketplaceDetailPane } from './MarketplaceDetailPane';
 
 export const MarketplacePage: React.FC = () => {
@@ -17,8 +18,26 @@ export const MarketplacePage: React.FC = () => {
     mpEnsureCatalog,
     mpFilter,
     mpResetFilter,
+    notify,
   } = useApp();
 
+  const [discovering,setDiscovering]=useState(false);
+  const discoveryEpoch=useRef(0);
+  useEffect(()=>{discoveryEpoch.current++;setDiscovering(false);return()=>{discoveryEpoch.current++;};},[s.backendMeta?.workspaceUuid,s.library,s.mp.q]);
+  const discover=async(page=1,resume=false)=>{
+    const epoch=++discoveryEpoch.current;const query=s.mp.q;setDiscovering(true);
+    try{
+      const result=await tauriBackend.marketplaceDiscover(query,page,resume?s.mp.discoverySessionId:undefined);
+      if(epoch!==discoveryEpoch.current)return;
+      update(st=>{
+        st.mp.discoverySessionId=result.session_id;st.mp.discoveryActive=true;st.mp.discoveryQuery=query;st.mp.discoveryPage=result.page;st.mp.discoveryPaused=result.paused;st.mp.discoveryHasNext=result.has_next_page;
+        st.mp.discoveryMessage=`Đã xác minh ${result.checked}/${result.repos.length} repository ở trang ${page}. ${result.paused?'Còn mục chưa kiểm tra; bấm Tiếp tục.':''} ${result.incomplete?'GitHub báo kết quả tìm kiếm chưa đầy đủ.':''} ${!result.paused&&result.errors.length?'Đã xử lý hết các mục; một số repository không xác minh được. ':''}${result.errors.join('; ')}`;
+        st.mp.discovery=result.entries.map(e=>({key:e.key,entryId:e.entry_id,n:e.name,d:e.description,repo:e.repo,g:e.category,path:e.path,date:e.date,license:e.license,req:e.requirements,rev:e.rev,commitSha:e.commit_sha,md:e.skill_md,files:e.files,risk:e.risk,backendStatus:e.status,statusNote:e.status_note,localSkillUuid:e.local_skill_uuid,packageHash:e.package_hash,contentLoaded:false}));
+        st.mp.limit=20;st.mp.selected=null;
+      });
+    }catch(error){if(epoch===discoveryEpoch.current)notify(extractErrorMessage(error).message);}
+    finally{if(epoch===discoveryEpoch.current)setDiscovering(false);}
+  };
   const m = s.mp;
   const vs = mpVisible(s);
   const selectedSkill = mpGet(s, m.selected);
@@ -30,6 +49,23 @@ export const MarketplacePage: React.FC = () => {
     window.addEventListener('online', online);
     return () => window.removeEventListener('online', online);
   }, [s.productionMode, s.backendMeta?.workspaceUuid, s.library, sourceSchedule]);
+  useEffect(()=>{
+    if(!s.productionMode||m.refreshing)return;
+    const future=m.repos.filter(r=>r.enabled).map(r=>Date.parse(r.nextRefreshAt||'')).filter(t=>Number.isFinite(t)&&t>Date.now());
+    if(!future.length)return;const timer=window.setTimeout(()=>mpEnsureCatalog?.(),Math.min(2_147_000_000,Math.max(250,Math.min(...future)-Date.now()+50)));
+    return()=>window.clearTimeout(timer);
+  },[s.productionMode,s.backendMeta?.workspaceUuid,s.library,sourceSchedule,m.refreshing]);
+  useEffect(() => {
+    if (!s.productionMode || !m.q.trim() || m.discoveryActive) return;
+    let cancelled = false;
+    const query = m.q;
+    const timer = window.setTimeout(() => {
+      void tauriBackend.marketplaceSearchLocal(query).then(keys => {
+        if (!cancelled) update(st => {st.mp.localMatches=keys;st.mp.localQuery=norm(query);});
+      }).catch(() => { /* The current list stays usable on an interrupted search. */ });
+    },150);
+    return () => {cancelled=true;window.clearTimeout(timer);};
+  }, [s.productionMode,s.backendMeta?.workspaceUuid,s.library,m.q,m.catalog,m.discoveryActive]);
   const activeFilter =
     m.category !== 'Tất cả' || m.status !== 'Tất cả' || m.sort !== 'Mặc định';
 
@@ -55,6 +91,7 @@ export const MarketplacePage: React.FC = () => {
               onChange={(e) =>
                 update((st) => {
                   st.mp.q = e.target.value;
+                  st.mp.discoveryActive=false;
                   st.mp.limit = 20;
                   st.mp.selected = null;
                   st.mp.file = '';
@@ -76,6 +113,12 @@ export const MarketplacePage: React.FC = () => {
           />
         </div>
 
+        {s.productionMode?<div className="subbar"><Button label={discovering?'Đang xác minh GitHub…':'Tìm trên GitHub'} disabled={discovering||m.q.trim().length<2} onClick={()=>void discover(1)}/>
+          {m.discoveryActive?<Button label="Danh mục đã lưu" onClick={()=>update(st=>{st.mp.discoveryActive=false;})}/>:null}
+          <Muted>Tìm repository công khai, xác minh SKILL.md; GitHub giới hạn tối đa 1.000 repository cho mỗi truy vấn.</Muted></div>:null}
+        {m.discoveryActive?<div className="mp-notice" role="status"><span>{m.discoveryMessage}</span>
+          {m.discoveryPaused?<Button label="Tiếp tục xác minh" disabled={discovering} onClick={()=>void discover(m.discoveryPage||1,true)}/>:m.discoveryHasNext?<Button label="Trang repository tiếp theo" disabled={discovering} onClick={()=>void discover((m.discoveryPage||1)+1)}/>:null}
+        </div>:null}
         <div className="subbar mp-subbar">
           <strong>Khám phá Skill</strong>
           <Muted>{vs.length} Skill</Muted>
@@ -233,7 +276,7 @@ export const MarketplacePage: React.FC = () => {
             <div className="empty">
               <Icon name={m.catalog.length ? 'search' : 'library'} />
               <strong>
-                {m.catalog.length ? 'Không tìm thấy Skill' : s.productionMode && !s.backendMeta ? 'Đang mở danh mục' : m.repos.length && !m.repos.some(r => r.enabled) ? 'Các nguồn Skill đang tắt' : 'Chưa có danh mục'}
+                {m.discoveryActive&&m.discoveryPaused?'Chưa xác minh xong':m.catalog.length ? 'Không tìm thấy Skill' : s.productionMode && !s.backendMeta ? 'Đang mở danh mục' : m.repos.length && !m.repos.some(r => r.enabled) ? 'Các nguồn Skill đang tắt' : 'Chưa có danh mục'}
               </strong>
               <Muted>
                 {m.catalog.length

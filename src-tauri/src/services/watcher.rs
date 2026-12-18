@@ -67,6 +67,11 @@ impl FileWatcherManager {
             }
         }
 
+        unique_paths.sort_by_key(|p|p.components().count());
+        let mut roots=Vec::<PathBuf>::new();
+        for path in unique_paths {if !roots.iter().any(|parent|path.starts_with(parent)){roots.push(path);}}
+        let unique_paths=roots;
+
         let cb_opt = self.on_change.lock().unwrap().clone();
         let db_clone = Arc::clone(&db);
         let ops_clone = Arc::clone(&ops);

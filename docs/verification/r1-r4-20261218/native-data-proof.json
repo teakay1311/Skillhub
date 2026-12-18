@@ -1,0 +1,39 @@
+{
+  "existing_skills_unchanged": true,
+  "owners_unchanged": true,
+  "consumers_unchanged": true,
+  "groups_unchanged": true,
+  "drafts_unchanged": true,
+  "original_skill_count": 429,
+  "current_skill_count": 430,
+  "new_skills": [
+    [
+      "f5e1ce7c-d1d7-4764-ad7b-ac5074a1e006",
+      "brand-guidelines",
+      "00000000-0000-4000-8000-000000000001",
+      "a4948b44be0d646ab7477b423aa6cb963deba71d0a7374e33d663d5bda9cd099",
+      "active",
+      1
+    ]
+  ],
+  "integrity": [
+    [
+      "ok"
+    ]
+  ],
+  "foreign_key_violations": [],
+  "download_source": {
+    "provider": "GitHub",
+    "repo": "anthropics/skills",
+    "path": "skills/brand-guidelines",
+    "ref": "",
+    "commit_sha": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "rev": "c82f95b",
+    "package_hash": "a4948b44be0d646ab7477b423aa6cb963deba71d0a7374e33d663d5bda9cd099",
+    "upstream_base_hash": "a4948b44be0d646ab7477b423aa6cb963deba71d0a7374e33d663d5bda9cd099",
+    "license": "Unspecified",
+    "requirements": "",
+    "key": "anthropics/skills:skills/brand-guidelines"
+  },
+  "download_has_no_agent_install": true
+}

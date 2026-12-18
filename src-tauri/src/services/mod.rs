@@ -4340,3 +4340,13 @@ mod bench_m1_suite {
 
 #[cfg(test)]
 mod folder_tests;
+
+pub mod linked_sources;
+
+pub mod github_runtime;
+
+#[cfg(test)]
+mod system_consistency_tests;
+
+#[cfg(test)]
+mod discovery_repair_tests;

@@ -1224,6 +1224,9 @@ pub(crate) fn migrate_physical_key_tx(
         "UPDATE OR IGNORE agent_consumers SET physical_key = ?1 WHERE physical_key = ?2",
         params![new_pkey, old_pkey],
     )?;
+    tx.execute("UPDATE observations SET physical_key=?1 WHERE physical_key=?2",params![new_pkey,old_pkey])?;
+    super::scanner::migrate_cached_target(tx,old_pkey,new_pkey)?;
+    tx.execute("INSERT INTO app_meta(key,value) VALUES('needs_rescan','1') ON CONFLICT(key) DO UPDATE SET value='1'",[])?;
     // Step 4: Delete old physical_installations row (and any duplicate consumers left over)
     tx.execute(
         "DELETE FROM physical_installations WHERE physical_key = ?1",
@@ -1240,12 +1243,27 @@ pub fn update_conflict_apply(
     ops: &OperationManager,
     request: UpdateConflictApplyRequest,
 ) -> AppResult<OperationSummaryDto> {
+    update_conflict_apply_reviewed(db,ops,request,None)
+}
+
+pub(crate) fn update_conflict_apply_reviewed(
+    db:&Database,ops:&OperationManager,request:UpdateConflictApplyRequest,
+    reviewed:Option<(super::linked_sources::SourceRequest,String)>,
+)->AppResult<OperationSummaryDto>{
     let _dataset = ops.dataset_lock_sync.try_lock()
         .map_err(|_| AppError::validation("Đang thay đổi dữ liệu bản cài. Vui lòng thử lại."))?;
     if request.targets.is_empty() {
         return Err(AppError::validation("Không có bản cài nào được chọn để cập nhật."));
     }
 
+    if reviewed.is_some() && request.targets.len()!=1 {return Err(AppError::validation("Xác nhận nguồn chỉ áp dụng cho một đích vật lý."));}
+    let verify_reviewed=||->AppResult<()> {
+        if let Some((request,id))=&reviewed {
+            let p=super::linked_sources::validate(db,ops,request,id)?;
+            if request.action!="update" || !p.can_update{return Err(AppError::validation("Chưa lưu Skill vào Thư viện hoặc nguồn không được cấp quyền."));}
+        } Ok(())
+    };
+    verify_reviewed()?;
     let cas = db.cas()?;
     let op_id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
@@ -1260,7 +1278,7 @@ pub fn update_conflict_apply(
         let key_lock = ops.lock_for_physical_key_sync(&t.physical_key);
         let _guard = key_lock.lock().unwrap();
 
-        let (cpath, ownership, prior_owner, skill_name, slug, package_hash) = {
+        let (cpath, ownership, prior_owner, skill_name, slug, package_hash, skill_revision) = {
             let conn = db.conn.lock().unwrap();
             let pi_row: Option<(String, String, Option<String>)> = conn
                 .query_row(
@@ -1281,14 +1299,14 @@ pub fn update_conflict_apply(
                 });
                 continue;
             };
-            let sk_row: Option<(String, String, String)> = conn
+            let sk_row: Option<(String, String, String, i64)> = conn
                 .query_row(
-                    "SELECT display_name, slug, COALESCE(package_hash, '') FROM skills WHERE skill_uuid = ?1 AND state = 'active'",
+                    "SELECT display_name, slug, COALESCE(package_hash, ''), revision FROM skills WHERE skill_uuid = ?1 AND state = 'active'",
                     params![t.skill_uuid],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?,r.get(3)?)),
                 )
                 .optional()?;
-            let Some((dname, slug, phash)) = sk_row else {
+            let Some((dname, slug, phash, revision)) = sk_row else {
                 error_count += 1;
                 rows.push(OperationRowResult {
                     label: cpath.clone(),
@@ -1300,13 +1318,16 @@ pub fn update_conflict_apply(
                 });
                 continue;
             };
-            (cpath, ownership, prior_owner, dname, slug, phash)
+            (cpath, ownership, prior_owner, dname, slug, phash, revision)
         };
 
+        if let Some((r,_))=&reviewed {
+            if r.physical_key!=t.physical_key || r.skill_uuid.as_deref()!=Some(t.skill_uuid.as_str()){return Err(AppError::validation("Xác nhận nguồn không khớp đích cập nhật."));}
+        }
         let target_dir = PathBuf::from(&cpath);
         let (is_prot, _) = is_protected_path(&target_dir, ownership == "protected");
         let protection = super::source_policy::protection_reason(&db.conn.lock().unwrap(), &t.physical_key, &target_dir, &ownership)?;
-        if is_prot || protection.is_some() {
+        if reviewed.is_none() && (is_prot || protection.is_some()) {
             skipped_count += 1;
             rows.push(OperationRowResult {
                 label: skill_name,
@@ -1343,7 +1364,7 @@ pub fn update_conflict_apply(
         }
 
         // AC107: Create durable pre-update backup BEFORE mutating target directory
-        check_live_install(db, &target_dir, &t.physical_key, prior_owner.as_deref())?;
+        if reviewed.is_some(){verify_reviewed()?;}else{check_live_install(db, &target_dir, &t.physical_key, prior_owner.as_deref())?;}
         let backup_path = create_pre_update_backup(db, &uuid::Uuid::new_v4().to_string(), &slug, &target_dir)?;
 
         let parent = target_dir.parent().unwrap_or_else(|| Path::new("/"));
@@ -1377,7 +1398,7 @@ pub fn update_conflict_apply(
             .and_then(|_| {
                 ops.mark_app_write(&target_dir.to_string_lossy());
                 ops.mark_app_write(&stage_dir.to_string_lossy());
-                check_live_install(db, &target_dir, &t.physical_key, prior_owner.as_deref())?;
+                if reviewed.is_some(){verify_reviewed()?;}else{check_live_install(db, &target_dir, &t.physical_key, prior_owner.as_deref())?;}
                 if !db.conn.lock().unwrap().query_row("SELECT EXISTS(SELECT 1 FROM skills WHERE state='active' AND skill_uuid=?1 AND package_hash=?2)",params![t.skill_uuid,package_hash], |r| r.get::<_,bool>(0))? {return Err(AppError::validation("Nguồn cập nhật đã thay đổi."));}
                 // APFS RENAME_SWAP: zero-window atomic replacement (AC25, AC107)
                 atomic_swap_directories(&stage_dir, &target_dir)
@@ -1421,6 +1442,9 @@ pub fn update_conflict_apply(
                 let result = (|| -> AppResult<()> {
                     let mut conn = db.conn.lock().unwrap();
                     let tx = conn.transaction()?;
+                    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM skills WHERE skill_uuid=?1 AND state='active' AND package_hash=?2 AND revision=?3)",params![t.skill_uuid,package_hash,skill_revision],|r|r.get::<_,bool>(0))? {
+                        return Err(AppError::revision_mismatch("Skill Thư viện đã đổi trong lúc cập nhật; đã khôi phục đích cũ."));
+                    }
                     migrate_physical_key_tx(
                         &tx,
                         &t.physical_key,
@@ -1430,7 +1454,7 @@ pub fn update_conflict_apply(
                         Some(&package_hash),
                         Some(&t.skill_uuid),
                         &skill_name,
-                        "managed",
+                        if reviewed.is_some(){"protected"}else{"managed"},
                         "present",
                         "same",
                         "valid",

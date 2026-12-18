@@ -4,7 +4,7 @@ import { scanExternalMP } from './scanService';
 
 export function mpGet(s: AppState, key: string | null | undefined): MarketplaceSkill | undefined {
   if (!key) return undefined;
-  return s.mp.catalog.find((x) => x.key === key);
+  return (s.mp.discoveryActive?s.mp.discovery:undefined)?.find(x=>x.key===key) ?? s.mp.catalog.find((x) => x.key === key);
 }
 
 export function mpIdentity(
@@ -31,23 +31,27 @@ export function mpTrash(s: AppState, p: MarketplaceSkill): SkillItem | undefined
 }
 
 export function mpStatus(s: AppState, p: MarketplaceSkill): string {
-  if (s.productionMode && p.backendStatus) return p.backendStatus;
+  const ephemeral=p.entryId?.startsWith('discovery:');
+  if (s.productionMode && p.backendStatus && !ephemeral) return p.backendStatus;
   const local = mpLocal(s, p);
-  if (local) return local.source?.rev === p.rev ? 'Đã tải' : 'Có cập nhật';
+  if (local) {const same=p.commitSha&&local.source?.commitSha?p.commitSha===local.source.commitSha:local.source?.rev===p.rev;return p.risk==='blocked'||same?'Đã tải':'Có cập nhật';}
   if (mpTrash(s, p)) return 'Trong thùng rác';
   if (scanExternalMP(s, p)) return 'Có trên máy';
+  if(ephemeral && p.risk==='blocked')return 'Bị chặn';
+  if(ephemeral && p.backendStatus==='Có trên máy')return p.backendStatus;
   return 'Chưa tải';
 }
 
 export function mpVisible(s: AppState): MarketplaceSkill[] {
   const m = s.mp;
   const query = norm(m.q);
-  const rows = m.catalog.filter(
+  const matches = s.productionMode && m.localQuery === query && m.localMatches ? new Set(m.localMatches) : null;
+  const rows = (m.discoveryActive ? m.discovery || [] : m.catalog).filter(
     (p) =>
-      m.repos.some((r) => r.repo === p.repo && r.enabled) &&
+      (m.discoveryActive || m.repos.some((r) => r.repo === p.repo && r.enabled)) &&
       (m.category === 'Tất cả' || p.g === m.category) &&
       (m.status === 'Tất cả' || mpStatus(s, p) === m.status) &&
-      norm(p.n + ' ' + p.d + ' ' + p.repo + ' ' + p.md).includes(query),
+      (m.discoveryActive ? true : matches ? matches.has(p.key) : norm(p.n + ' ' + p.d + ' ' + p.repo + ' ' + p.md).includes(query)),
   );
   if (m.sort === 'Tên A–Z') {
     rows.sort((a, b) => a.n.localeCompare(b.n, 'vi'));

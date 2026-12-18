@@ -55,13 +55,17 @@ pub fn remove_orphan_installation_metadata(conn: &rusqlite::Connection, key: &st
 }
 
 pub fn scan_cache_requires_rescan(db: &Database) -> AppResult<bool> {
+    let projected = scan_last_result(db)?;
+    scan_cache_requires_rescan_with(db, projected.as_ref())
+}
+
+pub(crate) fn scan_cache_requires_rescan_with(db: &Database, projected: Option<&ScanRunResultDto>) -> AppResult<bool> {
     let conn = db.conn.lock().unwrap();
     let requirements = scan_cache::current(&conn)?;
     let pending = !requirements.pending.is_empty() || !requirements.dirty_roots.is_empty();
     let flag = conn.prepare("SELECT 1 FROM app_meta WHERE key='needs_rescan' AND value='1'")?.exists([])?;
     let had_scan = conn.prepare("SELECT 1 FROM scan_runs WHERE status IN ('completed','invalidated') LIMIT 1")?.exists([])?;
-    let projected = scan_last_result_conn(&conn)?;
-    Ok(pending || flag || (had_scan && projected.as_ref().is_none_or(|s|
+    Ok(pending || flag || (had_scan && projected.is_none_or(|s|
         s.observations.iter().any(|o| o.state_code == "unknown" && o.content_block_reason.is_some()))))
 }
 
@@ -125,6 +129,7 @@ pub fn scan_start(
     options: ScanStartOptions,
     cancel: Option<&CancelHandle>,
 ) -> AppResult<ScanRunResultDto> {
+    super::agents::invalidate_effective_roots();
     let run_uuid = uuid::Uuid::new_v4().to_string();
     let started_at = Utc::now().to_rfc3339();
     let roots = collect_authorized_scan_roots(
@@ -962,6 +967,9 @@ fn scan_single_root(
                     existing.is_protected = true;
                 }
                 if is_symlink { existing.is_symlink = true; existing.location_type = "symlink".into(); }
+                // An alias may be enumerated before its authorized direct source.
+                // Its entry name must not replace the real package slug or split identical packages.
+                if !is_symlink {existing.slug=slug.clone();}
                 existing.sources.push(binding.clone());
             })
             .or_insert_with(|| DiscoveredPhysical {
@@ -1049,8 +1057,24 @@ fn decode_scan_cache(run_uuid: &str, raw: &str, scope: &str) -> Option<Validated
 
 /// Pure validation shared with the offline maintenance example; never opens or modifies a DB.
 pub fn validated_scan_cache_version(run_uuid: &str, raw: &str, scope: &str) -> Option<u64> {
-    let cache = decode_scan_cache(run_uuid, raw, scope)?;
-    Some(cache.meta["source_bindings_version"].as_u64().unwrap_or(0))
+    use sha2::{Digest, Sha256};
+    use std::sync::{Mutex, OnceLock};
+    static VALIDATED: OnceLock<Mutex<HashMap<[u8; 32], Option<u64>>>> = OnceLock::new();
+    let mut hash = Sha256::new();
+    for input in [run_uuid, raw, scope] {
+        hash.update(input.len().to_le_bytes());
+        hash.update(input.as_bytes());
+    }
+    let key: [u8; 32] = hash.finalize().into();
+    let memo = VALIDATED.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(version) = memo.lock().unwrap().get(&key).copied() { return version; }
+    let version = decode_scan_cache(run_uuid, raw, scope)
+        .map(|cache| cache.meta["source_bindings_version"].as_u64().unwrap_or(0));
+    let mut entries = memo.lock().unwrap();
+    // Pure content-addressed validation, never a cache of filesystem authority.
+    if entries.len() >= 64 { entries.clear(); }
+    entries.insert(key, version);
+    version
 }
 
 // Only the affected run metadata changes. counts_json remains the historical snapshot.
@@ -1158,11 +1182,19 @@ fn current_scan_result(
     let version = meta["source_bindings_version"].as_u64().unwrap_or(0);
     let modern = bindings.is_some();
     let bindings = bindings.unwrap_or_default();
+    // Evaluate each binding once. RootIdentity construction and lstat/canonicalize
+    // used to repeat inside the observation x root x binding loops.
+    let live: Vec<bool> = bindings.iter().map(|b| version < 2 || b.live()).collect();
+    let mut by_location: HashMap<(&str, &str), Vec<usize>> = HashMap::new();
+    for (index, binding) in bindings.iter().enumerate() {
+        by_location.entry((&binding.candidate_id, &binding.physical_key)).or_default().push(index);
+    }
     let requirements = scan_cache::current(conn)?;
     for obs in &mut dto.observations {
         let mut locations = Vec::new();
         let mut readable = false;
         for loc in &obs.locations {
+            let selected = by_location.get(&(obs.candidate_id.as_str(), loc.physical_key.as_str())).map(Vec::as_slice).unwrap_or(&[]);
             if version < 2 && loc.location_type == "symlink" {
                 dto.errors.push(ScanErrorDto { path: loc.path.clone(), reason: "Nguồn liên kết trong kết quả cũ chưa được xác minh. Vui lòng quét lại.".into() });
                 continue;
@@ -1183,11 +1215,12 @@ fn current_scan_result(
                 let path = Path::new(&loc.path);
                 if version < 2 && !crate::core::fs_atomic::readable_skill_source(&root.path, path, &loc.physical_key) { continue; }
                 let identity = if modern {
-                    bindings.iter().any(|b| {
+                    selected.iter().any(|&index| {
+                        let b = &bindings[index];
                         b.candidate_id == obs.candidate_id
                             && b.physical_key == loc.physical_key
                             && b.matches(root)
-                            && (version < 2 || b.live())
+                            && live[index]
                     })
                 } else {
                     loc.agents.contains(&root.agent_name)
@@ -1212,8 +1245,10 @@ fn current_scan_result(
                 if consumer {
                     valid.push(root);
                     readable |= if version >= 2 {
-                        bindings.iter().any(|b| b.candidate_id == obs.candidate_id
-                            && b.physical_key == loc.physical_key && b.matches(root) && !b.is_symlink && b.live())
+                        selected.iter().any(|&index| {
+                            let b = &bindings[index];
+                            b.matches(root) && !b.is_symlink && live[index]
+                        })
                     } else { version == 1 && loc.location_type != "symlink" };
                 }
             }
@@ -1222,11 +1257,7 @@ fn current_scan_result(
                 // Keep it only while the original Agent/consumer still exists.
                 let mut names = Vec::new();
                 let candidates: Vec<(String, String, Option<String>)> = if modern {
-                    bindings
-                        .iter()
-                        .filter(|b| {
-                            b.candidate_id == obs.candidate_id && b.physical_key == loc.physical_key
-                        })
+                    selected.iter().map(|&index| &bindings[index])
                         .map(|b| {
                             (
                                 b.agent_uuid.clone(),
@@ -1294,8 +1325,7 @@ fn current_scan_result(
             next.project = primary.project_path.clone();
             next.tracked = version != 0;
             if version >= 2 {
-                next.source_paths = bindings.iter().filter(|b| b.candidate_id == obs.candidate_id
-                    && b.physical_key == loc.physical_key && valid.iter().any(|r| b.matches(r)) && b.live())
+                next.source_paths = selected.iter().copied().filter(|&index| live[index]).map(|index| &bindings[index]).filter(|b| valid.iter().any(|r| b.matches(r)))
                     .filter_map(|b| b.entry_path.as_ref()).map(|p| p.to_string_lossy().into_owned())
                     .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
             }
@@ -1305,7 +1335,8 @@ fn current_scan_result(
             locations.push(next);
         }
         obs.locations = locations;
-        obs.content_readable = readable && obs.state_code != "sensitive" && obs.state_code != "invalid";
+        let package_invalidated=meta["invalidated_package_candidates"].as_array().is_some_and(|ids|ids.iter().any(|id|id.as_str()==Some(obs.candidate_id.as_str())));
+        obs.content_readable = readable && !package_invalidated && obs.state_code != "sensitive" && obs.state_code != "invalid";
         if !obs.content_readable {
             obs.skill_md.clear(); obs.files.clear(); obs.content_hash = None; obs.description.clear();
             obs.content_block_reason = Some("Nguồn đọc không còn hợp lệ hoặc bị chặn. Vui lòng quét lại.".into());
@@ -1678,4 +1709,26 @@ fn validate_adopt_target(conn: &rusqlite::Connection, id: &str, obs: &ObservedSk
             (if action == "replace" { obs.matched_base_hash.is_some() && hash == obs.matched_base_hash } else { hash == obs.content_hash }) => Ok(()),
         _ => Err(AppError::validation("Skill đích đã thay đổi hoặc không còn active. Vui lòng quét lại.")),
     }
+}
+
+/// Move cached identities in the same transaction as consumers/policies. The old package
+/// body is explicitly invalidated until a scan verifies the new package and groups it again.
+pub(crate) fn migrate_cached_target(conn:&rusqlite::Connection,old:&str,new:&str)->AppResult<()> {
+    let rows={let mut stmt=conn.prepare("SELECT run_uuid,counts_json,scope_json FROM scan_runs WHERE status='completed'")?;
+        let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<Result<Vec<_>,_>>()?;rows};
+    for (id,raw,scope) in rows {
+        let Some(mut cache)=decode_scan_cache(&id,&raw,&scope) else{continue};let mut changed=false;
+        let mut invalid:Vec<String>=serde_json::from_value(cache.meta["invalidated_package_candidates"].clone()).unwrap_or_default();
+        for observation in &mut cache.dto.observations {
+            if observation.locations.iter().any(|l|l.physical_key==old){
+                for l in &mut observation.locations{if l.physical_key==old{l.physical_key=new.into();}}
+                invalid.push(observation.candidate_id.clone());observation.skill_md.clear();observation.files.clear();observation.content_hash=None;observation.content_readable=false;changed=true;
+            }
+        }
+        if changed {
+            if let Some(bindings)=&mut cache.bindings{for binding in bindings.iter_mut(){if binding.physical_key==old{binding.physical_key=new.into();}}cache.meta["source_bindings"]=serde_json::to_value(bindings)?;}
+            invalid.sort();invalid.dedup();cache.meta["invalidated_package_candidates"]=serde_json::to_value(invalid)?;
+            conn.execute("UPDATE scan_runs SET counts_json=?1,scope_json=?2 WHERE run_uuid=?3",params![serde_json::to_string(&cache.dto)?,serde_json::to_string(&cache.meta)?,id])?;
+        }
+    }Ok(())
 }

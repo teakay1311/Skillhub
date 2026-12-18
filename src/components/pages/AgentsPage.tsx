@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import {canScanAgent} from '../../services/agentCapabilities';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { getSkill } from '../../services/mock/libraryService';
 import { SCAN_LABELS, scanState, scanTracked } from '../../services/mock/scanService';
@@ -18,14 +19,13 @@ export const AgentsPage: React.FC = () => {
     scanStart,
   } = useApp();
 
-  useEffect(() => {
-    if (!s.productionMode) return;
-    void tauriBackend
-      .agentsList(true)
-      .then(() => refreshFromBackend())
-      .catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.productionMode]);
+  const [candidates,setCandidates]=useState<{name:string;path:string;bundle_id:string;adapter_key:string|null}[]>([]);
+  const [discovering,setDiscovering]=useState(false);
+  useEffect(()=>{
+    if(!s.productionMode)return;let live=true;
+    void tauriBackend.agentsDiscover().then(rows=>{if(live){setCandidates(rows);void refreshFromBackend();}}).catch(()=>{});
+    return()=>{live=false;};
+  },[s.productionMode,s.backendMeta?.workspaceUuid,s.library]);
 
   const activeAgent = s.agents.find((a) => a.n === s.agent);
 
@@ -84,6 +84,9 @@ export const AgentsPage: React.FC = () => {
           />
         ) : (
           <>
+            {s.productionMode?<Button label={discovering?'Đang phát hiện…':'Phát hiện ứng dụng'} disabled={discovering} icon="refresh" onClick={()=>{
+              setDiscovering(true);void tauriBackend.agentsDiscover().then(rows=>{setCandidates(rows);return refreshFromBackend();}).catch(()=>{}).finally(()=>setDiscovering(false));
+            }}/>:null}
             <Button label="Quét" icon="refresh" onClick={() => scanStart()} />
             <Button
               label="Thêm Agent"
@@ -119,7 +122,7 @@ export const AgentsPage: React.FC = () => {
             label="Phạm vi quét"
             onClick={() =>
               openModal('scanScope', {
-                agents: s.agents.filter((x) => x.found).map((x) => x.n),
+                agents: s.agents.filter((x) => canScanAgent(s,x)).map((x) => x.n),
                 projects: true,
               })
             }
@@ -157,6 +160,7 @@ export const AgentsPage: React.FC = () => {
                       ) : null}
                     </div>
                     <div className="buttons">
+                      {s.productionMode&&r.physicalKey?<Button label="Quản lý nguồn" onClick={()=>openModal('scanSource',{physicalKey:r.physicalKey,agentUuid:r.agentUuid})}/>:null}
                       {inLibrary ? (
                         <Button
                           label={r.status === 'ok' ? 'Chi tiết' : 'Xử lý'}
@@ -240,6 +244,7 @@ export const AgentsPage: React.FC = () => {
               <Spacer />
               <Muted>{s.agents.length} Agent</Muted>
             </div>
+            {candidates.filter(c=>!c.adapter_key&&!s.agents.some(a=>a.isCustom&&a.evidence?.includes(c.path))).map(c=><div className="agentrow" key={c.path}><div className="grow"><strong>{c.name}</strong><Muted>{c.path}</Muted><Muted>Ứng dụng ứng viên · Chưa xác định thư mục Skill</Muted></div><Button label="Cấu hình Agent" onClick={()=>openModal('agentEdit',{name:c.name,path:'',custom:true,applicationPath:c.path})}/></div>)}
             {s.agents.map((a) => (
               <div key={a.n} className="agentrow">
                 <Icon name="terminal" />
@@ -247,7 +252,7 @@ export const AgentsPage: React.FC = () => {
                   <strong>{a.n}</strong>
                   <Muted>{a.path}</Muted>
                   <Muted>
-                    {a.found ? 'Đã nhận diện' : 'Chưa nhận diện'} ·{' '}
+                    {!s.productionMode?(a.found?'Đã nhận diện':'Chưa nhận diện'):a.found ? 'Đã phát hiện ứng dụng / CLI' : a.cliProbeState==='unverified'?'Chưa xác minh CLI'+(a.skillsReadable?' · Có thư mục Skill':''):a.skillsReadable ? 'Có thư mục Skill; chưa thấy ứng dụng / CLI' : 'Chưa phát hiện'} ·{' '}
                     {s.inst.filter((r) => r.agent === a.n).length} bản cài
                   </Muted>
                 </div>

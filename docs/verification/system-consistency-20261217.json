@@ -1,0 +1,99 @@
+{
+  "branch": "codex/system-consistency",
+  "base_commit": "3af38ab",
+  "frontend_tests_passed": 61,
+  "rust_library_tests_passed": 195,
+  "repair_tool_tests_passed": 5,
+  "rust_notes": "Final all-targets run excludes only the unchanged 100 MiB test which passed in the initial full run; explicit live and performance probes run separately.",
+  "reader": {
+    "fixture_skills": 429,
+    "physical_targets": 448,
+    "source_bindings": 2109,
+    "summary_bytes": 1823735,
+    "warm_samples_ms": [
+      205.58016700000002,
+      206.973916,
+      206.97875,
+      206.980333,
+      207.32475
+    ],
+    "warm_p95_ms": 207.32475
+  },
+  "native_qa": {
+    "metrics": {
+      "cold_native_ms": 3521.0,
+      "cold_samples": 1,
+      "input_paint_p95_ms": 69.0,
+      "input_samples": 17,
+      "navigation_paint_max_ms": 47.0,
+      "navigation_samples": 2
+    },
+    "hermes_categorized_skills": 44,
+    "alias_count_before": 317,
+    "alias_count_after": 316,
+    "remaining_direct_agents": 4,
+    "other_alias_preserved": true,
+    "duplicate_source_preserved": true,
+    "durable_backup_matches_pre_update_content": true,
+    "journal_states": [
+      "swap:completed",
+      "unlink_alias_v1:completed"
+    ],
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "timing_scope": "In-app performance.now plus two animation frames; native startup starts at Rust run(), not OS launch. Navigation has only two samples."
+  },
+  "github_live": {
+    "default_source_verified": {
+      "repo": "anthropics/skills",
+      "entries": 20,
+      "live_index_complete": true
+    },
+    "discovery_entries": 28,
+    "discovery_repositories": [
+      "anthropics/skills",
+      "anthropics/claude-plugins-official",
+      "anthropics/financial-services",
+      "anthropics/knowledge-work-plugins",
+      "anthropics/claude-for-legal",
+      "anthropics/defending-code-reference-harness",
+      "anthropics/commerce-agents",
+      "anthropics/cwc-workshops",
+      "anthropics/launch-your-agent",
+      "anthropics/claude-code-playground"
+    ],
+    "discovery_checked_repositories": 1,
+    "discovery_paused": true,
+    "discovery_errors": [],
+    "pinned_commits": [
+      "03ee161f621d745fa84a4b88e935cebdbf446fd3",
+      "c82f95bc9d46711013adb11f692bcd915f559ce0"
+    ],
+    "all_four_live_verified": false,
+    "all_four_limitation": "A separate all-four live attempt received HTTP 429 from raw.githubusercontent.com; retained cache and cooldown. No authentication added.",
+    "fixture_same_commit_before": 131,
+    "fixture_same_commit_after": 566,
+    "fixture_missing_entries_fetched": 435
+  },
+  "qa_isolation_incident": {
+    "cause": "UI helper relaunched the QA bundle after Cmd+Q without its data-dir environment.",
+    "compensated_metadata_rows": 2,
+    "active_library_skills_after": 29,
+    "registered_agents_after": 4,
+    "baseline_checks": {
+      "agents_equal_diagnostic_baseline": true,
+      "skills_by_state_equal_baseline": true,
+      "physical_by_role_presence_equal_baseline": true,
+      "scan_runs_equal_baseline": true,
+      "logs_equal_baseline": true,
+      "catalog_count_commit_source_config_equal_baseline": true,
+      "catalog_metadata_equal_baseline": true,
+      "new_qa_marker_absent": true
+    },
+    "qa_relaunch_guard_tested": true
+  },
+  "qa_bundle_identifier": "com.skillhub.system-consistency.qa",
+  "snapshot_sha256": "514c5afe5ee9102649142d913be78dac760a268f3d4fb9d44891e94100ae67cb",
+  "release_actions_performed": false,
+  "additional_targeted_tree_resume_tests_passed": 1
+}

@@ -1,6 +1,6 @@
 [package]
 name = "skill-manager"
-version = "0.1.4"
+version = "0.1.5"
 description = "Skill Manager Desktop App (V9 2.1)"
 authors = ["Skill Manager"]
 edition = "2021"

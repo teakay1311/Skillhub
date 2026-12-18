@@ -60,6 +60,8 @@ export interface SkillDto {
 }
 
 export interface AgentDto {
+  cli_probe_state?:'detected'|'not_found'|'unverified';
+  app_detected?: boolean; cli_detected?: boolean; skills_readable?: boolean; install_ready?: boolean; evidence?: string[];
   agent_uuid: string;
   adapter_key: string;
   display_name: string;
@@ -149,6 +151,7 @@ export interface ScanRunResultDto {
 }
 
 export interface CatalogRepoDto {
+  needs_live_index?:boolean;
   repo_id: string;
   repo: string;
   enabled: boolean;
@@ -438,7 +441,12 @@ function writeDraft(id: string, fn: () => Promise<void>) {
 
 export const tauriBackend = {
   // 1. Bootstrap & Settings
-  appBootstrap: () => invoke<AppBootstrapDto>('app_bootstrap'),
+  appBootstrap: async () => (await invoke<{data: AppBootstrapDto}>('app_read_state', {request: {sections: [], request_id: 0}})).data,
+  appReadState: (sections: string[], requestId: number) => invoke<{workspace_uuid: string; storage_root: string; dataset_generation: number; request_id: number;startup_elapsed_ms?:number; data: Partial<AppBootstrapDto>}>('app_read_state', {request: {sections, request_id: requestId}}),
+  scanObservationDetail: (runUuid: string, candidateId: string) => invoke<ObservedSkillDto>('scan_observation_detail', {runUuid, candidateId}),
+  marketplaceEntryDetail: (key: string, commit: string,discoverySessionId?:string) => invoke<CatalogEntryDto>('marketplace_entry_detail', {key, commit,discoverySessionId}),
+  marketplaceDiscover: (query:string,page=1,sessionId?:string) => invoke<DiscoveryResult>('marketplace_discover',{query,page,sessionId}),
+  marketplaceSearchLocal: (query: string) => invoke<string[]>('marketplace_search_local', {query}),
   settingsUpdate: (args: { lang?: string; watchEnabled?: boolean }) =>
     invoke<{ lang: string; watch_enabled: boolean }>('settings_update', args),
   settingsMigrateStorage: (newRoot: string) =>
@@ -499,6 +507,9 @@ export const tauriBackend = {
     invoke<OperationSummaryDto>('export_skills', { skillUuids, format, destPath }),
 
   // 4. Agents, Scan, Installer
+  agentsDiscover: () => invoke<{name:string;bundle_id:string;path:string;adapter_key:string|null}[]>('agents_discover'),
+  sourcePreview: (request: SourceRequest) => invoke<SourcePreview>('source_preview',{request}),
+  sourceApply: (request: SourceRequest, planId:string) => invoke<{skill_uuid?:string;error_count?:number;message?:string}>('source_apply',{request,planId}),
   agentsList: (probeCli = true) => invoke<AgentDto[]>('agents_list', { probeCli }),
   agentSave: (input: {
     agent_uuid?: string | null;
@@ -506,7 +517,7 @@ export const tauriBackend = {
     global_root: string;
     supports_project?: boolean;
     project_subdir?: string | null;
-  }) => invoke<AgentDto>('agent_save', { input }),
+  }, applicationPath?:string) => invoke<AgentDto>('agent_save', { input,applicationPath }),
   agentDelete: (agentUuid: string) => invoke<void>('agent_delete', { agentUuid }),
   scanRootAdd: (path: string, scope: 'Global' | 'Project', agentUuid?: string) =>
     invoke<ScanRootDto[]>('scan_root_add', { path, scope, agentUuid }),
@@ -667,3 +678,8 @@ export const tauriBackend = {
     return unlisteners;
   },
 };
+
+export interface SourceRequest {workspace_uuid:string;physical_key:string;action:'adopt'|'update'|'unlink_alias';source_entry_id?:string;skill_uuid?:string}
+export interface SourcePreview {request:SourceRequest;plan_id:string;target:string;old_hash:string;new_hash?:string;owner_skill_uuid?:string;entries:{source_entry_id:string;path:string;agent_uuid:string;agent:string;is_symlink:boolean;read_only:boolean}[];affected_agents:string[];can_adopt:boolean;can_update:boolean;can_unlink:boolean;blocked_reason?:string;selected_agent_still_available:boolean}
+
+export interface DiscoveryResult {session_id:string;entries:CatalogEntryDto[];repos:string[];checked:number;total_repositories:number;page:number;has_next_page:boolean;paused:boolean;incomplete:boolean;errors:string[]}

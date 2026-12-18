@@ -23,6 +23,7 @@ export type MarketplaceRisk = 'none' | 'review' | 'blocked';
 export type CloudNetState = 'ready' | 'offline' | 'quota' | 'expired' | 'error' | 'rate';
 
 export interface SkillSource {
+  commitSha?:string;
   repo: string;
   path: string;
   rev: string;
@@ -73,6 +74,8 @@ export interface InstallRecord {
 }
 
 export interface AgentConfig {
+  cliProbeState?:'detected'|'not_found'|'unverified';
+  appDetected?:boolean;cliDetected?:boolean;skillsReadable?:boolean;installReady?:boolean;evidence?:string[];
   n: string;
   path: string;
   found: boolean;
@@ -84,6 +87,7 @@ export interface AgentConfig {
 }
 
 export interface MarketplaceRepo {
+  needsLiveIndex?:boolean;
   repo: string;
   enabled: boolean;
   state: string;
@@ -97,6 +101,7 @@ export interface MarketplaceRepo {
 }
 
 export interface MarketplaceSkill {
+  contentLoaded?: boolean;
   packageHash?: string | null;
   key: string;
   n: string;
@@ -121,6 +126,12 @@ export interface MarketplaceSkill {
 }
 
 export interface MarketplaceState {
+  discoveryActive?:boolean; discovery?:MarketplaceSkill[]; discoveryQuery?:string;
+  discoverySessionId?:string; discoveryPage?:number; discoveryPaused?:boolean; discoveryHasNext?:boolean; discoveryMessage?:string;
+
+  localMatches?: string[];
+  localQuery?: string;
+  searching?: boolean;
   q: string;
   category: string;
   status: string;
@@ -221,6 +232,7 @@ export interface CloudState {
 }
 
 export interface ObservedLocation {
+  physicalKey?:string;
   sourcePaths?: string[];
   path: string;
   agents: string[];
@@ -232,6 +244,7 @@ export interface ObservedLocation {
 }
 
 export interface ObservedSkill {
+  contentLoaded?: boolean;
   contentReadable?: boolean;
   contentBlockReason?: string | null;
   packageHash?: string | null;
@@ -386,6 +399,7 @@ export type ModalType =
   // 11 Scan Discovery modals
   | 'scanScope'
   | 'scanResults'
+  | 'scanSource'
   | 'scanDetail'
   | 'scanCompare'
   | 'scanRoots'

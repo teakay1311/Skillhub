@@ -1,4 +1,6 @@
+import {canScanAgent} from '../../services/agentCapabilities';
 import React from 'react';
+import {LinkedSourcePanel} from './LinkedSourcePanel';
 import type { ModalType } from '../../types/models';
 import { useApp } from '../../state/AppContext';
 import { clone, cloudPath, generateUUID, norm, scanPath } from '../../services/validation';
@@ -54,6 +56,8 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
   const goBack = () =>
     openModal('scanResults', d.back || { q: '', filter: 'Tất cả', selected: [] });
 
+  if(m==='scanSource') return {title:'Quản lý nguồn liên kết',body:<LinkedSourcePanel physicalKey={d.physicalKey} agentUuid={d.agentUuid}/>,foot:doneBtn};
+
   if (m === 'scanScope') {
     const selectedAgents: string[] = d.agents || [];
     return {
@@ -67,7 +71,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
               label={a.n}
               checked={selectedAgents.includes(a.n)}
               extra={a.path}
-              disabled={!a.found}
+              disabled={!canScanAgent(s,a)}
               onChange={() =>
                 update((st) => {
                   const cur: string[] = st.draft.agents || [];
@@ -189,7 +193,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
 
           {eligible.length ? (
             <OptionRow
-              label="Chọn Skill mới đang hiển thị"
+              label={s.productionMode?"Chọn Skill mới trong kết quả lọc":"Chọn Skill mới đang hiển thị"}
               checked={allEligibleSelected}
               extra={`${selected.length} đã chọn`}
               onChange={() =>
@@ -205,7 +209,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
           <Divider />
 
           {rows.length ? (
-            rows.map((item) => {
+            rows.slice(0,d.limit||50).map((item) => {
               const stCode = scanState(s, item);
               const agents = [
                 ...new Set(item.locations.flatMap((l) => l.agents)),
@@ -287,7 +291,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
                     });
                   } else {
                     openModal('scanScope', {
-                      agents: s.agents.filter((a) => a.found).map((a) => a.n),
+                      agents: s.agents.filter((a) => canScanAgent(s,a)).map((a) => a.n),
                       projects: true,
                     });
                   }
@@ -297,6 +301,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
           )}
 
           <Note>Chỉ thêm bản sao vào thư viện. Không thay đổi file đang cài.</Note>
+          {rows.length>(d.limit||50)?<Button label={`Hiện thêm (${d.limit||50}/${rows.length})`} onClick={()=>update(st=>{st.draft.limit=(st.draft.limit||50)+50;})}/>:null}
         </>
       ),
       foot: (
@@ -352,7 +357,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
       : o.invalid
         ? 'Không hợp lệ: thiếu YAML frontmatter.'
         : stCode === 'readonly'
-          ? 'Nguồn được bảo vệ; không sửa, gỡ hoặc theo liên kết.'
+          ? s.productionMode?'Nguồn được bảo vệ mặc định. Quản lý nguồn để xác minh quyền và xem trước thao tác.':'Nguồn được bảo vệ; không sửa, gỡ hoặc theo liên kết.'
           : 'Vị trí dùng chung chỉ là một bản cài vật lý.');
 
     return {
@@ -376,12 +381,14 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
               </Muted>
               {(l.sourcePaths || []).filter((p) => p !== l.path).map((p) => <Para key={p}>Liên kết: {p}</Para>)}
               <Para>{l.path}</Para>
+              {s.productionMode&&l.tracked&&l.state==='present'?<Button label="Quản lý nguồn này" onClick={()=>openModal('scanSource',{physicalKey:l.physicalKey})}/>:null}
             </div>
           ))}
           <Note>{noteText}</Note>
+
           <Button
             label="Xem SKILL.md"
-            disabled={!contentReadable}
+            disabled={!contentReadable || o.contentLoaded === false}
             icon="file"
             onClick={() =>
               update((st) => {
@@ -517,7 +524,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
         <>
           <Para>Quét đường dẫn chuẩn của Agent và các Project đã đăng ký.</Para>
           {s.agents
-            .filter((a) => a.found)
+            .filter((a) => canScanAgent(s,a))
             .map((a) => (
               <div key={a.n} className="lineitem">
                 <div className="grow">

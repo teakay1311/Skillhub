@@ -129,3 +129,11 @@ it('repeated cache replacement reads the winning cache and keeps the user draft'
   expect(readback).toHaveBeenCalledTimes(1); expect(ref.current.mp.refreshing).toBe(false);
   expect(ref.current.modal).toBe('metadata'); expect(ref.current.draft).toBe(draft);
 });
+
+it('forces one live index for an incomplete snapshot while respecting active rate cooldown',async()=>{
+  const ref=fixture();ref.current.mp.repos[0].nextRefreshAt=new Date(Date.now()+3600_000).toISOString();ref.current.mp.repos[0].needsLiveIndex=true;
+  const request=vi.spyOn(tauriBackend,'marketplaceRefreshIndex').mockResolvedValue([]);
+  expect(await refreshMarketplaceCatalog(ref,async()=>{},()=>{},()=>{})).toBe('updated');expect(request).toHaveBeenCalledTimes(1);
+  const limited=fixture();Object.assign(limited.current.mp.repos[0],{needsLiveIndex:true,lastErrorCode:'RATE_LIMITED',nextRefreshAt:new Date(Date.now()+3600_000).toISOString()});
+  expect(await refreshMarketplaceCatalog(limited,async()=>{},()=>{},()=>{})).toBe('skipped');expect(request).toHaveBeenCalledTimes(1);
+});

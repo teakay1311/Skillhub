@@ -168,8 +168,10 @@ fn seed_respects_custom_repo_ids_disabled_deleted_and_live_empty() {
     seed_catalog(&db, &snapshot).unwrap();
     assert_eq!(
         marketplace_list_entries(&db, "", None, None).unwrap().len(),
-        1
+        bundled().unwrap().repos.iter().find(|r|r.repo==CURATED_REPOS[0]).unwrap().entries.len()
     );
+    // Restore now fills the real bundled floor immediately; a later seed must not overwrite it.
+    assert_eq!(marketplace_list_repos(&db).unwrap().into_iter().find(|r|r.repo==CURATED_REPOS[0]).unwrap().repo_id,"custom-preserved");
     integrity(&db);
 }
 
@@ -365,7 +367,9 @@ async fn server() -> Server {
                 let phase = p.load(Ordering::SeqCst);
                 let sha = phase.to_string().repeat(40);
                 let etag = format!("\"head-{phase}\"");
-                let (status, body) = if path == "/repos/qa/catalog" {
+                let (status, body) = if path.starts_with("/search/repositories?") {
+                    (200,serde_json::json!({"total_count":1,"incomplete_results":false,"items":[{"full_name":"qa/catalog"}]}).to_string())
+                } else if path == "/repos/qa/catalog" {
                     (
                         200,
                         serde_json::json!({"default_branch":"main","license":{"spdx_id":"MIT"}})
@@ -388,7 +392,10 @@ async fn server() -> Server {
                     let mut files = vec![
                         serde_json::json!({"path":"skills/catalog-qa/SKILL.md","type":"blob","sha":"a".repeat(40),"size":80}),
                     ];
-                    if phase > 1 {
+                    if phase==5 {
+                        files=(0..566).map(|i|serde_json::json!({"path":format!("skills/catalog-qa-{i:03}/SKILL.md"),"type":"blob","sha":"a".repeat(40),"size":80})).collect();
+                    }
+                    if phase > 1 && phase!=5 {
                         files.push(serde_json::json!({"path":"skills/catalog-qa/tool.py","type":"blob","sha":"b".repeat(40),"size":10}));
                     }
                     (
@@ -764,7 +771,7 @@ async fn cache_fix_r2_304_rechecks_representation_after_eviction_or_same_commit_
         assert_eq!(entries.iter().filter(|e| e.repo == "qa/catalog").count(), 1);
         assert_eq!(
             current.data_origin.as_deref(),
-            Some(if fallback { "bundled" } else { "live" })
+            Some("live")
         );
         assert!(current.last_checked_at.is_some());
         let requests = server.paths.lock().unwrap();
@@ -1099,4 +1106,43 @@ async fn cache_fix_publication_sql_failure_keeps_old_entries_hash_and_verificati
         old_checked
     );
     integrity(&db);
+}
+
+#[tokio::test]
+async fn system_consistency_legacy_complete_same_commit_still_indexes_live_once(){
+    let server=server().await;let t=tempfile::tempdir().unwrap();let db=Database::open(t.path()).unwrap();let repo=marketplace_add_repo(&db,"qa/catalog").unwrap();
+    marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.unwrap();
+    {let conn=db.conn.lock().unwrap();let mut meta=state(&conn,&repo.repo_id).unwrap();meta.live_index_complete=false;save_state(&conn,&repo.repo_id,&meta).unwrap();}
+    server.paths.lock().unwrap().clear();
+    marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.unwrap();
+    assert!(server.paths.lock().unwrap().iter().any(|p|p.contains("/git/trees/")));
+    assert!(!marketplace_list_repos(&db).unwrap().iter().find(|r|r.repo_id==repo.repo_id).unwrap().needs_live_index);
+    server.paths.lock().unwrap().clear();marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.unwrap();
+    assert!(!server.paths.lock().unwrap().iter().any(|p|p.contains("/git/trees/")));integrity(&db);
+}
+#[tokio::test]
+async fn system_consistency_public_discovery_pins_content_without_subscribing(){
+    let server=server().await;let t=tempfile::tempdir().unwrap();let db=Database::open(t.path()).unwrap();
+    let before=marketplace_list_repos(&db).unwrap().len();let result=marketplace_discover(&db,"system-consistency-catalog-qa",1,Some(server.config.clone())).await.unwrap();
+    assert_eq!(result.checked,1);assert!(!result.paused);assert_eq!(result.entries.len(),1);assert_eq!(result.entries[0].commit_sha,"1".repeat(40));assert!(result.entries[0].skill_md.is_empty());
+    let detail=marketplace_discovery_detail(&db,&result.entries[0].key,&result.entries[0].commit_sha,Some(server.config.clone())).await.unwrap();assert!(detail.skill_md.contains("Safe body"));assert!(detail.files.iter().any(|p|p=="SKILL.md"));
+    assert_eq!(marketplace_list_repos(&db).unwrap().len(),before);assert_eq!(db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM skills",[],|r|r.get::<_,i64>(0)).unwrap(),0);
+    let paths=server.paths.lock().unwrap().len();marketplace_discover(&db,"system-consistency-catalog-qa",1,Some(server.config.clone())).await.unwrap();assert_eq!(server.paths.lock().unwrap().len(),paths);integrity(&db);
+}
+
+#[tokio::test]
+async fn system_consistency_all_candidates_replace_filtered_snapshot_at_same_commit(){
+    let server=server().await;server.phase.store(5,Ordering::SeqCst);
+    let t=tempfile::tempdir().unwrap();let db=Database::open(t.path()).unwrap();let repo=marketplace_add_repo(&db,"qa/catalog").unwrap();
+    {let mut conn=db.conn.lock().unwrap();let tx=conn.transaction().unwrap();
+        let md="---\nname: catalog-qa\ndescription: Catalog QA\n---\n\nSafe body\n";
+        let entries=(0..131).map(|i|entry_from_md(&format!("skills/catalog-qa-{i:03}"),md,vec!["SKILL.md".into()],"MIT",Some("a".repeat(40))).unwrap()).collect::<Vec<_>>();
+        write_entries(&tx,&repo.repo_id,"qa/catalog",&"5".repeat(40),"2000-01-01T00:00:00Z",&entries).unwrap();
+        tx.execute("UPDATE catalog_repos SET indexed_commit=?1,entry_count=131 WHERE repo_id=?2",params!["5".repeat(40),repo.repo_id]).unwrap();
+        let mut meta=CatalogState{origin:"bundled".into(),complete:true,..Default::default()};meta.md_blobs=entries.iter().map(|e|(e.path.clone(),"a".repeat(40))).collect();save_state(&tx,&repo.repo_id,&meta).unwrap();tx.commit().unwrap();
+    }
+    marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.unwrap();
+    let entries=marketplace_list_entries(&db,"",None,Some("qa/catalog")).unwrap();assert_eq!(entries.len(),566);
+    assert_eq!(server.paths.lock().unwrap().iter().filter(|p|p.starts_with("/raw/")).count(),435);
+    assert!(!marketplace_list_repos(&db).unwrap().iter().find(|r|r.repo_id==repo.repo_id).unwrap().needs_live_index);integrity(&db);
 }
