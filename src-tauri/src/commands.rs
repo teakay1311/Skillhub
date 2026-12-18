@@ -95,6 +95,9 @@ impl AppBackendState {
     }
 
     pub fn new(db: Database) -> Self {
+        let permissions=(||->AppResult<()> {let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+            crate::services::scan_cache::remember_permission_changes(&tx)?;tx.commit()?;Ok(())})();
+        if let Err(error)=permissions {let _=db.append_log("source_permissions","Cần quét lại quyền nguồn",&error.title);}
         if let Err(error)=crate::services::catalog_cache::seed_bundled_catalog(&db) {
             let _=db.append_log("catalog_seed","Chưa đọc được danh mục đi kèm ứng dụng",&error.title);
         }
@@ -126,7 +129,7 @@ fn sync_error_status<T>(
     result: AppResult<T>,
 ) -> AppResult<T> {
     let result = crate::services::cloud_sync::record_sync_error(db, result);
-    if result.is_err() {
+    if result.as_ref().is_err_and(|e|e.code!="CANCELLED") {
         if let Ok(status) = svc_sync_status(db) { emit_sync_changed(app, &status); }
     }
     result
@@ -1137,7 +1140,7 @@ pub async fn sync_now(
                 &state.db,
                 &state.ops,
             ).await;
-            if result.is_err() {
+            if result.as_ref().is_err_and(|e|e.code!="CANCELLED") {
                 if let Ok(current) = svc_sync_status(&state.db) {
                     emit_sync_changed(&app, &current);
                 }

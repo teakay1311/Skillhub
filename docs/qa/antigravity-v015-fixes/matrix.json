@@ -1,0 +1,105 @@
+{
+  "base": "61c02e19978f0e09244c796394d17ee968a0682a",
+  "branch": "codex/antigravity-v015-fixes",
+  "issues": {
+    "BUG-01": {
+      "status": "implemented",
+      "verification": "ag_01_trash_and_permanent_delete_converge_in_both_directions"
+    },
+    "BUG-02": {
+      "status": "implemented",
+      "verification": "ag_02_placeholders_wait_then_resume_without_treating_history_as_empty"
+    },
+    "BUG-03": {
+      "status": "implemented",
+      "verification": "ag_03_permission_denial_does_not_set_quota_cooldown; transport rate-limit tests"
+    },
+    "BUG-04": {
+      "status": "implemented",
+      "verification": "ag_04_invalid_project_root_is_denied_without_blocking_valid_roots"
+    },
+    "BUG-05": {
+      "status": "implemented",
+      "verification": "unlink_only_selected_alias_and_report_remaining_route (SQL fault injection); interrupted_swap_and_uninstall_restore_old_package (restart + in-process)"
+    },
+    "BUG-06": {
+      "status": "implemented",
+      "verification": "ag_06_preview_rejects_leaf_and_parent_symlinks; ag_06_preview_rejects_symlinked_hash_prefix_package_and_cas_root"
+    },
+    "BUG-07": {
+      "status": "implemented",
+      "verification": "page_single_flight_and_metadata_limit_keep_last_valid_checkpoint + subtree_failure_resumes_without_refetching_verified_root; 3 lần chạy song song"
+    },
+    "BUG-08": {
+      "status": "implemented",
+      "verification": "ag_08_noop_sync_uses_verified_local_cas_without_reading_remote_zip"
+    },
+    "BUG-09": {
+      "status": "implemented",
+      "verification": "ag_09_recreated_inode_keeps_adopted_ownership_and_consumers; reinstall_missing_preserves_shared_consumers"
+    },
+    "BUG-10": {
+      "status": "implemented",
+      "verification": "ag_10_failed_initialization_can_reopen_without_deleting_database; ag_10_unknown_or_nonempty_unversioned_database_is_preserved"
+    },
+    "BUG-11": {
+      "status": "implemented",
+      "verification": "two_fix_11_full_sync_counts_all_remote_revision_io; upload true/false/error metadata-only; stale context fence; existing immutable tamper test"
+    },
+    "BUG-12": {
+      "status": "implemented",
+      "verification": "ag_12_restore_preserves_dates_and_monotonic_revision; ag_12_legacy_merge_keeps_purged_tombstone_dates_and_does_not_count_it_as_restored; backup roundtrip"
+    },
+    "BUG-13": {
+      "status": "implemented",
+      "verification": "ag_13_duplicate_scan_candidate_never_creates_two_owners; ag_13_replay_and_deleted_group_do_not_create_extra_owners; stale adoption tests"
+    },
+    "BUG-14": {
+      "status": "implemented",
+      "verification": "two_fix_14_nested_agent_names_do_not_reset_source_namespace; two_fix_14_old_permissions_require_rescan_preserving_links_and_grants; 39 completion tests"
+    },
+    "BUG-15": {
+      "status": "implemented",
+      "verification": "ag_15_conflict_restore_limits_unicode_name"
+    },
+    "BUG-16": {
+      "status": "implemented",
+      "verification": "ag_16_inspect_truncated_tree_uses_pinned_non_recursive_fallback; subtree resume test"
+    },
+    "BUG-17": {
+      "status": "implemented",
+      "verification": "cargo check --all-targets; kiểm tra nhánh scheduler + record_sync_error. Chưa giả lập event emitter trên native cho từng mã lỗi."
+    },
+    "BUG-18": {
+      "status": "implemented",
+      "verification": "linked_management_requires_review_and_updates_one_target_preserving_consumers: None và explicit cùng plan_id, apply thành công"
+    },
+    "BUG-19": {
+      "status": "implemented",
+      "verification": "ag_19_metadata_failure_rolls_back_skill_and_search_together; ag_19_unchanged_save_preserves_a_newer_recovery_draft; editor conflict/FTS tests"
+    },
+    "BUG-20": {
+      "status": "implemented",
+      "verification": "ag_20_storage_rejects_configured_hermes_root_without_touching_it; storage move/rollback tests. Volume case-sensitive riêng chưa được mount để thử."
+    },
+    "BUG-21": {
+      "status": "implemented",
+      "verification": "ag_21_missing_empty_backup_directory_is_recreated_safely; ag_21_second_migrator_rechecks_version_after_other_process_finishes; ag_21_legacy_receipt_requires_review_and_preserves_prior_archive; backup retry/move/tamper tests"
+    },
+    "BUG-22": {
+      "status": "implemented",
+      "verification": "Frontend BUG-22 configured Agent test; state-bridge restore request tests"
+    },
+    "BUG-23": {
+      "status": "implemented",
+      "verification": "4 frontend BUG-23 cases; native 404 giữ URL"
+    },
+    "BUG-24": {
+      "status": "implemented",
+      "verification": "Frontend BUG-24 stale success/reject/workspace + active error + delayed connect resolve/reject + Back; native Escape/Back"
+    }
+  },
+  "final_rust": "Final library: 239 passed, 3 ignored, 1 unchanged ZIP test passed earlier/not repeated; examples 4/5 due busy lease, separate default-parallel retry 5/5 passed; explicit release reader passed 231.84ms. See follow-up logs.",
+  "commits": false,
+  "follow_up": "../antigravity-two-fixes/REPORT.md"
+}

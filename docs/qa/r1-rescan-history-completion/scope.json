@@ -1,0 +1,34 @@
+{
+  "baseline_files": 564,
+  "changed_files": [
+    {
+      "path": "src-tauri/src/services/antigravity_regressions.rs",
+      "before_sha256": "3b181b8fd9cc418172b60327ed32e6ca97dd5c6ff9a5dc98e80888b0d5a700af",
+      "after_sha256": "a450cec53ad9641c0699e6fd7919a6262c9f8f5ccc7d8e25424a4e21edb7264e"
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "before_sha256": "0e4d807821c394435dd41636d4f7a285b6921e1943eb15e91e60b578a7374ea4",
+      "after_sha256": "fa741aba378f07a143a0d18f8f6ae494ee1ae91ab4a27d1da8ed4f0e0c93eb23"
+    },
+    {
+      "path": "src-tauri/src/services/source_policy.rs",
+      "before_sha256": "43a8e6cf4a3a898252d2bc2a9ab0410f1ee870a04ad8f443f57e386b3d12ea50",
+      "after_sha256": "953276f23989d617906316afe0daf12a3e7efe29a7777383c678279e08270486"
+    },
+    {
+      "path": "src-tauri/src/services/source_registry.rs",
+      "before_sha256": "5a08e790c6ca7dfd81eddcee0b9446ea57d9c7ff3284ce9278d5ddf2e0fe272b",
+      "after_sha256": "d7be3713048f4be21dea47272f4e975aefdff5a44e5c722ca2beef5c3154beb4"
+    }
+  ],
+  "unchanged_files": 560,
+  "missing_files": [],
+  "previous_qa_unchanged": true,
+  "main_clean": true,
+  "new_feature_schema_dto_dependency_changes": false,
+  "frontend_r2_changed": false,
+  "real_library_agent_icloud_used": false,
+  "native_ui_smoke": false,
+  "commit_merge_push_release": false
+}

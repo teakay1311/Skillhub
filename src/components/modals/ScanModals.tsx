@@ -36,6 +36,7 @@ import type { ModalContentResult } from './CoreModals';
 export function useScanModalContent(m: ModalType): ModalContentResult | null {
   const {
     state: s,
+    getRawState,
     update,
     runBackend,
     nav,
@@ -49,6 +50,9 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
   } = useApp();
 
   const d = s.draft;
+  const workspace=s.backendMeta?.workspaceUuid, root=s.library;
+  const pickerCurrent=()=>{const now=getRawState();return now.draft===d && now.modal===m && now.backendMeta?.workspaceUuid===workspace && now.library===root;};
+  const pickerError=(error:unknown)=>{if(pickerCurrent()) update(st=>{st.draft.err=error instanceof Error?error.message:'Không thể chọn tệp hoặc thư mục. Hãy thử lại.';});};
   const o = s.scan.observed.find((x) => x.key === d.key);
 
   const cancelBtn = <Button label="Hủy" onClick={closeModal} />;
@@ -595,13 +599,14 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
               icon="folder"
               onClick={() => {
                 void tauriBackend.pickDirectory('Chọn thư mục quét').then((picked) => {
+                  if (!pickerCurrent()) return;
                   if (typeof picked === 'string' && picked) {
                     update((st) => {
                       st.draft.path = picked;
                       st.draft.err = '';
                     });
                   }
-                });
+                }).catch(pickerError);
               }}
             />
           ) : null}

@@ -1,0 +1,70 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.20s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 37 tests
+test services::antigravity_regressions::ag_14_personal_names_are_not_protected_roots ... ok
+test services::antigravity_regressions::ag_10_unknown_or_nonempty_unversioned_database_is_preserved ... ok
+test services::antigravity_regressions::ag_10_failed_initialization_can_reopen_without_deleting_database ... ok
+test services::antigravity_regressions::ag_06_preview_rejects_leaf_and_parent_symlinks ... ok
+test services::antigravity_regressions::ag_15_conflict_restore_limits_unicode_name ... ok
+test services::antigravity_regressions::ag_19_metadata_failure_rolls_back_skill_and_search_together ... ok
+test services::antigravity_regressions::ag_21_missing_empty_backup_directory_is_recreated_safely ... ok
+test services::antigravity_regressions::ag_19_unchanged_save_preserves_a_newer_recovery_draft ... ok
+test services::antigravity_regressions::r1_final_history_reader_12_skills_2_categories_8_scans ... ignored, Controlled release-mode historical reader benchmark; run explicitly
+test services::antigravity_regressions::ag_06_preview_rejects_symlinked_hash_prefix_package_and_cas_root ... ok
+test services::antigravity_regressions::ag_13_duplicate_scan_candidate_never_creates_two_owners ... ok
+R1_EVIDENCE mode=valid projected_protected=false
+test services::antigravity_regressions::ag_04_invalid_project_root_is_denied_without_blocking_valid_roots ... ok
+test services::antigravity_regressions::ag_09_recreated_inode_keeps_adopted_ownership_and_consumers ... ok
+R1_FINAL_CONTROL personal_only two scans pending=[0,0]
+test services::antigravity_regressions::r1_final_control_personal_only_repeated_scan_clears_pending ... ok
+test services::antigravity_regressions::ag_13_replay_and_deleted_group_do_not_create_extra_owners ... ok
+R1_FINAL_HISTORY historical_protected=false projection_ownership=unmanaged projection_tracked=false
+R1_FINAL_SHARED round=1 ownership=protected location_type=plugin pending={}
+test services::antigravity_regressions::r1_final_removed_hermes_category_projection_keeps_proven_namespace ... ok
+R1_FINAL_SHARED round=2 ownership=protected location_type=plugin pending={}
+R1_EVIDENCE mode=registry_missing projected_protected=false
+test services::antigravity_regressions::r1_final_shared_context_fresh_scan_must_not_recreate_permission_pending ... ok
+R1_SHARED_ORDER ids=1 location_type=personal pending=0 protected=true
+test services::antigravity_regressions::r1_final_successful_scan_supersedes_old_protected_evidence_without_restoring_grants ... ok
+test services::antigravity_regressions::r1r2_hermes_categories_keep_parent_context ... ok
+nested root "/private/var/folders/wt/rwss5xtd2wn2zlcfvz_wk5wc0000gn/T/.tmpbSTHCD/.codex/worktrees/review/skills/.claude/plugins/opencode/skills": path_protected=true; observed_ownership=protected; state=readonly
+R1_EVIDENCE mode=registry_malformed projected_protected=true
+nested protected source: adopt ok=0 errors=0
+plugin uninstall after adoption: ok=0 skipped=1 source_still_exists=true
+R1_SHARED_ORDER ids=2 location_type=plugin pending=0 protected=true
+test services::antigravity_regressions::r1r2_nested_worktree_skill_repo_keeps_actual_plugin_protected ... ok
+REVIEW_READY root_read_only=true agent_install_ready=false
+test services::antigravity_regressions::residual_agent_readiness_agrees_with_protected_declared_root ... ok
+R1_SHARED_ORDER ids=2 location_type=plugin pending=0 protected=true
+R1_EVIDENCE mode=registry_future projected_protected=true
+test services::antigravity_regressions::r1_final_shared_partial_scan_and_binding_order_keep_protection ... ok
+REVIEW_CUSTOM_ROOT location=.hermes/skills roots_personal=true observed=unmanaged has_writable=true
+R1_EVIDENCE mode=registry_unresolved projected_protected=true
+REVIEW_CUSTOM_ROOT location=custom-personal-skills roots_personal=true observed=unmanaged has_writable=true
+test services::antigravity_regressions::residual_custom_hermes_context_is_not_replaced_by_payload ... ok
+test services::antigravity_regressions::r1_final_persisted_pending_reopen_partial_cancel_and_watcher_fence ... ok
+R1_EVIDENCE mode=registry_read_only projected_protected=true
+test services::antigravity_regressions::ag_20_storage_rejects_configured_hermes_root_without_touching_it ... ok
+test services::antigravity_regressions::residual_history_requires_unique_categorized_parent_evidence ... ok
+test services::antigravity_regressions::two_fix_14_nested_agent_names_do_not_reset_source_namespace ... ok
+R1_EVIDENCE mode=policy_read_only projected_protected=true
+test services::antigravity_regressions::residual_custom_source_preview_adopt_edit_update_and_protected_context ... ok
+test services::antigravity_regressions::residual_scope_install_restore_keeps_global_blocked_and_project_exact ... ok
+R1_EVIDENCE mode=policy_future projected_protected=true
+R1_EVIDENCE mode=policy_empty projected_protected=false
+R1_EVIDENCE mode=no_capability projected_protected=true
+R1_EVIDENCE mode=new_inode projected_protected=true
+test services::antigravity_regressions::two_fix_14_old_permissions_require_rescan_preserving_links_and_grants ... ok
+test services::antigravity_regressions::r1r2_legacy_rescan_faults_rollback_all_linked_metadata ... ok
+R1_EVIDENCE mode=protected_current projected_protected=true
+test services::antigravity_regressions::r1_final_history_projection_preserves_registry_policy_and_unknown_guards ... ok
+test services::antigravity_regressions::r1r2_mixed_batches_keep_protected_and_process_personal ... ok
+test services::antigravity_regressions::r1r2_route_and_context_matrix ... ok
+R1_HISTORY_COUNTS fast=Counts { calls: 1, missing: 0, walks: 0, rows: 0 } phases=[Counts { calls: 1, missing: 2, walks: 1, rows: 1 }, Counts { calls: 1, missing: 2, walks: 1, rows: 1 }]
+test services::antigravity_regressions::r1_final_history_reader_has_one_walk_per_phase_and_zero_writes ... ok
+test services::antigravity_regressions::ag_12_restore_preserves_dates_and_monotonic_revision ... ok
+test services::antigravity_regressions::residual_legacy_context_pending_without_cache_and_transaction_faults ... ok
+
+test result: ok. 36 passed; 0 failed; 1 ignored; 0 measured; 231 filtered out; finished in 1.08s
+

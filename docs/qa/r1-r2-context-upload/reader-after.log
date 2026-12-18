@@ -1,0 +1,16 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `release` profile [optimized] target(s) in 26.51s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/release/deps/skill_manager_lib-e7ee41d80c7fc8d3)
+
+running 1 test
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+READER_429_448_2109 samples_ms=[230.259583, 230.867583, 232.531084, 234.653333, 241.487709] p95_ms=241.487709
+test services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 250 filtered out; finished in 2.28s
+

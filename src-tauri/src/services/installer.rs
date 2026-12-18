@@ -22,7 +22,7 @@ use crate::core::models::{
     MAX_BATCH_TARGETS, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEPTH, MAX_PACKAGE_FILES,
 };
 use crate::core::ops::{CancelHandle, OperationManager};
-use crate::services::agents::{is_protected_path, project_subdir_for_adapter};
+use crate::services::agents::{project_subdir_for_adapter};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstallTargetSpec {
@@ -334,7 +334,7 @@ pub(crate) fn install_plan_pairs(
             ("blocked_conflict".to_string(), format!("Nhiều gói khác nội dung cùng dùng thư mục '{}'.", sk.slug))
         } else {
             // LIVE DISK PREFLIGHT (Invariant #5, AC105)
-            let live = evaluate_live_target(&target_dir, &sk.package_hash);
+            let live = evaluate_live_target(&target_dir, &sk.package_hash, root_dir);
             if live.0 == "install" {
                 match missing_install(db, &target_dir, &sk.skill_uuid) {
                     Ok(_) => live,
@@ -422,9 +422,9 @@ pub(crate) fn install_plan_pairs(
     })
 }
 
-fn evaluate_live_target(target_dir: &Path, expected_hash: &str) -> (String, String) {
-    let (is_protected, _) = is_protected_path(target_dir, false);
-    if is_protected {
+fn evaluate_live_target(target_dir: &Path, expected_hash: &str, authorized_root:&Path) -> (String, String) {
+    let (is_protected, _) = super::agents::live_path_guard(target_dir);
+    if is_protected || super::agents::source_root_namespace(authorized_root,false).0 {
         return (
             "blocked_protected".into(),
             "Thư mục đích là hệ thống hoặc chỉ đọc (protected).".into(),
@@ -555,6 +555,8 @@ pub(crate) fn apply_reviewed_pairs(
         )?;
     }
 
+    let _journal=JournalScope(db,op_id.clone());
+
     // Group rows by physical_key so shared targets are written once and all consumers recorded
     let mut by_pkey: BTreeMap<String, Vec<PlanRowDto>> = BTreeMap::new();
     for r in plan.rows {
@@ -604,7 +606,7 @@ pub(crate) fn apply_reviewed_pairs(
             if primary.action == "blocked_conflict" {
                 (primary.action.clone(), primary.reason.clone())
             } else {
-                evaluate_live_target(&target_dir, &primary.package_hash)
+                evaluate_live_target(&target_dir, &primary.package_hash, target_dir.parent().unwrap_or_else(||Path::new("/")))
             };
 
         match live_action.as_str() {
@@ -754,8 +756,8 @@ pub(crate) fn apply_reviewed_pairs(
                 let preserved_ownership = {
                     let conn = db.conn.lock().unwrap();
                     conn.query_row(
-                        "SELECT ownership FROM physical_installations WHERE physical_key = ?1",
-                        params![actual_pkey],
+                        "SELECT ownership FROM physical_installations WHERE physical_key = ?1 OR canonical_path=?2 ORDER BY physical_key=?1 DESC LIMIT 1",
+                        params![actual_pkey,target_dir.to_string_lossy()],
                         |r| r.get::<_, String>(0),
                     )
                     .optional()?
@@ -917,6 +919,11 @@ fn upsert_installed_records(
         migrate_physical_key_tx(&conn, old_key, physical_key, &canonical_str, &dev_ino,
             Some(package_hash), Some(skill_uuid), skill_name, ownership, "present", "same", "valid", &now)?;
     } else {
+        let previous:Option<(String,String,Option<String>,Option<String>)>=conn.query_row("SELECT physical_key,ownership,owner_skill_uuid,observed_hash FROM physical_installations WHERE canonical_path=?1 AND physical_key!=?2 AND presence='present'",params![canonical_str,physical_key],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+        if let Some((old,role,owner,hash))=previous {
+            if owner.as_deref().is_some_and(|id|id!=skill_uuid) || hash.as_deref()!=Some(package_hash) || role=="protected" {return Err(AppError::revision_mismatch("Chủ sở hữu hoặc nội dung đã thay đổi. Hãy quét lại."));}
+            migrate_physical_key_tx(&conn,&old,physical_key,&canonical_str,&dev_ino,Some(package_hash),owner.as_deref().or(Some(skill_uuid)),skill_name,&role,"present","same","valid",&now)?;
+        }
         if conn.query_row(
             "SELECT EXISTS(SELECT 1 FROM physical_installations WHERE canonical_path=?1 AND presence='missing')",
             params![canonical_str], |r| r.get::<_, bool>(0),
@@ -1034,6 +1041,32 @@ fn check_consumer_roots(db: &Database, path: &Path, key: &str, require_all: bool
         return Err(AppError::validation("Thư mục Agent đã thay đổi. Hãy quét lại trước khi tiếp tục."));
     }
     Ok(())
+}
+
+// Scope guard closes only the caller's record. Failed recovery retains needs_review.
+pub(super) struct JournalScope<'a>(pub &'a Database,pub String);
+impl JournalScope<'_> {
+    // Only after a failed atomic rename, or a completed and verified rollback/cleanup.
+    pub(super) fn fail_settled(&self)->AppResult<()> {
+        self.0.conn.lock().unwrap().execute("UPDATE op_journal SET status='failed',ended_at=?2 WHERE operation_uuid=?1 AND status='running'",params![self.1,Utc::now().to_rfc3339()])?;Ok(())
+    }
+}
+impl Drop for JournalScope<'_> {
+    fn drop(&mut self) {
+        let _=(||->AppResult<()> {
+            let conn=self.0.conn.lock().unwrap();
+            let row:Option<(String,String,Option<String>,String)>=conn.query_row("SELECT op_type,status,staging_path,payload_json FROM op_journal WHERE operation_uuid=?1 AND status IN ('running','cleanup')",[&self.1],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional()?;
+            let Some((kind,status,stage,payload))=row else{return Ok(())};
+            let recovered=match (kind.as_str(),stage.as_deref()) {
+                ("swap"|"remove",Some(stage))=>Database::recover_mutation(&self.1,&kind,&status,Path::new(stage),&payload),
+                ("unlink_alias_v1",Some(stage))=>super::linked_sources::recover(&self.1,&status,Path::new(stage),&payload),
+                ("install_apply",_)=>Ok(()),
+                _=>return Ok(())
+            };
+            conn.execute("UPDATE op_journal SET status=?1,ended_at=?2 WHERE operation_uuid=?3",params![if recovered.is_ok(){if status=="cleanup"{"completed"}else if kind=="install_apply"{"failed"}else{"rolled_back"}}else{"needs_review"},Utc::now().to_rfc3339(),self.1])?;
+            Ok(())
+        })();
+    }
 }
 
 // A running record means that the SQLite mutation has not committed yet.
@@ -1264,6 +1297,8 @@ pub(crate) fn update_conflict_apply_reviewed(
         } Ok(())
     };
     verify_reviewed()?;
+    let reviewed=reviewed.map(|(r,id)|super::linked_sources::validate(db,ops,&r,&id).map(|p|(p.request,id))).transpose()?;
+    let verify_reviewed=||->AppResult<()> {if let Some((r,id))=&reviewed {let p=super::linked_sources::validate(db,ops,r,id)?;if !p.can_update{return Err(AppError::revision_mismatch("Nguồn đã thay đổi."));}} Ok(())};
     let cas = db.cas()?;
     let op_id = uuid::Uuid::new_v4().to_string();
     let now = Utc::now().to_rfc3339();
@@ -1325,7 +1360,7 @@ pub(crate) fn update_conflict_apply_reviewed(
             if r.physical_key!=t.physical_key || r.skill_uuid.as_deref()!=Some(t.skill_uuid.as_str()){return Err(AppError::validation("Xác nhận nguồn không khớp đích cập nhật."));}
         }
         let target_dir = PathBuf::from(&cpath);
-        let (is_prot, _) = is_protected_path(&target_dir, ownership == "protected");
+        let is_prot=ownership=="protected" || super::agents::live_path_guard(&target_dir).0;
         let protection = super::source_policy::protection_reason(&db.conn.lock().unwrap(), &t.physical_key, &target_dir, &ownership)?;
         if reviewed.is_none() && (is_prot || protection.is_some()) {
             skipped_count += 1;
@@ -1378,6 +1413,7 @@ pub(crate) fn update_conflict_apply_reviewed(
             &stage_dir,
             Some(&package_hash),
         )?;
+        let _journal=JournalScope(db,mutation.clone());
         ops.mark_app_write(&stage_dir.to_string_lossy());
         let cas_pkg = cas.package_dir(&package_hash);
 
@@ -1492,7 +1528,7 @@ pub(crate) fn update_conflict_apply_reviewed(
                 });
             }
             Err(e) => {
-                let _ = fs::remove_dir_all(&stage_dir);
+                if fs::remove_dir_all(&stage_dir).is_ok() || matches!(fs::symlink_metadata(&stage_dir),Err(e) if e.kind()==std::io::ErrorKind::NotFound) {_journal.fail_settled()?;}
                 error_count += 1;
                 rows.push(OperationRowResult {
                     label: skill_name,
@@ -1576,7 +1612,7 @@ pub fn uninstall_apply(
         };
 
         let target_dir = PathBuf::from(&cpath);
-        let (is_prot, _) = is_protected_path(&target_dir, ownership == "protected");
+        let is_prot=ownership=="protected" || super::agents::live_path_guard(&target_dir).0;
         let protection = super::source_policy::protection_reason(&db.conn.lock().unwrap(), &t.physical_key, &target_dir, &ownership)?;
         if is_prot || protection.is_some() {
             skipped_count += 1;
@@ -1601,6 +1637,7 @@ pub fn uninstall_apply(
         let mutation = uuid::Uuid::new_v4().to_string();
         let pending = target_dir.with_file_name(format!(".skillhub-remove-{mutation}"));
         let mut moved = false;
+        let _journal=JournalScope(db,mutation.clone());
         // Refuse removing symlinks blindly
         if target_dir.try_exists()? || target_dir.is_symlink() {
             let sym = fs::symlink_metadata(&target_dir)?;
@@ -1623,6 +1660,7 @@ pub fn uninstall_apply(
             begin_mutation(db, "remove", &mutation, &target_dir, &pending, None)?;
             ops.mark_app_write(&pending.to_string_lossy());
             if let Err(e) = atomic_publish_no_replace(&target_dir, &pending) {
+                _journal.fail_settled()?;
                 error_count += 1;
                 rows.push(OperationRowResult {
                     label: snap_name,
@@ -1721,6 +1759,7 @@ mod journal_regressions {
     use super::*;
     #[test]
     fn interrupted_swap_and_uninstall_restore_old_package() {
+        for in_process in [false,true] {
         let tmp = tempfile::tempdir().unwrap();
         let db = Database::open(tmp.path()).unwrap();
         let parent = tmp.path().canonicalize().unwrap();
@@ -1738,7 +1777,8 @@ mod journal_regressions {
         let new = inspect_package_dir(&stage, false).unwrap().package_hash;
         begin_mutation(&db, "swap", &id, &live, &stage, Some(&new)).unwrap();
         atomic_swap_directories(&stage, &live).unwrap();
-        db.recover_interrupted_journal().unwrap();
+        if in_process {drop(JournalScope(&db,id.clone()));}else{db.recover_interrupted_journal().unwrap();}
+        super::super::linked_sources::require_settled_journal(&db).unwrap();
         assert!(!stage.exists());
         assert!(fs::read_to_string(live.join("SKILL.md"))
             .unwrap()
@@ -1747,8 +1787,10 @@ mod journal_regressions {
         let pending = parent.join(format!(".skillhub-remove-{id}"));
         begin_mutation(&db, "remove", &id, &live, &pending, None).unwrap();
         fs::rename(&live, &pending).unwrap();
-        db.recover_interrupted_journal().unwrap();
+        if in_process {drop(JournalScope(&db,id.clone()));}else{db.recover_interrupted_journal().unwrap();}
+        super::super::linked_sources::require_settled_journal(&db).unwrap();
         assert!(live.is_dir() && !pending.exists());
+        }
     }
 }
 

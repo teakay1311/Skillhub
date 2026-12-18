@@ -60,6 +60,8 @@ pub struct Epoch {
 pub struct FolderClient {
     pub root: PathBuf,
     pub descriptor: StoreDescriptor,
+    revisions: Arc<std::sync::Mutex<std::collections::HashMap<String,(String,CloudRevisionDoc)>>>,
+    #[cfg(test)] pub(super) read_counts:Arc<std::sync::Mutex<(usize,usize)>>,
 }
 
 pub fn empty_manifest() -> CloudManifest {
@@ -128,6 +130,40 @@ fn owned_path(root: &Path, relative: &str) -> AppResult<PathBuf> {
     Ok(path)
 }
 
+fn upload_epoch_error(error:AppError)->AppError {if error.code=="REVISION_MISMATCH"{AppError::cancelled()}else{error}}
+
+#[cfg(test)]
+pub(super) mod upload_test_hooks {
+    use std::{collections::HashMap,path::{Path,PathBuf},sync::{Arc,Mutex,OnceLock}};
+    type Hook=Arc<dyn Fn(&str,&Path)+Send+Sync>;
+    type FlagHook=Arc<dyn Fn(&Path)->crate::core::error::AppResult<Option<bool>>+Send+Sync>;
+    static FLAGS:OnceLock<Mutex<HashMap<PathBuf,FlagHook>>>=OnceLock::new();
+    pub struct FlagGuard(PathBuf);
+    impl Drop for FlagGuard {fn drop(&mut self){FLAGS.get_or_init(Default::default).lock().unwrap().remove(&self.0);}}
+    pub fn flags(root:&Path,hook:impl Fn(&Path)->crate::core::error::AppResult<Option<bool>>+Send+Sync+'static)->FlagGuard {
+        FLAGS.get_or_init(Default::default).lock().unwrap().insert(root.to_owned(),Arc::new(hook));FlagGuard(root.to_owned())
+    }
+    pub fn flag(root:&Path,path:&Path)->Option<crate::core::error::AppResult<Option<bool>>> {
+        let hook=FLAGS.get_or_init(Default::default).lock().unwrap().get(root).cloned();hook.map(|hook|hook(path))
+    }
+    static HOOKS:OnceLock<Mutex<HashMap<PathBuf,Hook>>>=OnceLock::new();
+    pub struct Guard(PathBuf);
+    impl Drop for Guard {fn drop(&mut self){HOOKS.get_or_init(Default::default).lock().unwrap().remove(&self.0);}}
+    pub fn install(root:&Path,hook:impl Fn(&str,&Path)+Send+Sync+'static)->Guard {
+        HOOKS.get_or_init(Default::default).lock().unwrap().insert(root.to_owned(),Arc::new(hook));Guard(root.to_owned())
+    }
+    pub fn run(root:&Path,phase:&str,path:&Path) {let hook=HOOKS.get_or_init(Default::default).lock().unwrap().get(root).cloned();if let Some(hook)=hook{hook(phase,path);}}
+}
+
+#[cfg(test)]
+pub(super) mod payload_metrics {
+    use std::{collections::HashMap,path::{Path,PathBuf},sync::{Mutex,OnceLock}};
+    static COUNTS:OnceLock<Mutex<HashMap<PathBuf,(usize,usize,usize)>>>=OnceLock::new();
+    pub fn reset(root:&Path) {COUNTS.get_or_init(Default::default).lock().unwrap().insert(root.to_owned(),(0,0,0));}
+    pub fn take(root:&Path)->(usize,usize,usize) {COUNTS.get_or_init(Default::default).lock().unwrap().remove(root).unwrap()}
+    pub fn add(root:&Path,read:usize,parse:usize,zip:usize) {if let Some(c)=COUNTS.get_or_init(Default::default).lock().unwrap().get_mut(root){c.0+=read;c.1+=parse;c.2+=zip;}}
+}
+
 fn read(root: &Path, relative: &str) -> AppResult<Vec<u8>> {
     let path = owned_path(root, relative)?;
     native::coordinated(&path, false, |actual| {
@@ -144,6 +180,7 @@ fn read(root: &Path, relative: &str) -> AppResult<Vec<u8>> {
         if bytes.len() as u64 > MAX_PACKAGE_BYTES {
             return Err(AppError::validation("Tệp đồng bộ vượt giới hạn 100 MiB."));
         }
+        #[cfg(test)] if relative.contains("/revisions/rev-") {payload_metrics::add(root,1,0,0);}
         Ok(bytes)
     })
 }
@@ -228,7 +265,7 @@ impl FolderClient {
                 ));
             }
         }
-        Ok(Self { root, descriptor })
+        Ok(Self { root, descriptor, revisions:Default::default(), #[cfg(test)] read_counts:Default::default() })
     }
 
     pub fn active_epoch(&self) -> AppResult<Epoch> {
@@ -244,13 +281,15 @@ impl FolderClient {
         if dir.is_dir() {
             for entry in fs::read_dir(dir)? {
                 let entry = entry?;
-                let name = entry.file_name().to_string_lossy().into_owned();
+                let physical = entry.file_name().to_string_lossy().into_owned();
+                let name=physical.strip_prefix('.').and_then(|s|s.strip_suffix(".icloud")).unwrap_or(&physical).to_owned();
                 let Some(id) = name.strip_suffix(".json") else {
                     continue;
                 };
                 if Uuid::parse_str(id).is_err() {
                     continue;
                 }
+                if name!=physical {let logical=owned_path(&self.root,&format!("resets/{name}"))?;if !logical.is_file(){native::request_download(&logical)?;return Err(native::waiting("Đang tải dấu đặt lại kho."));}}
                 let marker: CloudResetMarker =
                     serde_json::from_slice(&read(&self.root, &format!("resets/{name}"))?)?;
                 if marker.schema_version != 1
@@ -315,9 +354,12 @@ impl FolderClient {
         Err(native::waiting("iCloud chưa sẵn sàng."))
     }
 
-    fn list_sync(&self) -> AppResult<Vec<RemoteFileItem>> {
+    fn list_sync(&self) -> AppResult<Vec<RemoteFileItem>> {self.list_sync_mode(true)}
+    fn list_sync_mode(&self, verify:bool) -> AppResult<Vec<RemoteFileItem>> {
         let epoch = self.active_epoch()?;
         // Missing initial publication is delayed delivery, never an empty store.
+        if verify {
+        #[cfg(test)] payload_metrics::add(&self.root,0,1,0);
         let genesis: CloudRevisionDoc = serde_json::from_slice(&read(
             &self.root,
             &format!(
@@ -337,6 +379,7 @@ impl FolderClient {
         {
             return Err(AppError::validation("Phiên bản khởi tạo kho không hợp lệ."));
         }
+        }
         let mut files = Vec::new();
         for (dir, prefix, suffix) in [("packages", "pkg-", ".zip"), ("revisions", "rev-", ".json")]
         {
@@ -347,7 +390,8 @@ impl FolderClient {
             }
             for entry in fs::read_dir(path)? {
                 let entry = entry?;
-                let name = entry.file_name().to_string_lossy().into_owned();
+                let physical = entry.file_name().to_string_lossy().into_owned();
+                let name=physical.strip_prefix('.').and_then(|s|s.strip_suffix(".icloud")).unwrap_or(&physical).to_owned();
                 let Some(id) = name
                     .strip_prefix(prefix)
                     .and_then(|s| s.strip_suffix(suffix))
@@ -364,6 +408,8 @@ impl FolderClient {
                 }
                 let file_id = format!("{relative}/{name}");
                 let path = owned_path(&self.root, &file_id)?;
+                if name!=physical && !path.is_file(){native::request_download(&path)?;return Err(native::waiting("Đang tải lịch sử hoặc gói Skill từ iCloud."));}
+                if files.iter().any(|f:&RemoteFileItem|f.id==file_id){continue;}
                 let m = fs::symlink_metadata(path)?;
                 if !m.is_file() {
                     return Err(AppError::validation("Tệp trong kho đã bị thay thế."));
@@ -393,7 +439,8 @@ impl FolderClient {
                     .map(str::to_owned)
             })
             .collect();
-        for item in files.iter().filter(|f| f.name.starts_with("rev-")) {
+        if verify {for item in files.iter().filter(|f| f.name.starts_with("rev-")) {
+            #[cfg(test)] payload_metrics::add(&self.root,0,1,0);
             let revision: CloudRevisionDoc = serde_json::from_slice(&read(&self.root, &item.id)?)?;
             if revision.dataset_uuid != self.descriptor.store_uuid
                 || revision.dataset_epoch != epoch.number
@@ -430,6 +477,7 @@ impl FolderClient {
                 }
             }
         }
+        }
         if epoch.number > 1 {
             files.push(RemoteFileItem {
                 id: format!("resets/{}.json", epoch.uuid),
@@ -443,6 +491,23 @@ impl FolderClient {
     pub async fn list_files(&self) -> AppResult<Vec<RemoteFileItem>> {
         self.io(|c, _| c.list_sync()).await
     }
+    /// Metadata only: content validation is performed once per revision by verified_remote.
+    pub(super) async fn list_metadata(&self)->AppResult<Vec<RemoteFileItem>> {self.io(|c,_|c.list_sync_mode(false)).await}
+    pub(super) async fn revision(&self,id:&str)->AppResult<CloudRevisionDoc> {
+        use sha2::{Digest,Sha256};
+        let bytes=self.download_bytes(id).await?;
+        let hash=hex::encode(Sha256::digest(&bytes));
+        #[cfg(test)] {self.read_counts.lock().unwrap().0+=1;}
+        if let Some((previous,doc))=self.revisions.lock().unwrap().get(id) {
+            if previous!=&hash {return Err(AppError::revision_mismatch("Nội dung revision bất biến đã thay đổi."));}
+            return Ok(doc.clone());
+        }
+        #[cfg(test)] payload_metrics::add(&self.root,0,1,0);
+        let doc:CloudRevisionDoc=serde_json::from_slice(&bytes)?;
+        #[cfg(test)] {self.read_counts.lock().unwrap().1+=1;}
+        self.revisions.lock().unwrap().insert(id.into(),(hash,doc.clone()));
+        Ok(doc)
+    }
     pub async fn download_bytes(&self, id: &str) -> AppResult<Vec<u8>> {
         if id.ends_with(".zip") {return Err(AppError::validation("ZIP phải được đọc qua tệp tạm có giới hạn."));}
         let id = id.to_string();
@@ -454,6 +519,7 @@ impl FolderClient {
         self.io(move |c,cancel| {
             if !id.ends_with(".zip") {return Err(AppError::validation("Không phải ZIP package."));}
             let path=owned_path(&c.root,&id)?;
+            #[cfg(test)] payload_metrics::add(&c.root,0,0,1);
             native::coordinated(&path,false,|actual| {
                 let mut input=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW_ANY).open(actual)
                     .map_err(|e|native::waiting(format!("Chưa đọc được package: {e}")))?;
@@ -528,22 +594,49 @@ impl FolderClient {
         .await
     }
 
+    // Metadata only. The sync checkpoint supplies history/package prerequisites;
+    // the standalone public probe can require only the active genesis/reset marker.
+    fn all_uploaded_with(&self, expected:Option<(i64,&str)>, required:&[String], uploaded:impl Fn(&Path)->AppResult<Option<bool>>)->AppResult<bool> {
+        let before=self.active_epoch().map_err(upload_epoch_error)?;
+        if expected.is_some_and(|e|e!=(before.number,before.uuid.as_str())) {return Err(AppError::cancelled());}
+        let mut required:std::collections::HashSet<_>=required.iter().cloned().collect();
+        required.insert(format!("epochs/{}/revisions/rev-{}.json",before.uuid,before.initial_revision_uuid));
+        if before.number>1 {required.insert(format!("resets/{}.json",before.uuid));}
+        let complete_listing=|files:&[RemoteFileItem]|->AppResult<()> {
+            let present:std::collections::HashSet<_>=files.iter().map(|f|f.id.as_str()).collect();
+            if required.iter().any(|id|!present.contains(id.as_str())) {return Err(native::waiting("Chưa tải đủ tệp của phiên đồng bộ đã xác minh."));}
+            Ok(())
+        };
+        let result=(|| {
+            #[cfg(test)] upload_test_hooks::run(&self.root,"before_list",&self.root);
+            let files=self.list_sync_mode(false)?;
+            complete_listing(&files)?;
+            let mut complete=uploaded(&self.root.join("store.json"))?==Some(true);
+            for item in files.into_iter().filter(|item|expected.is_none() || required.contains(&item.id)) {
+                let path=owned_path(&self.root,&item.id)?;
+                if uploaded(&path)?!=Some(true) {complete=false;}
+                #[cfg(test)] upload_test_hooks::run(&self.root,"after_flag",&path);
+            }
+            if complete {complete_listing(&self.list_sync_mode(false)?)?;}
+            Ok(complete)
+        })();
+        let after=self.active_epoch().map_err(upload_epoch_error)?;
+        if (before.number,&before.uuid)!=(after.number,&after.uuid) {return Err(AppError::cancelled());}
+        result
+    }
+
+    fn upload_flag(&self,path:&Path)->AppResult<Option<bool>> {
+        #[cfg(test)] if let Some(result)=upload_test_hooks::flag(&self.root,path){return result;}
+        native::uploaded(path)
+    }
+
     pub async fn all_uploaded(&self) -> AppResult<bool> {
-        self.io(|c, _| {
-            if cfg!(test) {
-                return Ok(true);
-            }
-            if native::uploaded(&c.root.join("store.json"))? != Some(true) {
-                return Ok(false);
-            }
-            for item in c.list_sync()? {
-                if native::uploaded(&owned_path(&c.root, &item.id)?)? != Some(true) {
-                    return Ok(false);
-                }
-            }
-            Ok(true)
-        })
-        .await
+        self.io(|c,_|c.all_uploaded_with(None,&[],|p|c.upload_flag(p))).await
+    }
+
+    pub(super) async fn all_uploaded_in_epoch(&self, epoch:i64, epoch_uuid:&str, required:&[String]) -> AppResult<bool> {
+        let epoch_uuid=epoch_uuid.to_owned();let required=required.to_vec();
+        self.io(move|c,_|c.all_uploaded_with(Some((epoch,&epoch_uuid)),&required,|p|c.upload_flag(p))).await
     }
 
     pub async fn publish_reset(&self, marker: CloudResetMarker) -> AppResult<()> {
@@ -774,6 +867,7 @@ pub fn connect(db: &Database, folder: &str) -> AppResult<String> {
     let client = FolderClient {
         root: root.clone(),
         descriptor: descriptor.clone(),
+        revisions:Default::default(), #[cfg(test)] read_counts:Default::default(),
     };
     client.list_sync()?;
     let epoch = client.active_epoch()?;
@@ -807,4 +901,88 @@ pub fn disconnect(db: &Database) -> AppResult<()> {
 #[cfg(test)]
 pub(super) fn test_cancel_write(root: &Path, cancel: &AtomicBool) -> AppResult<()> {
     write(root, "cancel-test", b"never", cancel)
+}
+
+#[cfg(test)]
+mod two_fix_upload_tests {
+    use super::*;
+    #[tokio::test]
+    async fn two_fix_11_test_build_must_not_skip_upload_validation() {
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let client=FolderClient::new(&db,&id).unwrap();let epoch=client.active_epoch().unwrap();
+        fs::remove_dir_all(client.root.join(format!("epochs/{}/revisions",epoch.uuid))).unwrap();
+        assert!(client.all_uploaded().await.is_err(),"test build must execute metadata validation, not return true early");
+    }
+}
+
+#[cfg(test)]
+mod two_fix_upload_flags {
+    use super::*;
+    #[test]
+    fn two_fix_11_upload_true_false_error_never_reads_revision_payloads() {
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let client=FolderClient::new(&db,&id).unwrap();
+        // A malformed payload proves upload metadata checks do not parse history.
+        let epoch=client.active_epoch().unwrap();fs::write(client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid)),b"not JSON").unwrap();
+        for mode in ["true","false","error"] {
+            payload_metrics::reset(&client.root);
+            let result=client.all_uploaded_with(None,&[],|_|match mode {"true"=>Ok(Some(true)),"false"=>Ok(Some(false)),_=>Err(native::waiting("QA upload flag unavailable"))});
+            match mode {"true"=>assert_eq!(result.unwrap(),true),"false"=>assert_eq!(result.unwrap(),false),_=>assert!(result.is_err())}
+            assert_eq!(payload_metrics::take(&client.root),(0,0,0),"{mode}");
+        }
+        let result=client.all_uploaded_with(None,&[],|_| {db.set_meta("qa-hook","called")?;Ok(Some(true))});assert!(result.unwrap());
+        assert!(client.all_uploaded_with(Some((epoch.number+1,&epoch.uuid)),&[],|_|Ok(Some(true))).is_err());
+        let result=client.all_uploaded_with(None,&[],|_| {
+            let mut descriptor=client.descriptor.clone();descriptor.store_uuid=Uuid::new_v4().to_string();
+            fs::write(client.root.join("store.json"),serde_json::to_vec(&descriptor)?)?;
+            Err(native::waiting("QA flag read failed during replacement"))
+        });assert_eq!(result.unwrap_err().code,"CANCELLED");
+    }
+}
+
+#[cfg(test)]
+mod r1r2_readiness_regression {
+    use super::*;
+    #[tokio::test]
+    async fn r1r2_missing_genesis_never_reports_uploaded() {
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let client=FolderClient::new(&db,&id).unwrap();let epoch=client.active_epoch().unwrap();
+        fs::remove_file(client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid))).unwrap();
+        assert!(!matches!(client.all_uploaded().await,Ok(true)),"missing genesis must stay waiting");
+    }
+}
+
+#[cfg(test)]
+mod r1r2_metadata_contract {
+    use super::*;
+    #[tokio::test]
+    async fn r1r2_required_subset_flags_and_active_epoch_genesis() {
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let client=FolderClient::new(&db,&id).unwrap();let epoch=client.active_epoch().unwrap();
+        let required=vec![format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid)];
+        let orphan=client.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,"e".repeat(64)));fs::write(&orphan,b"unreferenced").unwrap();
+        for mode in ["true","false","none","error"] {
+            payload_metrics::reset(&client.root);
+            let result=client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|match mode{"true"=>Ok(Some(true)),"false"=>Ok(Some(false)),"none"=>Ok(None),_=>Err(native::waiting("QA flag error"))});
+            match mode{"true"=>assert!(result.unwrap()),"false"|"none"=>assert!(!result.unwrap()),_=>assert!(result.is_err())};assert_eq!(payload_metrics::take(&client.root),(0,0,0));
+        }
+        fs::remove_file(orphan).unwrap();assert!(client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|Ok(Some(true))).unwrap());
+        // Additional files are allowed, but cannot substitute for a missing required ID.
+        let extra=client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,Uuid::new_v4()));fs::write(&extra,b"not parsed during transport confirmation").unwrap();
+        assert!(client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|Ok(Some(true))).unwrap());
+        fs::remove_file(client.root.join(&required[0])).unwrap();assert!(client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|Ok(Some(true))).is_err());fs::remove_file(extra).unwrap();
+        // Reset uses the new epoch's genesis, not the descriptor's original genesis.
+        let marker=CloudResetMarker{schema_version:1,dataset_uuid:id,new_epoch:2,epoch_uuid:Uuid::new_v4().to_string(),initial_revision_uuid:Uuid::new_v4().to_string(),reset_at:chrono::Utc::now().to_rfc3339(),device_uuid:Uuid::new_v4().to_string()};
+        // Restore old genesis before publishing reset.
+        let genesis=epoch_genesis(&client.descriptor.store_uuid,1,&epoch.uuid,&epoch.initial_revision_uuid,&marker.device_uuid).unwrap();fs::write(client.root.join(&required[0]),serde_json::to_vec(&genesis).unwrap()).unwrap();
+        client.publish_reset(marker.clone()).await.unwrap();assert!(client.all_uploaded().await.unwrap());
+        fs::remove_file(client.root.join(format!("epochs/{}/revisions/rev-{}.json",marker.epoch_uuid,marker.initial_revision_uuid))).unwrap();assert!(client.all_uploaded().await.is_err());
+    }
+}
+#[cfg(test)]
+mod residual_upload_probes {
+ use super::*;
+ #[test]
+ fn residual_orphan_package_does_not_become_upload_prerequisite() {
+  let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let c=FolderClient::new(&db,&id).unwrap();let epoch=c.active_epoch().unwrap();
+  let required=vec![format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid)];let orphan=c.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,"a".repeat(64)));fs::write(&orphan,b"unreferenced immutable publication from interrupted operation").unwrap();
+  let result=c.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|path|Ok(Some(path!=orphan))).unwrap();
+  eprintln!("REVIEW_ORPHAN required_flags_all_true=true orphan_flag=false result={result}");assert!(result,"unreferenced package is not a prerequisite of the verified checkpoint");
+ }
 }

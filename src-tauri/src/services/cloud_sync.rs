@@ -908,11 +908,11 @@ fn check_known_receipt(db: &Database, store: &str, epoch: &super::folder_store::
 }
 
 async fn verified_remote(db: &Database, drive: &FolderClient) -> AppResult<(super::folder_store::Epoch, Vec<RemoteFileItem>, Vec<CloudRevisionDoc>)> {
-    let files = drive.list_files().await?;
+    let files = drive.list_metadata().await?;
     let epoch = drive.active_epoch()?;
     let mut revs = Vec::new();
     for file in files.iter().filter(|f| f.name.starts_with("rev-")) {
-        let doc: CloudRevisionDoc = serde_json::from_slice(&drive.download_bytes(&file.id).await?)?;
+        let doc=drive.revision(&file.id).await?;
         if doc.dataset_uuid != drive.descriptor.store_uuid || doc.dataset_epoch != epoch.number
             || doc.epoch_uuid != epoch.uuid || doc.schema_version != 1
             || file.name != format!("rev-{}.json",doc.op_uuid) || manifest_hash(&doc.manifest)? != doc.manifest_hash {
@@ -920,13 +920,22 @@ async fn verified_remote(db: &Database, drive: &FolderClient) -> AppResult<(supe
         }
         revs.push(doc);
     }
+    let genesis=revs.iter().find(|r|r.op_uuid==epoch.initial_revision_uuid).ok_or_else(||super::folder_native::waiting("Chưa tải phiên bản khởi tạo kho."))?;
+    if !genesis.parents.is_empty() || manifest_hash(&genesis.manifest)?!=manifest_hash(&super::folder_store::empty_manifest())? {return Err(AppError::validation("Phiên bản khởi tạo kho không hợp lệ."));}
+    let ids:HashSet<_>=revs.iter().map(|r|r.op_uuid.as_str()).collect();
+    let packages:HashSet<_>=files.iter().filter_map(|f|f.name.strip_prefix("pkg-").and_then(|s|s.strip_suffix(".zip"))).collect();
+    for rev in &revs {
+        if rev.parents.is_empty() && rev.op_uuid!=epoch.initial_revision_uuid {return Err(AppError::validation("Nhánh không thuộc phiên bản khởi tạo."));}
+        if rev.parents.iter().any(|p|!ids.contains(p.as_str())) {return Err(super::folder_native::waiting("Chưa tải đủ phiên bản cha."));}
+        if rev.manifest.skills.values().filter(|s|s.state!="purged").filter_map(|s|s.package_hash.as_deref()).any(|h|!packages.contains(h)) {return Err(super::folder_native::waiting("Chưa tải đủ gói Skill."));}
+    }
     validate_graph(&revs)?;
     check_known_receipt(db,&drive.descriptor.store_uuid,&epoch,&revs)?;
     Ok((epoch,files,revs))
 }
 
-async fn remote_checkpoint(db: &Database, drive: &FolderClient, number: i64, epoch_id: &str, before: &[CloudRevisionDoc], own_op: Option<&str>) -> AppResult<()> {
-    let (epoch,_,current) = verified_remote(db,drive).await?;
+async fn remote_checkpoint(db: &Database, drive: &FolderClient, number: i64, epoch_id: &str, before: &[CloudRevisionDoc], own_op: Option<&str>) -> AppResult<Vec<String>> {
+    let (epoch,files,current) = verified_remote(db,drive).await?;
     if epoch.number != number || epoch.uuid != epoch_id {
         return Err(AppError::revision_mismatch("Kho đã được đặt lại. Hãy đối chiếu lại."));
     }
@@ -947,7 +956,15 @@ async fn remote_checkpoint(db: &Database, drive: &FolderClient, number: i64, epo
             return Err(AppError::revision_mismatch("Không áp dụng revision lùi hơn phiên bản đã xác nhận."));
         }
     }
-    Ok(())
+    let mut required:HashSet<String>=current.iter().map(|r|format!("rev-{}.json",r.op_uuid)).collect();
+    for rev in &current {
+        for hash in rev.manifest.skills.values().filter(|s|s.state!="purged").filter_map(|s|s.package_hash.as_deref()) {
+            required.insert(format!("pkg-{hash}.zip"));
+        }
+    }
+    if epoch.number>1 {required.insert(format!("reset-{}.json",epoch.number));}
+    // Reuse this verified checkpoint; unreferenced packages are not publication prerequisites.
+    Ok(files.into_iter().filter(|f|required.contains(&f.name)).map(|f|f.id).collect())
 }
 
 fn includes_acknowledged(db:&Database,store:&str,number:i64,epoch_id:&str,op:&str,revs:&[CloudRevisionDoc])->AppResult<bool> {
@@ -1028,6 +1045,7 @@ pub(crate) async fn sync_now_with_mode(
 
 pub(crate) fn record_sync_error<T>(db:&Database,result:AppResult<T>)->AppResult<T> {
     if let Err(ref error)=result {
+        if error.code=="CANCELLED" {return result;}
         let state=if error.code=="ICLOUD_WAITING"{"waiting_icloud"}else{"error"};
         let _=db.conn.lock().unwrap().execute("UPDATE sync_stores SET state=?1 WHERE store_uuid=(SELECT value FROM app_meta WHERE key='active_sync_store_uuid')",[state]);
     }
@@ -1059,6 +1077,11 @@ async fn sync_locked(
     if account.paused && initial_mode.is_none() {
         return Ok(SyncNowOutcome {status:"paused".into(),message:"Đồng bộ đang tạm dừng.".into(),revision_id:None,uploaded_packages:0,downloaded_packages:0,conflicts:vec![],account});
     }
+    let generation=ops.generation();
+    let storage_root=db.root_path();
+    let (folder_path,folder_bookmark):(String,Option<Vec<u8>>)=db.conn.lock().unwrap().query_row(
+        "SELECT folder_path,folder_bookmark FROM sync_stores WHERE store_uuid=?1",[&sub],|r|Ok((r.get(0)?,r.get(1)?)))?;
+    let descriptor_meta=db.get_meta(&format!("folder_descriptor_{sub}"))?;
     let drive=FolderClient::new(db,&sub)?;
     let (dataset_uuid,local_epoch,local_epoch_uuid,device_uuid,mut base_manifest_opt)={
         let conn=db.conn.lock().unwrap();
@@ -1074,7 +1097,7 @@ async fn sync_locked(
         .map(|raw| serde_json::from_str(&raw))
         .transpose()?;
     // 1. List kho đồng bộ thư mục đã chọn files
-    let (_,files,_) = verified_remote(db,&drive).await?;
+    let (_,files,remote_revs) = verified_remote(db,&drive).await?;
     let snapshot = folder_snapshot(&files);
     let local_before = workspace_signature(db,&sub)?;
     let replacement_before=if initial_mode==Some("download_remote") {Some(super::transfer::local_backup_fingerprint(db)?)} else {None};
@@ -1119,31 +1142,6 @@ async fn sync_locked(
         if initial_mode.is_none(){return Ok(SyncNowOutcome {status:"reset_detected".into(),message:"Kho đã được đặt lại. Đồng bộ tạm dừng để xác nhận lại.".into(),revision_id:None,uploaded_packages:0,downloaded_packages:0,conflicts:vec![],account});}
     }
     // 3. Load remote revisions for current epoch and find immutable head(s)
-    let mut remote_revs: Vec<CloudRevisionDoc> = Vec::new();
-    for rf in &rev_files {
-        let doc: CloudRevisionDoc = serde_json::from_slice(&drive.download_bytes(&rf.id).await?)?;
-        if doc.dataset_epoch == highest_remote_epoch {
-            if doc.epoch_uuid!=epoch_uuid || doc.dataset_uuid!=dataset_uuid{return Err(AppError::validation("Phiên bản thuộc kho hoặc epoch khác."));}
-            if manifest_hash(&doc.manifest)? != doc.manifest_hash {
-                return Err(AppError::validation("Phiên bản kho đồng bộ sai mã băm."));
-            }
-            if doc.op_uuid.is_empty()
-                || doc.schema_version != 1
-                || rf.name != format!("rev-{}.json", doc.op_uuid)
-            {
-                return Err(AppError::validation("Revision kho đồng bộ không hợp lệ."));
-            }
-            if let Some(previous) = remote_revs.iter().find(|r| r.op_uuid == doc.op_uuid) {
-                if serde_json::to_vec(previous)? != serde_json::to_vec(&doc)? {
-                    return Err(AppError::validation("Trùng revision khác nội dung."));
-                }
-                continue;
-            }
-            remote_revs.push(doc);
-        }
-    }
-    validate_graph(&remote_revs)?;
-    check_known_receipt(db,&sub,&remote_epoch,&remote_revs)?;
     // A previous request may have reached kho đồng bộ even if the client never got its response.
     // Only complete that exact operation under the same consent and unchanged workspace.
     if let Some((ws, local, mode, review, doc)) = &pending {
@@ -1174,7 +1172,7 @@ async fn sync_locked(
                     }
                 }
             }
-            if folder_snapshot(&drive.list_files().await?) != snapshot {
+            if folder_snapshot(&drive.list_metadata().await?) != snapshot {
                 return Err(AppError::revision_mismatch(
                     "kho đồng bộ đã thay đổi. Hãy thử lại.",
                 ));
@@ -1517,9 +1515,10 @@ async fn sync_locked(
                             let both_changed =
                                 (l_pkg_changed || l_state_changed) && (r_pkg_changed || r_state_changed);
 
+                            let permanent=l_deleted && r_deleted && (ls.state=="purged" || rs.state=="purged");
                             // Check content conflict or delete-vs-modify conflict (only when BOTH sides changed from base!)
-                            if (l_pkg_changed && r_pkg_changed && ls.package_hash != rs.package_hash)
-                                || (l_deleted != r_deleted && both_changed)
+                            if !permanent && ((l_pkg_changed && r_pkg_changed && ls.package_hash != rs.package_hash)
+                                || (l_deleted != r_deleted && both_changed))
                             {
                                 let sig = compute_conflict_signature(
                                     &sid,
@@ -1577,6 +1576,8 @@ async fn sync_locked(
                                 continue;
                             }
 
+                            // Deletion is monotonic when both replicas deleted the same UUID.
+                            let purged_date=if rs.state=="purged" {rs.deleted_at.clone()} else {ls.deleted_at.clone()};
                             // Non-conflicting package update from remote
                             if !l_pkg_changed && r_pkg_changed {
                                 ls.package_hash = rs.package_hash.clone();
@@ -1601,6 +1602,8 @@ async fn sync_locked(
                                     }
                                 }
                             }
+
+                            if permanent {ls.state="purged".into();ls.package_hash=None;ls.deleted_at=purged_date;}
 
                             // Field-level metadata merge (§17.2): non-overlapping fields merge; same-field conflict prefers L and backs up R!
                             let mut overlap = merge_skill_fields(&mut ls, &rs, b_opt.as_ref());
@@ -1769,7 +1772,7 @@ async fn sync_locked(
                 "Thư viện đã thay đổi. Vui lòng đồng bộ lại.",
             ));
         }
-        if folder_snapshot(&drive.list_files().await?) != snapshot
+        if folder_snapshot(&drive.list_metadata().await?) != snapshot
             || workspace_signature(db, &sub)? != local_before
         {
             return Err(AppError::revision_mismatch(
@@ -1806,7 +1809,7 @@ async fn sync_locked(
 
     if workspace_signature(db, &sub)? != local_before
         || db.get_meta("active_sync_store_uuid")?.as_deref() != Some(&sub)
-        || folder_snapshot(&drive.list_files().await?) != snapshot
+        || folder_snapshot(&drive.list_metadata().await?) != snapshot
     {
         return Err(AppError::validation(
             "Kho đồng bộ hoặc phiên bản đã thay đổi. Vui lòng đồng bộ lại.",
@@ -1891,7 +1894,7 @@ async fn sync_locked(
             let uploaded=drive.publish_package(&ph,archive).await?;
             fetch_verified_package(db,&drive,&uploaded,&ph).await?;
             uploaded_packages += 1;
-        } else {
+        } else if !valid_package(db,&ph) {
             fetch_verified_package(db,&drive,pkg_file_ids.get(&ph).ok_or_else(||AppError::validation("Thiếu package đã liệt kê."))?,&ph).await?;
         }
     }
@@ -1915,7 +1918,7 @@ async fn sync_locked(
     }
     let mhash = manifest_hash(&merged)?;
     let same_as_single_head = heads.len() == 1 && heads[0].manifest_hash == mhash;
-    if workspace_signature(db,&sub)? != local_before || db.get_meta("active_sync_store_uuid")?.as_deref()!=Some(&sub) || folder_snapshot(&drive.list_files().await?) != snapshot {
+    if workspace_signature(db,&sub)? != local_before || db.get_meta("active_sync_store_uuid")?.as_deref()!=Some(&sub) || folder_snapshot(&drive.list_metadata().await?) != snapshot {
         return Err(AppError::validation("Dữ liệu đã đổi trong khi tải lên. Vui lòng đồng bộ lại."));
     }
     let backup_scope=serde_json::to_string(&(&workspace,&sub,highest_remote_epoch,&epoch_uuid,initial_mode,&snapshot,&local_before,&review_nonce))?;
@@ -1928,7 +1931,7 @@ async fn sync_locked(
             "Trạng thái thư viện đã thay đổi.",
         ));
     }
-    remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,None).await?;
+    if !same_as_single_head {remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,None).await?;}
     let op_uuid = if same_as_single_head {
         heads[0].op_uuid.clone()
     } else {
@@ -1974,22 +1977,19 @@ async fn sync_locked(
             ))?,
         )?;
         let rev_bytes = serde_json::to_vec(&rev_doc)?;
-        let uploaded = drive
+        drive
             .write_immutable(
                 &format!("rev-{}.json", new_op),
                 "application/json",
                 rev_bytes.clone(),
             )
             .await?;
-        if drive.download_bytes(&uploaded).await? != rev_bytes {
-            return Err(AppError::validation(
-                "Không xác minh được revision vừa công bố.",
-            ));
-        }
+        // write_immutable already reads back and compares every byte; the final
+        // checkpoint below independently checks the complete revision set.
         new_op
     };
 
-    let after = drive.list_files().await?;
+    let after = drive.list_metadata().await?;
     if !after
         .iter()
         .any(|f| f.name == format!("rev-{op_uuid}.json"))
@@ -2001,7 +2001,7 @@ async fn sync_locked(
             "Phiên bản hoặc dấu đặt lại kho đồng bộ đã thay đổi.",
         ));
     }
-    remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,Some(&op_uuid)).await?;
+    let required=remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,Some(&op_uuid)).await?;
     finish_publication(
         db,
         &sub,
@@ -2023,8 +2023,22 @@ async fn sync_locked(
             params![sub],
         )?;
     }
-    let uploaded=drive.all_uploaded().await.unwrap_or(false);
-    db.conn.lock().unwrap().execute("UPDATE sync_stores SET state=?1,last_icloud_upload_at=?2 WHERE store_uuid=?3",params![if uploaded{"up_to_date"}else{"waiting_icloud"},if uploaded{Some(Utc::now().to_rfc3339())}else{None},sub])?;
+    drop(_publication);
+    let upload_result=drive.all_uploaded_in_epoch(highest_remote_epoch,&epoch_uuid,&required).await;
+    #[cfg(test)] run_upload_hook(db,ops);
+    if upload_result.as_ref().is_err_and(|e|e.code=="CANCELLED") {return Err(AppError::cancelled());}
+    let uploaded=upload_result.unwrap_or(false);
+    let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+    if ops.generation()!=generation || db.root_path()!=storage_root {return Err(AppError::cancelled());}
+    let changed=db.conn.lock().unwrap().execute(
+        "UPDATE sync_stores SET state=?1,last_icloud_upload_at=?2
+         WHERE store_uuid=?3 AND dataset_epoch=?4 AND epoch_uuid=?5 AND base_revision_id=?6
+         AND workspace_binding_uuid=?7 AND folder_path=?8 AND folder_bookmark IS ?9
+         AND (SELECT value FROM app_meta WHERE key=?10) IS ?11
+         AND store_uuid=(SELECT value FROM app_meta WHERE key='active_sync_store_uuid')
+         AND workspace_binding_uuid=(SELECT value FROM app_meta WHERE key='workspace_uuid')",
+        params![if uploaded{"up_to_date"}else{"waiting_icloud"},if uploaded{Some(Utc::now().to_rfc3339())}else{None},sub,highest_remote_epoch,epoch_uuid,op_uuid,workspace,folder_path,folder_bookmark,format!("folder_descriptor_{sub}"),descriptor_meta])?;
+    if changed!=1 {return Err(AppError::cancelled());}
     let updated_acc = sync_status(db)?;
     let msg = format!(
         "Đã cập nhật kho trên máy (công bố {} gói, đọc {} gói); iCloud chuyển tiếp giữa các Mac.",
@@ -2412,7 +2426,7 @@ async fn archive_verified(
                 // An unreadable file is not evidence of loss.
                 crate::core::cas::inspect_package_dir(&path, false)?;
             }
-            let second = drive.list_files().await?;
+            let second = drive.list_metadata().await?;
             if second.iter().any(|f| f.name == name)
                 || folder_snapshot(&second) != folder_snapshot(files)
             {
@@ -2542,7 +2556,9 @@ pub fn sync_restore_conflict_backup(db: &Database, backup_id: &str) -> AppResult
     let src = snap.get("source").filter(|v|!v.is_null()).map(|v|v.to_string());
     let group = snap["group_uuid"].as_str().unwrap_or(UNGROUPED_UUID);
     let new_uuid = uuid::Uuid::new_v4().to_string();
-    let restored_name = format!("{} (khôi phục)", dname);
+    let suffix=" (khôi phục)";
+    let restored_name = crate::core::validation::validate_display_name(
+        &(dname.chars().take(256-suffix.chars().count()).collect::<String>()+suffix))?;
     let now = Utc::now().to_rfc3339();
 
     conn.execute(
@@ -3000,3 +3016,27 @@ mod review_regressions {
     }
 }
 
+
+#[cfg(test)]
+mod antigravity_snapshot_tests {
+    use super::*;
+    #[tokio::test]
+    async fn ag_11_two_hundred_revisions_parse_once_and_detect_same_size_tampering() {
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");std::fs::create_dir(&parent).unwrap();
+        let id=super::super::folder_store::create(&db,parent.to_str().unwrap()).unwrap();let client=FolderClient::new(&db,&id).unwrap();let epoch=client.active_epoch().unwrap();let mut previous=epoch.initial_revision_uuid.clone();
+        let mut manifest=super::super::folder_store::empty_manifest();
+        for n in 0..20 {let hash=format!("{n:064x}");std::fs::write(client.root.join(format!("epochs/{}/packages/pkg-{hash}.zip",epoch.uuid)),b"metadata fixture only").unwrap();let sid=uuid::Uuid::new_v4().to_string();manifest.skills.insert(sid.clone(),SyncSkillEntry{skill_uuid:sid,display_name:format!("QA {n}"),description_override:None,group_uuid:UNGROUPED_UUID.into(),slug:format!("qa-{n}"),package_hash:Some(hash),source:None,state:"active".into(),updated_at:Utc::now().to_rfc3339(),deleted_at:None});}
+        for _ in 1..200 {let op=uuid::Uuid::new_v4().to_string();let doc=CloudRevisionDoc{schema_version:1,dataset_uuid:id.clone(),dataset_epoch:epoch.number,epoch_uuid:epoch.uuid.clone(),op_uuid:op.clone(),device_uuid:uuid::Uuid::new_v4().to_string(),parents:vec![previous],created_at:Utc::now().to_rfc3339(),manifest_hash:manifest_hash(&manifest).unwrap(),manifest:manifest.clone()};std::fs::write(client.root.join(format!("epochs/{}/revisions/rev-{op}.json",epoch.uuid)),serde_json::to_vec(&doc).unwrap()).unwrap();previous=op;}
+        let (_,_,revs)=verified_remote(&db,&client).await.unwrap();assert_eq!(revs.len(),200);remote_checkpoint(&db,&client,epoch.number,&epoch.uuid,&revs,None).await.unwrap();assert_eq!(*client.read_counts.lock().unwrap(),(400,200));
+        let mut own=revs.iter().find(|r|r.op_uuid==previous).unwrap().clone();own.op_uuid=uuid::Uuid::new_v4().to_string();own.parents=vec![previous.clone()];let bytes=serde_json::to_vec(&own).unwrap();let own_file=client.write_immutable(&format!("rev-{}.json",own.op_uuid),"application/json",bytes.clone()).await.unwrap();assert_eq!(client.download_bytes(&own_file).await.unwrap(),bytes);
+        remote_checkpoint(&db,&client,epoch.number,&epoch.uuid,&revs,Some(&own.op_uuid)).await.unwrap();assert_eq!(*client.read_counts.lock().unwrap(),(601,201)); // plus one raw read verifying publication: 3N+2.
+        let path=client.root.join(format!("epochs/{}/revisions/rev-{previous}.json",epoch.uuid));let bytes=std::fs::read(&path).unwrap();let metadata=std::fs::metadata(&path).unwrap();let mut changed=bytes.clone();let pos=changed.windows(2).position(|v|v==b"QA").unwrap();changed[pos]=b'X';std::fs::write(&path,&changed).unwrap();std::fs::File::options().write(true).open(&path).unwrap().set_times(std::fs::FileTimes::new().set_modified(metadata.modified().unwrap())).unwrap();assert_eq!(std::fs::metadata(&path).unwrap().len(),metadata.len());assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(),metadata.modified().unwrap());assert!(remote_checkpoint(&db,&client,epoch.number,&epoch.uuid,&revs,None).await.is_err());
+    }
+}
+
+#[cfg(test)]
+thread_local! {static UPLOAD_HOOK:std::cell::RefCell<Option<Box<dyn FnOnce(&Database,&OperationManager)>>> = Default::default();}
+#[cfg(test)]
+fn run_upload_hook(db:&Database,ops:&OperationManager) {let hook=UPLOAD_HOOK.with(|h|h.borrow_mut().take());if let Some(hook)=hook {hook(db,ops);}}
+#[cfg(test)]
+pub(super) fn set_upload_hook(hook:impl FnOnce(&Database,&OperationManager)+'static) {UPLOAD_HOOK.with(|h|*h.borrow_mut()=Some(Box::new(hook)));}

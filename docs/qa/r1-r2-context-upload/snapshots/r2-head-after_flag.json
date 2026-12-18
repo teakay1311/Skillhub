@@ -1,0 +1,20 @@
+{
+  "missing": "head",
+  "phase": "after_flag",
+  "resumed": {
+    "revision": "b43c52ce-3b30-8774-8de3-d45dd3131c69",
+    "state": "up_to_date",
+    "uploaded_at": "2026-12-18T08:31:17.906967+00:00"
+  },
+  "revision_count": 3,
+  "revision_parses": 3,
+  "revision_reads": 6,
+  "waiting": {
+    "local_commit": "2026-12-18T08:31:17.841391+00:00",
+    "original_revision": "b43c52ce-3b30-8774-8de3-d45dd3131c69",
+    "revision": "b43c52ce-3b30-8774-8de3-d45dd3131c69",
+    "state": "waiting_icloud",
+    "uploaded_at": null
+  },
+  "zip_downloads": 0
+}

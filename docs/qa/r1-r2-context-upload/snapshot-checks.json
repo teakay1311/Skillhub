@@ -1,0 +1,110 @@
+[
+  {
+    "file": "r1-late-recovered.json",
+    "linked_data_repeat_identical": true,
+    "permission_metadata_repeat_identical_except_run_candidate_ids": true,
+    "pending_empty": true
+  },
+  {
+    "file": "r1-late.json",
+    "complete_transaction_rollback": true,
+    "source_bytes_inode_unchanged": true
+  },
+  {
+    "file": "r1-policy-recovered.json",
+    "linked_data_repeat_identical": true,
+    "permission_metadata_repeat_identical_except_run_candidate_ids": true,
+    "pending_empty": true
+  },
+  {
+    "file": "r1-policy.json",
+    "complete_transaction_rollback": true,
+    "source_bytes_inode_unchanged": true
+  },
+  {
+    "file": "r1-registry-recovered.json",
+    "linked_data_repeat_identical": true,
+    "permission_metadata_repeat_identical_except_run_candidate_ids": true,
+    "pending_empty": true
+  },
+  {
+    "file": "r1-registry.json",
+    "complete_transaction_rollback": true,
+    "source_bytes_inode_unchanged": true
+  },
+  {
+    "file": "r1-startup-recovered.json",
+    "linked_data_repeat_identical": true,
+    "permission_metadata_repeat_identical_except_run_candidate_ids": true,
+    "pending_empty": true
+  },
+  {
+    "file": "r1-startup.json",
+    "complete_transaction_rollback": true,
+    "source_bytes_inode_unchanged": true
+  },
+  {
+    "file": "r2-ancestor_package-after_flag.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  },
+  {
+    "file": "r2-ancestor_package-before_list.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  },
+  {
+    "file": "r2-genesis-after_flag.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  },
+  {
+    "file": "r2-genesis-before_list.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  },
+  {
+    "file": "r2-head-after_flag.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  },
+  {
+    "file": "r2-head-before_list.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  },
+  {
+    "file": "r2-parent-after_flag.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  },
+  {
+    "file": "r2-parent-before_list.json",
+    "missing_waits_then_same_revision_resumes": true,
+    "revision_reads": 6,
+    "revision_parses": 3,
+    "zip_downloads": 0,
+    "revision_count": 3
+  }
+]

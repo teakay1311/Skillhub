@@ -1,3 +1,4 @@
+import {canInstallAgent} from '../agentCapabilities';
 import type {
   AppState,
   CloudDevice,
@@ -426,8 +427,8 @@ export function cloudProjects(
     if (
       r.scope !== 'Project' ||
       !(d.keys || []).includes(r.key) ||
-      (!(r.adapterKey && d.agentMappings?.[r.adapterKey]) &&
-        (!(d.agents || []).includes(r.agent) || !s.agents.some((a) => a.n === r.agent && a.found)))
+      !s.agents.some(a=>canInstallAgent(s,a,r.scope) && (r.adapterKey && d.agentMappings?.[r.adapterKey]
+        ? a.uuid===d.agentMappings[r.adapterKey] : a.n===r.agent && (d.agents || []).includes(r.agent)))
     ) {
       continue;
     }

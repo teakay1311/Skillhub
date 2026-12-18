@@ -1,0 +1,44 @@
+{
+  "base_head": "61c02e19978f0e09244c796394d17ee968a0682a",
+  "branch": "codex/antigravity-v015-fixes",
+  "baseline_files": 482,
+  "changed_this_round": {
+    "src-tauri/src/services/agents.rs": {
+      "before": "475fbe3de5395f3158a7925387b8100c719c067b72f04707ae9cd00accd49bbb",
+      "after": "bcc2081cf891c649ff6abb459d92bfdcb669a6d20fe55496a30691ba29ad1c1b"
+    },
+    "src-tauri/src/services/antigravity_regressions.rs": {
+      "before": "248edfea1ddff6e5bcf18ee3a97a8e33d65bbd33bcb51714e7ec080897085e46",
+      "after": "9196a88df5de2466cce382f732de0a0e8a1616a9c82fd4bcf9f4c39110ef9e5b"
+    },
+    "src-tauri/src/services/cloud_sync.rs": {
+      "before": "e19d5a52438b015851cf50b18fdea743145310de344f30bbde4b89dea0fbf4ad",
+      "after": "9afb86805f69e288e53ded9d257b9ba0dd141369f2bd65d0d5eba983dcedc105"
+    },
+    "src-tauri/src/services/folder_store.rs": {
+      "before": "8fd2dd258bdbd40e1e4541396ead111ab0224580d644c12d241cbb5d383612c4",
+      "after": "fed1a1392e88f0ec3362c19dfddcee9d8ea10a96d2ffafe0b1e7cd71779b0ec2"
+    },
+    "src-tauri/src/services/folder_tests.rs": {
+      "before": "c4a668944ef276f08a223af92c291c7d2697fdcee04fd7c003deacb778305572",
+      "after": "dd2a48e65c9fc8db44080141a9d1909ca6dc78d63f2cbca0650939b63eda7f23"
+    },
+    "src-tauri/src/services/installer.rs": {
+      "before": "65675cb6afa2fcf84e8936a1bf1f16f3e34c5d74be995f1e72d2671f1a3a807e",
+      "after": "16d96982560db411bd5ccfab22efb1a580f41f92b69c4161d9459652cf0ab382"
+    },
+    "src-tauri/src/services/scanner.rs": {
+      "before": "9a2e8d5a854fecfba90bff522f01549df28366a594fb0362e2cc3483d0d9a866",
+      "after": "ac159c4d4924f8f5e732fbeea0064bb7b22737f11e1f3a341222ced7405208b4"
+    },
+    "src-tauri/src/services/source_registry.rs": {
+      "before": "43a7322e8903e46862520c7825b5ad520abea357d227ca41b497c2535a98ad92",
+      "after": "654d369725fdb1a34fc525eba4219a9bd2c2e345503df170da97d7ad6a16523d"
+    }
+  },
+  "unchanged_baseline_files": 474,
+  "missing_baseline_files": [],
+  "main_clean": true,
+  "source_files_hashed": 102,
+  "prior_reports_untouched": true
+}

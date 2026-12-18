@@ -1,0 +1,37 @@
+{
+  "schema_version": "1",
+  "mode": "workspace",
+  "repository": "/private/tmp/skillhub-r1-delegate-review-20261218/scope-workspace",
+  "total_files": 4,
+  "reviewable_count": 4,
+  "excluded_count": 0,
+  "total_insertions": 260,
+  "total_deletions": 51,
+  "reviewable_files": [
+    {
+      "path": "src-tauri/src/services/antigravity_regressions.rs",
+      "status": "modified",
+      "insertions": 124,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "status": "modified",
+      "insertions": 11,
+      "deletions": 5
+    },
+    {
+      "path": "src-tauri/src/services/source_policy.rs",
+      "status": "modified",
+      "insertions": 53,
+      "deletions": 5
+    },
+    {
+      "path": "src-tauri/src/services/source_registry.rs",
+      "status": "modified",
+      "insertions": 72,
+      "deletions": 41
+    }
+  ],
+  "excluded_files": []
+}

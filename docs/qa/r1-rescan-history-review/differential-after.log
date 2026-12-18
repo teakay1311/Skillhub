@@ -1,0 +1,40 @@
+   Compiling skill-manager v0.1.5 (/private/tmp/skillhub-r1-delegate-review-20261218/differential-runtime/src-tauri)
+warning: struct `Guard` is never constructed
+   --> src/services/source_policy.rs:123:16
+    |
+123 |     pub struct Guard(String);
+    |                ^^^^^
+    |
+    = note: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+warning: function `start` is never used
+   --> src/services/source_policy.rs:124:12
+    |
+124 |     pub fn start(conn:&Connection)->Guard {
+    |            ^^^^^
+
+warning: methods `counts` and `reset` are never used
+   --> src/services/source_policy.rs:128:16
+    |
+127 |     impl Guard {
+    |     ---------- methods in this implementation
+128 |         pub fn counts(&self)->Counts {*COUNTS.get_or_init(Default::default).lock().unwrap().get(&self.0).unwrap()}
+    |                ^^^^^^
+129 |         pub fn reset(&self) {*COUNTS.get_or_init(Default::default).lock().unwrap().get_mut(&self.0).unwrap()=Counts::default();}
+    |                ^^^^^
+
+warning: `skill-manager` (lib test) generated 3 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 12.47s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 3 tests
+REVIEW_SHARED round=1 ownership=protected location_type=plugin pending={}
+REVIEW_HISTORY historical_protected=false projection_ownership=unmanaged projection_tracked=false
+test services::antigravity_regressions::review_removed_hermes_category_projection_keeps_proven_namespace ... ok
+REVIEW_CONTROL personal_only two scans pending=[0,0]
+test services::antigravity_regressions::review_control_personal_only_repeated_scan_clears_pending ... ok
+REVIEW_SHARED round=2 ownership=protected location_type=plugin pending={}
+test services::antigravity_regressions::review_shared_context_fresh_scan_must_not_recreate_permission_pending ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 259 filtered out; finished in 0.23s
+

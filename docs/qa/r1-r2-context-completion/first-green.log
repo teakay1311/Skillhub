@@ -1,0 +1,36 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+warning: unused import: `is_protected_path`
+  --> src/services/installer.rs:25:31
+   |
+25 | use crate::services::agents::{is_protected_path, project_subdir_for_adapter};
+   |                               ^^^^^^^^^^^^^^^^^
+   |
+   = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `is_protected_path`
+  --> src/services/scanner.rs:18:36
+   |
+18 |     collect_authorized_scan_roots, is_protected_path, read_codex_disabled_skills, AgentRootSpec,
+   |                                    ^^^^^^^^^^^^^^^^^
+
+warning: unused import: `is_protected_path`
+ --> src/services/source_policy.rs:2:39
+  |
+2 | use super::agents::{authorized_roots, is_protected_path, AgentRootSpec};
+  |                                       ^^^^^^^^^^^^^^^^^
+
+warning: `skill-manager` (lib test) generated 3 warnings (run `cargo fix --lib -p skill-manager --tests` to apply 3 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.57s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 3 tests
+REVIEW_ORPHAN required_flags_all_true=true orphan_flag=false result=true
+test services::folder_store::residual_upload_probes::residual_orphan_package_does_not_become_upload_prerequisite ... ok
+REVIEW_READY root_read_only=true agent_install_ready=false
+test services::antigravity_regressions::residual_agent_readiness_agrees_with_protected_declared_root ... ok
+REVIEW_CUSTOM_ROOT location=.hermes/skills roots_personal=true observed=unmanaged has_writable=true
+REVIEW_CUSTOM_ROOT location=custom-personal-skills roots_personal=true observed=unmanaged has_writable=true
+test services::antigravity_regressions::residual_custom_hermes_context_is_not_replaced_by_payload ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 251 filtered out; finished in 0.25s
+

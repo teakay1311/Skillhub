@@ -1,0 +1,54 @@
+diff --git a/src-tauri/src/services/scanner.rs b/src-tauri/src/services/scanner.rs
+index bd5834e..0ac0a5f 100644
+--- a/src-tauri/src/services/scanner.rs
++++ b/src-tauri/src/services/scanner.rs
+@@ -1174,14 +1174,19 @@ pub(crate) fn changed_permission_roots(id:&str,counts:&str,scope:&str,roots:&[Ag
+     let Some(cache)=decode_scan_cache(id,counts,scope) else{return vec![]};
+     let Some(bindings)=cache.bindings else{return vec![]};
+     let configured:std::collections::BTreeMap<_,_>=roots.iter().map(|r|(RootIdentity::from(r),r)).collect();
++    let context=source_policy::ContextIndex::from_roots(roots);
++    let mut by_location:HashMap<_,Vec<_>>=HashMap::new();
++    for binding in &bindings {by_location.entry((binding.candidate_id.as_str(),binding.physical_key.as_str())).or_default().push(binding);}
+     let locations:HashMap<_,_>=cache.dto.observations.iter().flat_map(|o|o.locations.iter().map(move|l|((o.candidate_id.as_str(),l.physical_key.as_str()),l))).collect();
+     let mut changed=std::collections::BTreeSet::new();
+-    for binding in bindings {
++    for binding in &bindings {
+         let identity=binding.root();let Some(root)=configured.get(&identity) else{continue};
+         let mismatch=binding.read_only!=root.read_only || locations.get(&(binding.candidate_id.as_str(),binding.physical_key.as_str())).is_some_and(|loc| {
+             if loc.location_type=="symlink" || root.read_only {return false;}
+             let old=matches!(loc.location_type.as_str(),"plugin"|"enterprise"|"bundled");
+-            old!=root.namespace_for(Path::new(&loc.path)).map(|r|r.0).unwrap_or_else(||super::agents::source_namespace(Path::new(&loc.path),false).0)
++            // A physical location keeps the first source's label, not a label per binding.
++            // A valid protected peer explains it; a personal label never disproves protection.
++            old && !context.namespace_protected(Path::new(&loc.path),by_location.get(&(binding.candidate_id.as_str(),binding.physical_key.as_str())).into_iter().flat_map(|v|v.iter().copied()))
+         });
+         if mismatch {changed.insert(identity);}
+     }
+@@ -1203,7 +1208,8 @@ fn current_scan_result(
+         invalid_physical,
+         meta,
+     } = cache;
+-    let context=source_policy::ContextIndex::from_roots(roots);
++    let evidence=source_registry::projection_context(conn,roots)?;
++    let context=&evidence.namespace;
+     let version = meta["source_bindings_version"].as_u64().unwrap_or(0);
+     let modern = bindings.is_some();
+     let bindings = bindings.unwrap_or_default();
+@@ -1326,7 +1332,7 @@ fn current_scan_result(
+                     let mut untracked = loc.clone();
+                     untracked.agents = names;
+                     untracked.tracked = false;
+-                    if live_protected_source || super::agents::live_path_guard(Path::new(&untracked.path)).0 || context.namespace_protected(Path::new(&untracked.path),selected.iter().map(|&i|&bindings[i])) {untracked.ownership="protected".into();}
++                    if evidence.protects(Path::new(&untracked.path)) || live_protected_source || super::agents::live_path_guard(Path::new(&untracked.path)).0 || context.namespace_protected(Path::new(&untracked.path),selected.iter().map(|&i|&bindings[i])) {untracked.ownership="protected".into();}
+                     locations.push(untracked);
+                 }
+                 continue;
+@@ -1356,7 +1362,7 @@ fn current_scan_result(
+                     .filter_map(|b| b.entry_path.as_ref()).map(|p| p.to_string_lossy().into_owned())
+                     .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+             }
+-            if live_protected_source || valid.iter().any(|r| r.read_only) || super::agents::live_path_guard(Path::new(&next.path)).0 || context.namespace_protected(Path::new(&next.path),selected.iter().map(|&i|&bindings[i])) {
++            if evidence.protects(Path::new(&next.path)) || live_protected_source || valid.iter().any(|r| r.read_only) || super::agents::live_path_guard(Path::new(&next.path)).0 || context.namespace_protected(Path::new(&next.path),selected.iter().map(|&i|&bindings[i])) {
+                 next.ownership = "protected".into();
+             }
+             locations.push(next);

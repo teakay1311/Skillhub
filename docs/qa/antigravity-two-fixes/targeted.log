@@ -1,0 +1,15 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.28s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 6 tests
+test services::antigravity_regressions::two_fix_14_nested_agent_names_do_not_reset_source_namespace ... ok
+test services::folder_store::two_fix_upload_flags::two_fix_11_upload_true_false_error_never_reads_revision_payloads ... ok
+test services::folder_store::two_fix_upload_tests::two_fix_11_test_build_must_not_skip_upload_validation ... ok
+test services::antigravity_regressions::two_fix_14_old_permissions_require_rescan_preserving_links_and_grants ... ok
+test services::folder_tests::two_fix_11_stale_upload_completion_cannot_change_context_or_undo_commit ... ok
+full sync N=200 packages=20: noop=(400, 200, 0); publish=(602, 201, 1)
+test services::folder_tests::two_fix_11_full_sync_counts_all_remote_revision_io ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 237 filtered out; finished in 4.49s
+

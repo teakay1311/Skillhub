@@ -1,0 +1,19 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.98s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 1 test
+
+thread 'services::folder_store::two_fix_upload_tests::two_fix_11_test_build_must_not_skip_upload_validation' (3621750) panicked at src/services/folder_store.rs:847:9:
+test build must execute metadata validation, not return true early
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::folder_store::two_fix_upload_tests::two_fix_11_test_build_must_not_skip_upload_validation ... FAILED
+
+failures:
+
+failures:
+    services::folder_store::two_fix_upload_tests::two_fix_11_test_build_must_not_skip_upload_validation
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 238 filtered out; finished in 0.18s
+
+error: test failed, to rerun pass `--lib`

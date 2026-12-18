@@ -1,0 +1,486 @@
+--- a/src-tauri/src/services/antigravity_regressions.rs
++++ b/src-tauri/src/services/antigravity_regressions.rs
+@@ -493,3 +493,127 @@
+     let fresh=base.join("fresh-global");let personal=agent_save(&db,AgentSaveInput{agent_uuid:None,display_name:"Fresh personal".into(),global_root:fresh.to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();assert!(personal.install_ready);
+     let out=install_apply(&db,&OperationManager::new(),InstallApplyRequest{skill_uuids:vec![s.skill_uuid],targets:vec![InstallTargetSpec{agent_uuid:personal.agent_uuid,scope:"Global".into(),project_path:None}],plan_id:None},None).unwrap();assert_eq!(out.ok_count,1);assert!(fresh.join("qa-skill/SKILL.md").is_file());assert_integrity(&db);
+ }
++
++#[test]
++fn r1_final_shared_context_fresh_scan_must_not_recreate_permission_pending() {
++    use super::scan_cache;
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");
++    let hermes=residual_hermes(&db,&root);
++    let protected=r1r2_agent(&db,target.parent().unwrap(),"Independent protected source");
++    let ops=OperationManager::new();
++    let mut pending_counts=Vec::new();
++    for round in 1..=2 {
++        let scan=r1r2_scan(&db,&ops,&[hermes.clone(),protected.agent_uuid.clone()],&base);
++        let obs=scan.observations.iter().find(|o|o.slug=="demo").unwrap();let req=scan_cache::current(&db.conn.lock().unwrap()).unwrap();
++        eprintln!("R1_FINAL_SHARED round={round} ownership={} location_type={} pending={:?}",obs.locations[0].ownership,obs.locations[0].location_type,req.pending);
++        pending_counts.push(req.pending.len());
++    }
++    assert_eq!(pending_counts,vec![0,0],"fresh successful context evidence must not require another rescan");
++}
++#[test]
++fn r1_final_removed_hermes_category_projection_keeps_proven_namespace() {
++    use super::{source_policy::ContextIndex,source_registry};
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();r1r2_scan(&db,&ops,&[agent.clone()],&base);
++    agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++    let history={let c=db.conn.lock().unwrap();let roots=authorized_roots(&c,None,true).unwrap();let sources=source_registry::bindings(&c).unwrap();ContextIndex::with_history(&c,&roots,&sources).unwrap().namespace_protected(&target,&sources)};
++    let projected=scan_last_result(&db).unwrap().unwrap();let obs=projected.observations.iter().find(|o|o.slug=="demo").unwrap();
++    eprintln!("R1_FINAL_HISTORY historical_protected={history} projection_ownership={} projection_tracked={}",obs.locations[0].ownership,obs.locations[0].tracked);
++    assert_eq!(obs.locations[0].ownership=="protected",history,"historical category must have the same namespace in projection and registry");
++}
++
++#[test]
++fn r1_final_control_personal_only_repeated_scan_clears_pending() {
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");package(&root.join("web/.claude/plugins/demo"),"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();
++    for _ in 0..2 {r1r2_scan(&db,&ops,&[agent.clone()],&base);assert!(super::scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());}
++    eprintln!("R1_FINAL_CONTROL personal_only two scans pending=[0,0]");
++}
++
++#[test]
++fn r1_final_history_projection_preserves_registry_policy_and_unknown_guards() {
++    for mode in ["valid","registry_missing","registry_malformed","registry_future","registry_unresolved","registry_read_only","policy_read_only","policy_future","policy_empty","no_capability","new_inode","protected_current"] {
++        let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();let scanned=r1r2_scan(&db,&ops,&[agent.clone()],&base);let key=scanned.observations[0].locations[0].physical_key.clone();
++        agent_save(&db,AgentSaveInput{agent_uuid:Some(agent.clone()),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++        {let c=db.conn.lock().unwrap();let entries=c.prepare("SELECT key,value FROM app_meta WHERE key GLOB 'source_entries_v1:*'").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
++        for (k,raw) in entries {let mut v:serde_json::Value=serde_json::from_str(&raw).unwrap();if v["root"]["root_path"].as_str()!=target.parent().unwrap().to_str(){continue;}
++            match mode {"registry_future"=>v["version"]=2.into(),"registry_unresolved"=>{v["verified"]=false.into();v["unresolved_targets"]=serde_json::json!([target]);v["entries"]=serde_json::json!([]);},"registry_read_only"=>{for b in v["entries"].as_array_mut().unwrap(){b["read_only"]=true.into();}},_=>()}
++            if mode=="registry_missing" {c.execute("DELETE FROM app_meta WHERE key=?1",[&k]).unwrap();}
++            else {c.execute("UPDATE app_meta SET value=?1 WHERE key=?2",rusqlite::params![if mode=="registry_malformed"{"{".into()}else{v.to_string()},k]).unwrap();}
++        }
++        if mode.starts_with("policy_") {let name=format!("{}{}",super::source_policy::PREFIX,key);let raw:String=c.query_row("SELECT value FROM app_meta WHERE key=?1",[&name],|r|r.get(0)).unwrap();let mut v:serde_json::Value=serde_json::from_str(&raw).unwrap();if mode=="policy_future"{v["version"]=2.into();}else if mode=="policy_empty"{v["sources"]=serde_json::json!([]);}else{for b in v["sources"].as_array_mut().unwrap(){b["read_only"]=true.into();}}c.execute("UPDATE app_meta SET value=?1 WHERE key=?2",rusqlite::params![v.to_string(),name]).unwrap();}
++        if mode=="no_capability" {c.execute("UPDATE agents SET capabilities_json='{}' WHERE agent_uuid=?1",[&agent]).unwrap();}}
++        if mode=="new_inode" {fs::rename(&target,base.join("old-demo")).unwrap();package(&target,"demo");}
++        if mode=="protected_current" {r1r2_agent(&db,target.parent().unwrap(),"Independent protected");}
++        let before=r1r2_snapshot(&db);let changes=db.conn.lock().unwrap().total_changes();let projected=scan_last_result(&db).unwrap().unwrap();let o=projected.observations.iter().find(|o|o.slug=="demo").unwrap();let protected=o.locations[0].ownership=="protected";
++        eprintln!("R1_EVIDENCE mode={mode} projected_protected={protected}");assert_eq!(protected,!matches!(mode,"valid"|"registry_missing"|"policy_empty"),"{mode}");assert!(!o.locations[0].tracked && !o.has_writable && !o.content_readable && o.skill_md.is_empty() && o.files.is_empty());assert_eq!(before,r1r2_snapshot(&db));assert_eq!(changes,db.conn.lock().unwrap().total_changes());assert_integrity(&db);
++        r1r2_evidence(&format!("r1-final-evidence-{mode}.json"),serde_json::json!({"mode":mode,"before":before,"after":r1r2_snapshot(&db),"protected":protected,"untracked":true,"readable":false,"writable":false}));
++    }
++}
++
++fn r1_final_history_fixture()->(tempfile::TempDir,Database,String,std::path::PathBuf,OperationManager) {
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");
++    for (category,route) in ["web/.claude/plugins","data/.codex/extensions"].iter().enumerate() {for n in 0..6 {let name=format!("history-{category}-{n}");package(&root.join(route).join(&name),&name);}}
++    let agent=residual_hermes(&db,&root);let ops=OperationManager::new();for _ in 0..8 {let s=r1r2_scan(&db,&ops,&[agent.clone()],&base);assert_eq!(s.total_skills,12);}
++    (t,db,agent,base,ops)
++}
++#[test]
++fn r1_final_history_reader_has_one_walk_per_phase_and_zero_writes() {
++    use super::source_policy::history_metrics;
++    let (_t,db,agent,base,_ops)=r1_final_history_fixture();
++    let guard=history_metrics::start(&db.conn.lock().unwrap());let before=r1r2_snapshot(&db);scan_last_result(&db).unwrap().unwrap();let fast=guard.counts();assert_eq!((fast.calls,fast.missing,fast.walks,fast.rows),(1,0,0,0));assert_eq!(before,r1r2_snapshot(&db));
++    agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++    let before=r1r2_snapshot(&db);let changes=db.conn.lock().unwrap().total_changes();let mut counts=Vec::new();
++    for _ in 0..2 {guard.reset();let p=scan_last_result(&db).unwrap().unwrap();assert_eq!(p.total_skills,12);for o in p.observations {assert!(!o.has_protected && !o.has_writable && !o.content_readable && o.skill_md.is_empty() && o.files.is_empty());assert!(o.locations.iter().all(|l|!l.tracked && l.ownership=="unmanaged"));}let c=guard.counts();assert_eq!((c.calls,c.missing,c.walks),(1,2,1));assert!((1..=8).contains(&c.rows));counts.push(c);}
++    assert_eq!(before,r1r2_snapshot(&db));assert_eq!(changes,db.conn.lock().unwrap().total_changes());assert_integrity(&db);
++    eprintln!("R1_HISTORY_COUNTS fast={fast:?} phases={counts:?}");r1r2_evidence("r1-final-history-counts.json",serde_json::json!({"fast":fast,"phases":counts,"skills":12,"categories":2,"completed_runs":8,"zero_writes":true}));
++}
++#[test]
++#[ignore = "Controlled release-mode historical reader benchmark; run explicitly"]
++fn r1_final_history_reader_12_skills_2_categories_8_scans() {
++    let (_t,db,agent,base,_ops)=r1_final_history_fixture();agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++    let mut samples=Vec::new();let mut bytes=0;for _ in 0..6 {let at=std::time::Instant::now();let payload=crate::commands::read_app_payload(&db.read_view().unwrap(),false,true).unwrap();bytes=serde_json::to_vec(&payload).unwrap().len();assert!(bytes<=3*1024*1024);samples.push(at.elapsed().as_secs_f64()*1000.0);}
++    samples.remove(0);samples.sort_by(f64::total_cmp);eprintln!("HISTORY_READER_12_2_8 samples_ms={samples:?} p95_ms={} bytes={bytes}",samples[4]);assert!(samples[4]<=250.0);assert_integrity(&db);
++}
++
++#[test]
++fn r1_final_shared_partial_scan_and_binding_order_keep_protection() {
++    use super::{scan_cache,source_policy::RootIdentity,linked_sources,installer::*};
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let hermes=residual_hermes(&db,&root);let ops=OperationManager::new();r1r2_scan(&db,&ops,&[hermes.clone()],&base);let protected=r1r2_agent(&db,target.parent().unwrap(),"Independent plugin");let original=fs::read(target.join("SKILL.md")).unwrap();
++    for ids in [vec![hermes.clone()],vec![hermes.clone(),protected.agent_uuid.clone()],vec![protected.agent_uuid.clone(),hermes.clone()]] {
++        let scan=r1r2_scan(&db,&ops,&ids,&base);let o=scan.observations.iter().find(|o|o.slug=="demo").unwrap();let key=&o.locations[0].physical_key;assert_eq!(o.locations[0].ownership,"protected");assert!(!o.has_writable);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());
++        let c=db.conn.lock().unwrap();let (counts,raw):(String,String)=c.query_row("SELECT counts_json,scope_json FROM scan_runs WHERE run_uuid=?1",[&scan.run_uuid],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();let roots=authorized_roots(&c,None,true).unwrap();drop(c);let mut scope:serde_json::Value=serde_json::from_str(&raw).unwrap();scope["source_bindings"].as_array_mut().unwrap().reverse();assert!(changed_permission_roots(&scan.run_uuid,&counts,&scope.to_string(),&roots).is_empty());
++        let preview=linked_sources::preview(&db,&ops,linked_sources::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:key.clone(),action:"adopt".into(),source_entry_id:None,skill_uuid:None}).unwrap();assert!(!preview.can_adopt && !preview.can_update);
++        let out=uninstall_apply(&db,&ops,vec![UninstallTargetInput{physical_key:key.clone(),confirm_unmanaged:false}]).unwrap();assert_eq!(out.skipped_count,1);assert_eq!(fs::read(target.join("SKILL.md")).unwrap(),original);eprintln!("R1_SHARED_ORDER ids={} location_type={} pending=0 protected=true",ids.len(),o.locations[0].location_type);
++        assert!(roots.iter().any(|r|r.read_only && RootIdentity::from(r).root_path==target.parent().unwrap()));assert_integrity(&db);
++    }
++}
++#[test]
++fn r1_final_persisted_pending_reopen_partial_cancel_and_watcher_fence() {
++    use super::{scan_cache,source_policy::RootIdentity};use std::os::unix::fs::MetadataExt;
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let hermes=residual_hermes(&db,&root);let protected=r1r2_agent(&db,target.parent().unwrap(),"Protected");let ordinary=base.join("ordinary");package(&ordinary.join("legacy"),"legacy");let other=r1r2_agent(&db,&ordinary,"Legacy");let ids=vec![hermes.clone(),protected.agent_uuid.clone(),other.agent_uuid.clone()];let ops=OperationManager::new();let scan=r1r2_scan(&db,&ops,&ids,&base);let legacy=scan.observations.iter().find(|o|o.slug=="legacy").unwrap();let bytes=fs::read(target.join("SKILL.md")).unwrap();let inode=fs::metadata(&target).unwrap().ino();
++    let (fake,real)={let c=db.conn.lock().unwrap();c.execute("UPDATE physical_installations SET ownership='protected' WHERE physical_key=?1",[&legacy.locations[0].physical_key]).unwrap();let roots=authorized_roots(&c,None,true).unwrap();let fake=RootIdentity::from(roots.iter().find(|r|r.agent_uuid==hermes && r.path==target.parent().unwrap()).unwrap());let real=RootIdentity::from(roots.iter().find(|r|r.agent_uuid==other.agent_uuid && r.path==ordinary).unwrap());let mut state=scan_cache::current(&c).unwrap();assert!(state.pending.contains(&real));state.pending.insert(fake.clone());c.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES(?1,?2)",rusqlite::params![scan_cache::RESCAN_META,serde_json::to_string(&state).unwrap()]).unwrap();scan_cache::remember_unscoped_rescan(&c).unwrap();(fake,real)};
++    let initial=r1r2_snapshot(&db);drop(db);let db=Database::open(&base.join("library")).unwrap();
++    // Reopen seeds built-in defaults again; retain only this fixture's three Agents.
++    db.conn.lock().unwrap().execute("DELETE FROM agents WHERE agent_uuid NOT IN (?1,?2,?3)",rusqlite::params![hermes,protected.agent_uuid,other.agent_uuid]).unwrap();
++    let after_open=r1r2_snapshot(&db);assert_eq!(&initial[..4],&after_open[..4]);
++    // The permission part of startup is the same transaction as AppBackendState::new.
++    {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();scan_cache::remember_permission_changes(&tx).unwrap();tx.commit().unwrap();let changes=c.total_changes();let tx=c.transaction().unwrap();scan_cache::remember_permission_changes(&tx).unwrap();tx.commit().unwrap();assert_eq!(changes,c.total_changes());}
++    let before_reader=r1r2_snapshot(&db);let changes=db.conn.lock().unwrap().total_changes();scan_last_result(&db).unwrap();let pending=scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending;assert_eq!(pending,std::collections::BTreeSet::from([fake.clone(),real.clone()]));assert_eq!(before_reader,r1r2_snapshot(&db));assert_eq!(changes,db.conn.lock().unwrap().total_changes());
++    r1r2_scan(&db,&ops,&[protected.agent_uuid.clone()],&base);assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending,pending);let after_unrelated=r1r2_snapshot(&db);
++    let cancel=crate::core::ops::CancelHandle::new();cancel.cancel();assert!(scan_start(&db,&ops,ScanStartOptions{agent_uuids:Some(vec![hermes.clone()]),include_projects:false,codex_config_override:Some(base.join("none"))},Some(&cancel)).unwrap().cancelled);assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending,pending);let after_cancel=r1r2_snapshot(&db);
++    r1r2_scan(&db,&ops,&[hermes.clone()],&base);let after_fake=r1r2_snapshot(&db);assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending,std::collections::BTreeSet::from([real.clone()]));assert_eq!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));
++    r1r2_scan(&db,&ops,&[other.agent_uuid.clone()],&base);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());assert_eq!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));assert_eq!(db.get_meta("needs_rescan").unwrap().as_deref(),Some("1"));let after_real=r1r2_snapshot(&db);
++    BEFORE_SCAN_READ.with(|slot|*slot.borrow_mut()=Some(Box::new(|db|scan_cache::remember_unscoped_rescan(&db.conn.lock().unwrap()).unwrap())));r1r2_scan(&db,&ops,&ids,&base);assert_eq!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));assert_eq!(db.get_meta("needs_rescan").unwrap().as_deref(),Some("1"));let after_new_epoch=r1r2_snapshot(&db);
++    r1r2_scan(&db,&ops,&ids,&base);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());assert_eq!(db.get_meta("needs_rescan").unwrap().as_deref(),Some("0"));assert_ne!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));assert_eq!(fs::read(target.join("SKILL.md")).unwrap(),bytes);assert_eq!(fs::metadata(&target).unwrap().ino(),inode);assert_integrity(&db);
++    r1r2_evidence("r1-final-persisted-pending.json",serde_json::json!({"before":initial,"after_open":after_open,"after_startup_and_reader":before_reader,"after_unrelated":after_unrelated,"after_cancel":after_cancel,"after_fake_success":after_fake,"after_real_success":after_real,"after_new_epoch":after_new_epoch,"final":r1r2_snapshot(&db),"fake":fake,"real":real,"reader_zero_writes":true,"startup_idempotent":true,"cancel_keeps_pending":true,"watcher_fence_verified":true,"source_bytes_inode_unchanged":true}));
++}
++
++#[test]
++fn r1_final_successful_scan_supersedes_old_protected_evidence_without_restoring_grants() {
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();let old=r1r2_scan(&db,&ops,&[agent.clone()],&base);let key=old.observations[0].locations[0].physical_key.clone();
++    {let c=db.conn.lock().unwrap();let (counts,scope):(String,String)=c.query_row("SELECT counts_json,scope_json FROM scan_runs WHERE run_uuid=?1",[&old.run_uuid],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();let mut counts:serde_json::Value=serde_json::from_str(&counts).unwrap();for o in counts["observations"].as_array_mut().unwrap(){for l in o["locations"].as_array_mut().unwrap(){l["ownership"]="protected".into();l["location_type"]="plugin".into();}}
++    let mut scope:serde_json::Value=serde_json::from_str(&scope).unwrap();for b in scope["source_bindings"].as_array_mut().unwrap(){b["read_only"]=true.into();}c.execute("UPDATE scan_runs SET counts_json=?1,scope_json=?2 WHERE run_uuid=?3",rusqlite::params![counts.to_string(),scope.to_string(),old.run_uuid]).unwrap();
++    let rows=c.prepare("SELECT key,value FROM app_meta WHERE key GLOB 'installation_policy_v1:*' OR key GLOB 'source_entries_v1:*'").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();for (k,raw) in rows {let mut v:serde_json::Value=serde_json::from_str(&raw).unwrap();for field in ["entries","sources"]{if let Some(sources)=v[field].as_array_mut(){for b in sources{b["read_only"]=true.into();}}}c.execute("UPDATE app_meta SET value=?1 WHERE key=?2",rusqlite::params![v.to_string(),k]).unwrap();}c.execute("UPDATE physical_installations SET ownership='protected' WHERE physical_key=?1",[&key]).unwrap();}
++    assert!(!super::scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());let fresh=r1r2_scan(&db,&ops,&[agent.clone()],&base);assert_eq!(fresh.observations[0].locations[0].ownership,"unmanaged");assert!(super::scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());
++    agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();let before=r1r2_snapshot(&db);let projected=scan_last_result(&db).unwrap().unwrap();assert_eq!(projected.observations[0].locations[0].ownership,"unmanaged");assert!(!projected.observations[0].has_protected && !projected.observations[0].has_writable);assert_eq!(before,r1r2_snapshot(&db));assert_eq!(db.conn.lock().unwrap().query_row("SELECT ownership FROM physical_installations WHERE physical_key=?1",[key],|r|r.get::<_,String>(0)).unwrap(),"unmanaged");assert_integrity(&db);
++    r1r2_evidence("r1-final-retired-evidence.json",serde_json::json!({"old_run":old.run_uuid,"fresh_run":fresh.run_uuid,"cached_old_protection_not_reintroduced":true,"no_grant_inferred":true,"projection_zero_writes":true,"snapshot":before}));
++}
+--- a/src-tauri/src/services/scanner.rs
++++ b/src-tauri/src/services/scanner.rs
+@@ -1174,14 +1174,19 @@
+     let Some(cache)=decode_scan_cache(id,counts,scope) else{return vec![]};
+     let Some(bindings)=cache.bindings else{return vec![]};
+     let configured:std::collections::BTreeMap<_,_>=roots.iter().map(|r|(RootIdentity::from(r),r)).collect();
++    let context=source_policy::ContextIndex::from_roots(roots);
++    let mut by_location:HashMap<_,Vec<_>>=HashMap::new();
++    for binding in &bindings {by_location.entry((binding.candidate_id.as_str(),binding.physical_key.as_str())).or_default().push(binding);}
+     let locations:HashMap<_,_>=cache.dto.observations.iter().flat_map(|o|o.locations.iter().map(move|l|((o.candidate_id.as_str(),l.physical_key.as_str()),l))).collect();
+     let mut changed=std::collections::BTreeSet::new();
+-    for binding in bindings {
++    for binding in &bindings {
+         let identity=binding.root();let Some(root)=configured.get(&identity) else{continue};
+         let mismatch=binding.read_only!=root.read_only || locations.get(&(binding.candidate_id.as_str(),binding.physical_key.as_str())).is_some_and(|loc| {
+             if loc.location_type=="symlink" || root.read_only {return false;}
+             let old=matches!(loc.location_type.as_str(),"plugin"|"enterprise"|"bundled");
+-            old!=root.namespace_for(Path::new(&loc.path)).map(|r|r.0).unwrap_or_else(||super::agents::source_namespace(Path::new(&loc.path),false).0)
++            // A physical location keeps the first source's label, not a label per binding.
++            // A valid protected peer explains it; a personal label never disproves protection.
++            old && !context.namespace_protected(Path::new(&loc.path),by_location.get(&(binding.candidate_id.as_str(),binding.physical_key.as_str())).into_iter().flat_map(|v|v.iter().copied()))
+         });
+         if mismatch {changed.insert(identity);}
+     }
+@@ -1203,7 +1208,8 @@
+         invalid_physical,
+         meta,
+     } = cache;
+-    let context=source_policy::ContextIndex::from_roots(roots);
++    let evidence=source_registry::projection_context(conn,roots)?;
++    let context=&evidence.namespace;
+     let version = meta["source_bindings_version"].as_u64().unwrap_or(0);
+     let modern = bindings.is_some();
+     let bindings = bindings.unwrap_or_default();
+@@ -1326,7 +1332,7 @@
+                     let mut untracked = loc.clone();
+                     untracked.agents = names;
+                     untracked.tracked = false;
+-                    if live_protected_source || super::agents::live_path_guard(Path::new(&untracked.path)).0 || context.namespace_protected(Path::new(&untracked.path),selected.iter().map(|&i|&bindings[i])) {untracked.ownership="protected".into();}
++                    if evidence.protects(Path::new(&untracked.path)) || live_protected_source || super::agents::live_path_guard(Path::new(&untracked.path)).0 || context.namespace_protected(Path::new(&untracked.path),selected.iter().map(|&i|&bindings[i])) {untracked.ownership="protected".into();}
+                     locations.push(untracked);
+                 }
+                 continue;
+@@ -1356,7 +1362,7 @@
+                     .filter_map(|b| b.entry_path.as_ref()).map(|p| p.to_string_lossy().into_owned())
+                     .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+             }
+-            if live_protected_source || valid.iter().any(|r| r.read_only) || super::agents::live_path_guard(Path::new(&next.path)).0 || context.namespace_protected(Path::new(&next.path),selected.iter().map(|&i|&bindings[i])) {
++            if evidence.protects(Path::new(&next.path)) || live_protected_source || valid.iter().any(|r| r.read_only) || super::agents::live_path_guard(Path::new(&next.path)).0 || context.namespace_protected(Path::new(&next.path),selected.iter().map(|&i|&bindings[i])) {
+                 next.ownership = "protected".into();
+             }
+             locations.push(next);
+--- a/src-tauri/src/services/source_policy.rs
++++ b/src-tauri/src/services/source_policy.rs
+@@ -113,6 +113,28 @@
+     }
+ }
+ 
++#[cfg(test)]
++pub(crate) mod history_metrics {
++    use rusqlite::Connection;
++    use std::{collections::HashMap,sync::{Mutex,OnceLock}};
++    #[derive(Clone,Copy,Default,Debug,serde::Serialize)]
++    pub struct Counts {pub calls:usize,pub missing:usize,pub walks:usize,pub rows:usize}
++    static COUNTS:OnceLock<Mutex<HashMap<String,Counts>>>=OnceLock::new();
++    pub struct Guard(String);
++    pub fn start(conn:&Connection)->Guard {
++        let key=conn.path().unwrap().to_owned();assert!(COUNTS.get_or_init(Default::default).lock().unwrap().insert(key.clone(),Counts::default()).is_none());Guard(key)
++    }
++    impl Guard {
++        pub fn counts(&self)->Counts {*COUNTS.get_or_init(Default::default).lock().unwrap().get(&self.0).unwrap()}
++        pub fn reset(&self) {*COUNTS.get_or_init(Default::default).lock().unwrap().get_mut(&self.0).unwrap()=Counts::default();}
++    }
++    impl Drop for Guard {fn drop(&mut self){COUNTS.get_or_init(Default::default).lock().unwrap().remove(&self.0);}}
++    pub(super) fn add(conn:&Connection,event:&str,n:usize) {
++        let Some(key)=conn.path() else{return};let mut map=COUNTS.get_or_init(Default::default).lock().unwrap();let Some(c)=map.get_mut(key) else{return};
++        match event {"calls"=>c.calls+=n,"missing"=>c.missing+=n,"walks"=>c.walks+=n,"rows"=>c.rows+=n,_=>unreachable!()}
++    }
++}
++
+ /// Namespace evidence for one decision phase. Classification never resolves the DB.
+ /// Stored read-only/alias protection and grants remain separate from this index.
+ pub(crate) struct ContextIndex {
+@@ -148,15 +170,19 @@
+     /// History is consulted only for missing contexts, outside the pure classifier.
+     /// No adapter/parent marker exists in v1 bindings: ambiguous history stays blocked.
+     pub(crate) fn with_history(conn:&Connection,roots:&[AgentRootSpec],sources:&[SourceBinding])->AppResult<Self> {
++        #[cfg(test)] history_metrics::add(conn,"calls",1);
+         let mut index=Self::from_roots(roots);
+         let mut missing=sources.iter().map(SourceBinding::root).filter(|r|!index.roots.contains_key(r) && super::agents::source_root_namespace(&r.root_path,false).0)
+             .collect::<std::collections::BTreeSet<_>>();
++        #[cfg(test)] history_metrics::add(conn,"missing",missing.len());
+         if missing.is_empty(){return Ok(index);}
++        #[cfg(test)] history_metrics::add(conn,"walks",1);
+         let mut q=conn.prepare("SELECT agent_uuid FROM agents WHERE adapter_key='hermes' AND json_valid(capabilities_json) AND json_extract(capabilities_json,'$.layout')='categorized'")?;
+         let hermes=q.query_map([],|r|r.get::<_,String>(0))?.collect::<Result<std::collections::HashSet<_>,_>>()?;
+         let mut q=conn.prepare("SELECT run_uuid,counts_json,scope_json FROM scan_runs WHERE status='completed' ORDER BY started_at DESC,rowid DESC")?;
+         for row in q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))? {
+             let (id,counts,raw)=row?;
++            #[cfg(test)] history_metrics::add(conn,"rows",1);
+             if super::scanner::validated_scan_cache_version(&id,&counts,&raw)!=Some(2){continue;}
+             let scope:serde_json::Value=serde_json::from_str(&raw)?;
+             let Ok(success)=serde_json::from_value::<Vec<RootIdentity>>(scope["successful_roots"].clone()) else{continue};
+@@ -203,6 +229,9 @@
+             |r| r.get(0),
+         )
+         .optional()?;
++    load_raw(conn,key,ownership,raw)
++}
++fn load_raw(conn:&Connection,key:&str,ownership:&str,raw:Option<String>)->AppResult<InstallationPolicy> {
+     if let Some(raw) = raw {
+         if let Ok(mut p) = serde_json::from_str::<InstallationPolicy>(&raw) {
+             if p.version == 1
+@@ -556,11 +585,30 @@
+ 
+ /// Only source metadata is exported here; grants remain private to each installation.
+ pub(crate) fn known_contexts(conn: &Connection) -> AppResult<(Vec<SourceBinding>, Vec<(RootIdentity, PathBuf)>)> {
+-    let mut stmt = conn.prepare("SELECT physical_key,canonical_path,ownership FROM physical_installations WHERE presence!='uninstalled'")?;
+-    let rows = stmt.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<Result<Vec<_>,_>>()?;
++    Ok(context_evidence(conn,false)?.0)
++}
++#[derive(Default)]
++pub(crate) struct SourceProtection {
++    pub paths:std::collections::BTreeSet<PathBuf>,
++    pub entries:std::collections::BTreeMap<PathBuf,(SourceBinding,PathBuf)>,
++}
++/// Reuse the same policy read; projection also needs real blockers, not every empty policy.
++pub(crate) fn context_evidence(conn:&Connection,collect_protection:bool)->AppResult<((Vec<SourceBinding>,Vec<(RootIdentity,PathBuf)>),SourceProtection)> {
++    let mut protected=SourceProtection::default();
++    // Read each policy once with its installation instead of preparing one query per target.
++    let mut stmt=conn.prepare("SELECT p.physical_key,p.canonical_path,p.ownership,m.value FROM physical_installations p
++        LEFT JOIN app_meta m ON m.key='installation_policy_v1:'||p.physical_key WHERE p.presence!='uninstalled'")?;
++    let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?)))?.collect::<Result<Vec<_>,_>>()?;
+     let mut sources = Vec::new(); let mut unresolved = Vec::new();
+-    for (key,path,ownership) in rows {
+-        let policy = load(conn, &key, &ownership)?;
++    for (key,path,ownership,raw) in rows {
++        let policy = load_raw(conn,&key,&ownership,raw)?;
++        if collect_protection {
++            if policy.version!=1 {protected.paths.insert(PathBuf::from(&path));}
++            else if let Some(source)=policy.sources.iter().find(|s|s.protects(Path::new(&path))) {
++                protected.paths.insert(PathBuf::from(&path));
++                if let Some(entry)=&source.entry_path {protected.entries.insert(entry.clone(),(source.clone(),PathBuf::from(&path)));}
++            } else if policy.unverified_roots.iter().any(|r|root_aliases_target(&r.root_path,Path::new(&path))) {protected.paths.insert(PathBuf::from(&path));}
++        }
+         let unknown = policy.version != 1 || policy.sources.is_empty();
+         sources.extend(policy.sources);
+         for root in policy.unverified_roots { unresolved.push((root, PathBuf::from(&path))); }
+@@ -572,7 +620,7 @@
+             }
+         }
+     }
+-    Ok((sources,unresolved))
++    Ok(((sources,unresolved),protected))
+ }
+ 
+ pub(crate) fn preserve_agent_scope(conn: &Connection, agent: &str, scope: &str) -> AppResult<()> {
+--- a/src-tauri/src/services/source_registry.rs
++++ b/src-tauri/src/services/source_registry.rs
+@@ -58,7 +58,8 @@
+     Ok(())
+ }
+ 
+-fn view(conn: &Connection) -> AppResult<BTreeMap<RootIdentity, RootSources>> {
++fn view(conn:&Connection)->AppResult<BTreeMap<RootIdentity,RootSources>> {Ok(view_with_policy(conn,false)?.0)}
++fn view_with_policy(conn:&Connection,collect_protection:bool)->AppResult<(BTreeMap<RootIdentity,RootSources>,source_policy::SourceProtection)> {
+     let mut stored = BTreeMap::new();
+     let mut stmt =
+         conn.prepare("SELECT key,value FROM app_meta WHERE key GLOB 'source_entries_v1:*'")?;
+@@ -77,10 +78,10 @@
+         });
+         stored.insert(root, record);
+     }
+-    let (sources, unknown) = source_policy::known_contexts(conn)?;
++    let ((sources,unknown),protected)=source_policy::context_evidence(conn,collect_protection)?;
+     let mut fallback = BTreeMap::<RootIdentity, RootSources>::new();
+-    for s in sources {
+-        if !valid_entry(&s) {
++    for s in &sources {
++        if !valid_entry(s) {
+             continue;
+         }
+         let root = s.root();
+@@ -88,15 +89,15 @@
+             let r = fallback.entry(root.clone()).or_insert_with(|| empty(root));
+             // known_contexts returns most recent history first; do not overwrite it with old rows.
+             if !r.entries.iter().any(|e| e.entry_path == s.entry_path) {
+-                r.entries.push(s);
+-            }
+-        }
+-    }
+-    for (root, path) in unknown {
++                r.entries.push(s.clone());
++            }
++        }
++    }
++    for (root, path) in &unknown {
+         if !stored.get(&root).is_some_and(|p| p.is_some()) {
+-            let r = fallback.entry(root.clone()).or_insert_with(|| empty(root));
++            let r = fallback.entry(root.clone()).or_insert_with(|| empty(root.clone()));
+             if !r.unresolved_targets.contains(&path) {
+-                r.unresolved_targets.push(path);
++                r.unresolved_targets.push(path.clone());
+             }
+         }
+     }
+@@ -166,7 +167,7 @@
+             }
+         }
+     }
+-    Ok(fallback)
++    Ok((fallback,protected))
+ }
+ 
+ /// Mutating callers invoke this inside their transaction before discarding old context.
+@@ -250,34 +251,25 @@
+     Ok(())
+ }
+ 
+-fn entry_protects(source: &SourceBinding, target: &Path, root_protected:bool) -> bool {
+-    if !source.is_symlink && !source.read_only && !root_protected {
+-        return false;
+-    }
+-    let Some(entry) = &source.entry_path else {
+-        return source.target_path.as_deref() == Some(target);
+-    };
++fn entry_protects(source:&SourceBinding,target:&Path,root_protected:bool)->bool {
++    protective_targets(source,root_protected).into_iter().flatten().any(|p|p==target)
++}
++// Resolve live entry metadata once; both mutation guards and projection use this result.
++fn protective_targets(source:&SourceBinding,root_protected:bool)->[Option<PathBuf>;2] {
++    if !source.is_symlink && !source.read_only && !root_protected {return [None,None];}
++    let Some(entry)=&source.entry_path else{return [source.target_path.clone(),None]};
+     match fs::symlink_metadata(entry) {
+-        Ok(m) if source.is_symlink && !m.file_type().is_symlink() => return false,
+-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+-        Err(_) => {
+-            return source.target_path.as_deref() == Some(target)
+-                || (!source.is_symlink && entry == target)
+-        }
+-        _ => (),
++        Ok(m) if source.is_symlink && !m.file_type().is_symlink()=>return [None,None],
++        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return [None,None],
++        Err(_)=>return [source.target_path.clone(),(!source.is_symlink).then(||entry.clone())],
++        _=>(),
+     }
+     match fs::canonicalize(entry) {
+-        Ok(path) => path == target,
+-        Err(_) => {
+-            let current = fs::read_link(entry).ok().map(|p| {
+-                if p.is_absolute() {
+-                    p
+-                } else {
+-                    source.root_path.join(p)
+-                }
+-            });
+-            current.is_some_and(|p| canonicalize_best_effort(&p) == target)
+-                || source.target_path.as_deref() == Some(target)
++        Ok(path)=>[Some(path),None],
++        Err(_)=>{
++            let current=fs::read_link(entry).ok().map(|p|if p.is_absolute(){p}else{source.root_path.join(p)})
++                .map(|p|canonicalize_best_effort(&p));
++            [current,source.target_path.clone()]
+         }
+     }
+ }
+@@ -308,6 +300,42 @@
+     Ok(protection_reason(conn, target)?.is_some())
+ }
+ 
++/// Read-only evidence for one projection; grants are never inferred from namespace.
++pub(crate) struct ProjectionContext {
++    pub namespace: source_policy::ContextIndex,
++    protected_paths: std::collections::BTreeSet<PathBuf>,
++    uncertain: Vec<RootSources>,
++}
++impl ProjectionContext {
++    pub fn protects(&self,target:&Path)->bool {
++        self.protected_paths.contains(target)
++            || protection_reason_in(self.uncertain.iter(),target,&self.namespace).is_some()
++    }
++}
++pub(crate) fn projection_context(conn:&Connection,roots:&[super::agents::AgentRootSpec])->AppResult<ProjectionContext> {
++    #[cfg(test)] let started=std::time::Instant::now();
++    let (records,policy_guards)=view_with_policy(conn,true)?;
++    let source_policy::SourceProtection{paths:mut protected_paths,entries}=policy_guards;
++    #[cfg(test)] let view_ms=started.elapsed().as_secs_f64()*1000.0;
++    let sources=records.values().flat_map(|r|r.entries.iter().cloned()).collect::<Vec<_>>();
++    let namespace=source_policy::ContextIndex::with_history(conn,roots,&sources)?;
++    for record in records.values() {
++        let protected=namespace.root_protected(&record.root);
++        for source in record.entries.iter().filter(|s|record.version!=1 || protected || s.read_only || s.is_symlink) {
++            // The same entry was already checked against this target in this read phase.
++            if let Some((checked,path))=source.entry_path.as_ref().and_then(|p|entries.get(p)) {
++                if checked.root()==source.root() && checked.physical_key==source.physical_key
++                    && checked.target_path==source.target_path && checked.is_symlink==source.is_symlink {
++                    protected_paths.insert(path.clone());continue;
++                }
++            }
++            protected_paths.extend(protective_targets(source,protected || record.version!=1).into_iter().flatten());
++        }
++    }
++    #[cfg(test)] if std::env::var_os("SKILLHUB_R1_PROFILE").is_some() {eprintln!("R1_PHASE view_ms={view_ms} total_ms={} bindings={}",started.elapsed().as_secs_f64()*1000.0,sources.len());}
++    Ok(ProjectionContext{namespace,protected_paths,uncertain:records.into_values().filter(|r|r.version!=1 || !r.verified).collect()})
++}
++
+ pub(crate) fn context_index(conn:&Connection,roots:&[super::agents::AgentRootSpec])->AppResult<source_policy::ContextIndex> {
+     source_policy::ContextIndex::with_history(conn,roots,&bindings(conn)?)
+ }
+@@ -318,7 +346,10 @@
+ }
+ 
+ pub(crate) fn protection_reason_with_context(conn:&Connection,target:&Path,context:&source_policy::ContextIndex)->AppResult<Option<String>> {
+-    for record in view(conn)?.into_values() {
++    Ok(protection_reason_in(view(conn)?.values(),target,context))
++}
++fn protection_reason_in<'a>(records:impl IntoIterator<Item=&'a RootSources>,target:&Path,context:&source_policy::ContextIndex)->Option<String> {
++    for record in records {
+         if record.version != 1
+             && (target.parent() == Some(record.root.root_path.as_path())
+                 || record.unresolved_targets.iter().any(|p| p == target)
+@@ -327,28 +358,28 @@
+                         || s.entry_path.as_deref() == Some(target)
+                 }))
+         {
+-            return Ok(Some(format!("Metadata nguồn tại '{}' chưa hợp lệ. Hãy quét lại root này trước khi thay đổi bản cài.",record.root.root_path.display())));
++            return Some(format!("Metadata nguồn tại '{}' chưa hợp lệ. Hãy quét lại root này trước khi thay đổi bản cài.",record.root.root_path.display()));
+         }
+         // Prefer the actual resolved context, including inherited category roots.
+         // A removed root retains namespace protection from its historical identity.
+         let root_protected=context.root_protected(&record.root);
+         if let Some(source) = record.entries.iter().find(|s| entry_protects(s, target,root_protected)) {
+-            return Ok(Some(format!("Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '{}'. Hãy kiểm tra nguồn và quét lại root '{}'.",
+-                source.entry_path.as_deref().unwrap_or(&source.root_path).display(),source.root_path.display())));
++            return Some(format!("Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '{}'. Hãy kiểm tra nguồn và quét lại root '{}'.",
++                source.entry_path.as_deref().unwrap_or(&source.root_path).display(),source.root_path.display()));
+         }
+         if !record.verified {
+             match root_aliases(&record.root.root_path, target) {
+-                Some(true) => return Ok(Some(format!("Root '{}' còn liên kết tới bản cài. Hãy kiểm tra nguồn và quét lại root này.",record.root.root_path.display()))),
++                Some(true) => return Some(format!("Root '{}' còn liên kết tới bản cài. Hãy kiểm tra nguồn và quét lại root này.",record.root.root_path.display())),
+                 None if record.unresolved_targets.iter().any(|p| p == target)
+                     || target.parent() == Some(record.root.root_path.as_path()) =>
+                 {
+-                    return Ok(Some(format!("Chưa xác minh được nguồn tại '{}'. Hãy kiểm tra quyền đọc và quét lại root này.",record.root.root_path.display())))
++                    return Some(format!("Chưa xác minh được nguồn tại '{}'. Hãy kiểm tra quyền đọc và quét lại root này.",record.root.root_path.display()))
+                 }
+                 _ => (),
+             }
+         }
+     }
+-    Ok(None)
++    None
+ }
+ 
+ pub(crate) fn bindings(conn: &Connection) -> AppResult<Vec<SourceBinding>> {

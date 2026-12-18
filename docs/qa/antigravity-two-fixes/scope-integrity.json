@@ -1,0 +1,28 @@
+{
+  "scope": [
+    "BUG-14",
+    "BUG-11"
+  ],
+  "source_changed_since_approved_baseline": [
+    "src-tauri/src/commands.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/services/agents.rs",
+    "src-tauri/src/services/antigravity_regressions.rs",
+    "src-tauri/src/services/cloud_sync.rs",
+    "src-tauri/src/services/folder_native.rs",
+    "src-tauri/src/services/folder_store.rs",
+    "src-tauri/src/services/folder_tests.rs",
+    "src-tauri/src/services/scan_cache.rs",
+    "src-tauri/src/services/scanner.rs",
+    "src-tauri/src/services/source_policy.rs",
+    "src-tauri/src/services/source_registry.rs"
+  ],
+  "unexpected_source_changes": [],
+  "preexisting_files_deleted": [],
+  "main_git_status": "",
+  "committed_merged_pushed_released": false,
+  "real_library_opened": false,
+  "real_agent_files_modified": false,
+  "real_icloud_used": false,
+  "ui_smoke_sessions": 0
+}

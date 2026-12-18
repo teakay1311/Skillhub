@@ -1,0 +1,18 @@
+{
+  "base": "61c02e19978f0e09244c796394d17ee968a0682a",
+  "branch": "codex/antigravity-v015-fixes",
+  "main_tracked_files_verified": 445,
+  "main_changed_files": [],
+  "main_status": "",
+  "commit_merge_push_release": false,
+  "real_library_opened": false,
+  "real_agent_files_modified": false,
+  "real_icloud_used": false,
+  "native": {
+    "pid": 72027,
+    "identifier": "com.skillhub.system-consistency.qa",
+    "app": "/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/bundle/macos/Skillhub Audit QA.app",
+    "data_dir": "/private/tmp/Skillhub-QA-system-antigravity-20261218/library",
+    "binary_sha256": "004728878aaa15b6668e27bb067083c258af4ec92b97fdcc628be90003d71620"
+  }
+}

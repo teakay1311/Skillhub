@@ -951,9 +951,7 @@ pub async fn marketplace_inspect_url(
         .json()
         .await
         ?;
-    if tree_body.truncated {
-        return Err(AppError::validation("Danh mục GitHub chưa đầy đủ."));
-    }
+    let tree_body=if tree_body.truncated {fetch_full_tree(&client,&config.api_base,&canonical_repo,&commit_sha).await?} else {tree_body};
 
     let prefix = if skill_dir.is_empty() {
         String::new()
@@ -1547,14 +1545,16 @@ fn discovery_expired() -> AppError {
 fn save_discovery_page(page: &DiscoveryPage) -> AppResult<()> {
     let mut cache = discovery_cache().lock().unwrap();
     let key = page.key();
-    let old = cache.pages.iter().position(|p| p.key()==key).map(|i| cache.pages.remove(i));
-    cache.pages.push(page.clone());
-    trim_discovery(&mut cache);
-    if discovery_bytes(&cache) > DISCOVERY_BUDGET {
-        cache.pages.retain(|p| p.key()!=key);
-        if let Some(old) = old { cache.pages.push(old); }
+    // Reserve the non-evictable summaries before changing any shared tree/walk.
+    let required:Vec<_>=cache.pages.iter().filter(|p|p.key()!=key && cache.active.contains(&p.key())).chain(std::iter::once(page)).collect();
+    if required.len()>20 || serde_json::to_vec(&required)?.len().saturating_mul(3).saturating_add(14)>DISCOVERY_BUDGET {
         return Err(AppError::validation("Metadata tìm kiếm vượt ngân sách cache. Đã giữ tiến độ hợp lệ trước đó; hãy thu hẹp từ khóa."));
     }
+    let temporary=cache.active.insert(key.clone());
+    cache.pages.retain(|p|p.key()!=key);
+    cache.pages.push(page.clone());
+    trim_discovery(&mut cache);
+    if temporary {cache.active.remove(&key);}
     Ok(())
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]

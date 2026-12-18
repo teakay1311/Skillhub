@@ -1236,19 +1236,33 @@ fn verify_pre_download(db:&Database, receipt:&mut PreDownloadBackup, path:&Path)
 
 /// One verified full-library ZIP per reviewed replacement batch, including retry/restart.
 pub(super) fn ensure_pre_download_backup(db:&Database, store:&str, scope:&str, expected:Option<&str>) -> AppResult<()> {
+    db.ensure_backups_dir()?;
     use std::os::unix::fs::MetadataExt;
-    let key=format!("pre_download_backup_{store}");
+    let active_key=format!("pre_download_backup_{store}");
+    let key=format!("{active_key}_pending");
     let mut manifest=local_snapshot(db)?;
     let fingerprint=snapshot_fingerprint(&manifest)?;
     if expected.is_some_and(|old|old!=fingerprint) {return Err(AppError::revision_mismatch("Dữ liệu thay thế đổi sau khi xác nhận. Hãy đối chiếu lại."));}
-    let previous:Option<PreDownloadBackup>=db.get_meta(&key)?.map(|raw|serde_json::from_str(&raw)).transpose()?;
+    let active:Option<PreDownloadBackup>=db.get_meta(&active_key)?.map(|raw|serde_json::from_str(&raw)).transpose()?;
+    let previous:Option<PreDownloadBackup>=db.get_meta(&key)?.map(|raw|serde_json::from_str(&raw)).transpose()?.or(active);
+    if let Some(old)=&previous {
+        if old.version!=2 && old.scope==scope && old.phase!="consumed" {
+            return Err(AppError::revision_mismatch("Bản bảo vệ cũ cần đối chiếu lại theo snapshot mới. Hãy mở lại phương án đồng bộ."));
+        }
+        if old.scope!=scope || old.version!=2 || old.phase=="consumed" {
+            if matches!(old.phase.as_str(),"verified"|"consumed") {
+                let mut verified=old.clone();verify_pre_download(db,&mut verified,&old.path)?;
+            }
+            db.set_meta(&format!("pre_download_backup_history_{store}_{}",old.batch_id),&serde_json::to_string(old)?)?;
+        }
+    }
     let mut receipt=match previous {
-        Some(r) if r.version==1 && r.scope==scope && r.fingerprint==fingerprint => r,
+        Some(r) if r.version==2 && r.scope==scope && r.fingerprint==fingerprint && r.phase!="consumed" => r,
         Some(r) if r.scope==scope && r.phase!="consumed" => return Err(AppError::revision_mismatch("Snapshot của lô backup đã đổi. Hãy mở lại phương án đồng bộ.")),
         _=>{
             let batch_id=uuid::Uuid::new_v4().to_string();
             let dir=db.backups_dir();
-            PreDownloadBackup {version:1,batch_id:batch_id.clone(),scope:scope.into(),fingerprint,
+            PreDownloadBackup {version:2,batch_id:batch_id.clone(),scope:scope.into(),fingerprint,
                 created_at:manifest.created_at.clone(),backup_id:uuid::Uuid::new_v4().to_string(),
                 path:dir.join(format!("skillhub-pre-cloud-download-{batch_id}.zip")),
                 stage:dir.join(format!(".pre-cloud-download-{batch_id}.tmp")),stage_identity:None,
@@ -1301,7 +1315,8 @@ pub(super) fn ensure_pre_download_backup(db:&Database, store:&str, scope:&str, e
     tx.execute("INSERT OR IGNORE INTO local_backups(backup_id,kind,file_path,manifest_hash,created_at) VALUES(?1,'pre-cloud-download',?2,?3,?4)",
         params![receipt.backup_id,receipt.path.to_string_lossy(),receipt.manifest_hash,receipt.created_at])?;
     receipt.phase="verified".into();
-    tx.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES(?1,?2)",params![key,serde_json::to_string(&receipt)?])?;
+    tx.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES(?1,?2)",params![active_key,serde_json::to_string(&receipt)?])?;
+    tx.execute("DELETE FROM app_meta WHERE key=?1",[&key])?;
     tx.commit()?;
     Ok(())
 }
@@ -1311,6 +1326,27 @@ mod pre_download_tests {
     use super::*;
     use std::os::unix::fs::MetadataExt;
 
+    #[test]
+    fn ag_12_legacy_merge_keeps_purged_tombstone_dates_and_does_not_count_it_as_restored() {
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();
+        for revision in [None,Some(5)] {
+            let id=uuid::Uuid::new_v4().to_string();let mut row=serde_json::json!({"skill_uuid":id,"display_name":"Deleted QA","slug":"deleted-qa","package_hash":null,"state":"purged","created_at":"2020-01-01T00:00:00Z","updated_at":"2021-01-01T00:00:00Z"});
+            if let Some(revision)=revision {row["revision"]=revision.into();}
+            let manifest=BackupManifest{schema_version:BACKUP_FORMAT_VERSION.into(),created_at:"2022-01-01T00:00:00Z".into(),groups:vec![],skills:vec![row],catalog_repos:None,package_hashes:vec![]};
+            let (path,_)=write_backup(&db,&db.backups_dir(),"manual",&manifest).unwrap();let out=restore_local_backup(&db,path.to_str().unwrap(),"merge").unwrap();assert_eq!(out.ok_count,0);assert_eq!(out.skipped_count,1);
+            let actual:(i64,String,String)=db.conn.lock().unwrap().query_row("SELECT revision,created_at,deleted_at FROM skills WHERE skill_uuid=?1",[id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();assert_eq!(actual,(revision.unwrap_or(1),"2020-01-01T00:00:00Z".into(),"2021-01-01T00:00:00Z".into()));
+        }
+    }
+    #[test]
+    fn ag_21_legacy_receipt_requires_review_and_preserves_prior_archive() {
+        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();ensure_pre_download_backup(&db,"qa","old-review",None).unwrap();
+        let key="pre_download_backup_qa";let mut old:PreDownloadBackup=serde_json::from_str(&db.get_meta(key).unwrap().unwrap()).unwrap();let bytes=fs::read(&old.path).unwrap();old.version=1;db.set_meta(key,&serde_json::to_string(&old).unwrap()).unwrap();
+        {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();assert!(consume_pre_download_backup(&tx,"qa").is_err());}
+        assert!(ensure_pre_download_backup(&db,"qa","old-review",None).is_err());ensure_pre_download_backup(&db,"qa","new-review",None).unwrap();
+        let new:PreDownloadBackup=serde_json::from_str(&db.get_meta(key).unwrap().unwrap()).unwrap();assert_eq!(new.version,2);assert_ne!(new.backup_id,old.backup_id);assert_eq!(fs::read(&old.path).unwrap(),bytes);assert!(db.get_meta(&format!("pre_download_backup_history_qa_{}",old.batch_id)).unwrap().is_some());
+        {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();consume_pre_download_backup(&tx,"qa").unwrap();tx.commit().unwrap();}
+        ensure_pre_download_backup(&db,"qa","new-review",None).unwrap();let next:PreDownloadBackup=serde_json::from_str(&db.get_meta(key).unwrap().unwrap()).unwrap();assert_ne!(new.backup_id,next.backup_id);
+    }
     #[test]
     fn verified_replacement_backup_keeps_its_identity_after_storage_move() {
         let temp=tempfile::tempdir().unwrap();let db=Database::open(&temp.path().join("library")).unwrap();
@@ -1406,7 +1442,7 @@ fn local_snapshot_conn(conn:&rusqlite::Connection) -> AppResult<BackupManifest> 
             .collect::<Result<Vec<_>, _>>()?;
 
         let mut s_stmt = conn.prepare(
-            "SELECT skill_uuid, display_name, description_override, group_uuid, slug, package_hash, source_json, revision, state, created_at, updated_at
+            "SELECT skill_uuid, display_name, description_override, group_uuid, slug, package_hash, source_json, revision, state, created_at, updated_at, deleted_at
              FROM skills WHERE state IN ('active','trash','purged')",
         )?;
         let mut hash_set: HashSet<String> = HashSet::new();
@@ -1428,6 +1464,7 @@ fn local_snapshot_conn(conn:&rusqlite::Connection) -> AppResult<BackupManifest> 
                     "state": r.get::<_, String>(8)?,
                     "created_at": r.get::<_, String>(9)?,
                     "updated_at": r.get::<_, String>(10)?,
+                    "deleted_at": r.get::<_, Option<String>>(11)?,
                 }))
             })?
             .collect::<Result<Vec<_>, _>>()?;
@@ -1468,7 +1505,7 @@ pub(super) fn consume_pre_download_backup(tx:&rusqlite::Transaction<'_>,store:&s
     let key=format!("pre_download_backup_{store}");
     let raw:String=tx.query_row("SELECT value FROM app_meta WHERE key=?1",[&key],|r|r.get(0))?;
     let receipt:PreDownloadBackup=serde_json::from_str(&raw)?;
-    if receipt.version!=1 || receipt.phase!="verified" || receipt.fingerprint!=snapshot_fingerprint(&local_snapshot_conn(tx)?)? {
+    if receipt.version!=2 || receipt.phase!="verified" || receipt.fingerprint!=snapshot_fingerprint(&local_snapshot_conn(tx)?)? {
         return Err(AppError::revision_mismatch("Snapshot thay thế không còn được ZIP đã xác minh bảo vệ."));
     }
     tx.execute("UPDATE app_meta SET value=json_set(value,'$.phase','consumed') WHERE key=?1",[key])?;
@@ -2087,6 +2124,10 @@ pub fn restore_local_backup(
                 store_package_metadata_tx(&tx, stored)?;
             }
 
+            let previous_skills:std::collections::HashMap<String,(i64,String)>={
+                let mut stmt=tx.prepare("SELECT skill_uuid,revision,created_at FROM skills")?;
+                let rows=stmt.query_map([],|r|Ok((r.get(0)?,(r.get(1)?,r.get(2)?))))?.collect::<Result<_,_>>()?;rows
+            };
             let mut owners = Vec::new();
             if mode == "replace" {
                 let mut stmt=tx.prepare("SELECT physical_key,owner_skill_uuid FROM physical_installations WHERE owner_skill_uuid IS NOT NULL")?;
@@ -2170,11 +2211,33 @@ pub fn restore_local_backup(
                     alternate.as_str()
                 } else {suuid};
 
+                let snapshot_revision=match sk.get("revision").filter(|v|!v.is_null()) {
+                    Some(value)=>value.as_i64().filter(|r|*r>0).ok_or_else(||AppError::validation("Revision backup không hợp lệ."))?,
+                    None=>1,
+                };
+                let revision=if let Some((old,_))=previous_skills.get(suuid) {
+                    (*old).max(snapshot_revision).checked_add(1).ok_or_else(||AppError::validation("Revision vượt giới hạn."))?
+                } else {snapshot_revision};
+                let timestamp=|raw:&str| -> AppResult<String> {
+                    chrono::DateTime::parse_from_rfc3339(raw).map_err(|_|AppError::validation("Timestamp backup không hợp lệ."))?;
+                    Ok(raw.to_owned())
+                };
+                let created=timestamp(sk["created_at"].as_str().unwrap_or_else(||
+                    previous_skills.get(suuid).map(|v|v.1.as_str()).unwrap_or(&manifest.created_at)))?;
+                let deleted=if state=="active" {None} else if let Some(raw)=sk["deleted_at"].as_str() {Some(timestamp(raw)?)} else {
+                    Some([sk["updated_at"].as_str(),sk["created_at"].as_str(),Some(manifest.created_at.as_str())]
+                        .into_iter().flatten().find_map(|raw|timestamp(raw).ok())
+                        .ok_or_else(||AppError::validation("Backup thiếu ngày cho trạng thái đã xóa."))?)
+                };
                 tx.execute(
-                    "INSERT OR REPLACE INTO skills (skill_uuid, display_name, description_override, group_uuid, slug, package_hash, source_json, revision, state, created_at, updated_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, ?8, ?9, ?9)",
-                    params![suuid, dname, doverride, final_group, slug, phash, sjson, state, now],
+                    "INSERT INTO skills (skill_uuid,display_name,description_override,group_uuid,slug,package_hash,source_json,revision,state,created_at,updated_at,deleted_at)
+                     VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+                     ON CONFLICT(skill_uuid) DO UPDATE SET display_name=excluded.display_name,description_override=excluded.description_override,
+                       group_uuid=excluded.group_uuid,slug=excluded.slug,package_hash=excluded.package_hash,source_json=excluded.source_json,
+                       revision=excluded.revision,state=excluded.state,created_at=excluded.created_at,updated_at=excluded.updated_at,deleted_at=excluded.deleted_at",
+                    params![suuid,dname,doverride,final_group,slug,phash,sjson,revision,state,created,now,deleted],
                 )?;
+                if state!="active" {tx.execute("DELETE FROM skills_fts WHERE skill_uuid=?1",[suuid])?;}
 
                 if state == "active" {
                     if let Some(h) = phash {
@@ -2186,7 +2249,7 @@ pub fn restore_local_backup(
                         }
                     }
                 }
-                restored_skills += 1;
+                if state=="purged" {skipped+=1;} else {restored_skills+=1;}
             }
             for (key,owner) in owners {
                 tx.execute("UPDATE physical_installations SET owner_skill_uuid=?1,integrity=CASE WHEN observed_hash=(SELECT package_hash FROM skills WHERE skill_uuid=?1) THEN 'same' WHEN integrity='same' THEN 'old' ELSE integrity END WHERE physical_key=?2 AND EXISTS(SELECT 1 FROM skills WHERE skill_uuid=?1 AND state!='purged')",params![owner,key])?;
@@ -2379,7 +2442,7 @@ fn relink_backups(
         }
         tx.execute(
             "UPDATE app_meta SET value=json_set(value,'$.path',?1,'$.digest',?4,'$.stage_identity',NULL)
-             WHERE key GLOB 'pre_download_backup_*' AND json_extract(value,'$.version')=1
+             WHERE key GLOB 'pre_download_backup_*' AND json_extract(value,'$.version') IN (1,2)
              AND json_extract(value,'$.backup_id')=?2 AND json_extract(value,'$.path')=?3
              AND (json_extract(value,'$.digest') IS NULL OR json_extract(value,'$.digest')=?4)",
             params![target,item.id,item.original,item.digest],
@@ -2606,19 +2669,18 @@ pub fn migrate_storage_with(
         ));
     }
 
-    // Reject nesting inside known Agent skill folders (§11)
-    let new_str = new_root.to_string_lossy();
-    for forbidden in [
-        "/.claude/skills",
-        "/.agents/skills",
-        "/.config/opencode/skills",
-        "/.gemini/skills",
-    ] {
-        if new_str.contains(forbidden) {
-            return Err(AppError::validation(
-                "Không thể đặt thư mục thư viện bên trong thư mục Skill của AI Agent.",
-            ));
-        }
+    // Compare directory components using the destination volume's rules.
+    let sensitive=super::folder_native::case_sensitive(&new_root)?;
+    let normalize=|p:&Path|->std::path::PathBuf {if sensitive {p.to_path_buf()}else{crate::core::validation::normalize_nfc(&p.to_string_lossy()).to_lowercase().into()}};
+    let conn=db.conn.lock().unwrap();
+    let roots={let mut q=conn.prepare("SELECT global_root FROM agents UNION SELECT canonical_path FROM scan_roots")?;let rows=q.query_map([],|r|r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;rows};
+    drop(conn);
+    let mut roots=roots;
+    roots.extend(["~/.claude/skills","~/.codex/skills","~/.agents/skills","~/.config/opencode/skills","~/.gemini/skills","~/.hermes/skills"].map(String::from));
+    for root in roots {
+        if root.trim().is_empty(){continue;}
+        let root=crate::core::fs_atomic::canonicalize_best_effort(&expand_user_path(&root)?);
+        if normalize(&new_root).starts_with(normalize(&root)) {return Err(AppError::validation("Không thể đặt thư viện trong thư mục Skill của AI Agent."));}
     }
 
     let existed = new_root.try_exists()?;

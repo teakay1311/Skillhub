@@ -1,0 +1,132 @@
+diff --git a/src-tauri/src/services/antigravity_regressions.rs b/src-tauri/src/services/antigravity_regressions.rs
+index 443382e..beb7245 100644
+--- a/src-tauri/src/services/antigravity_regressions.rs
++++ b/src-tauri/src/services/antigravity_regressions.rs
+@@ -493,3 +493,127 @@ fn residual_scope_install_restore_keeps_global_blocked_and_project_exact() {
+     let fresh=base.join("fresh-global");let personal=agent_save(&db,AgentSaveInput{agent_uuid:None,display_name:"Fresh personal".into(),global_root:fresh.to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();assert!(personal.install_ready);
+     let out=install_apply(&db,&OperationManager::new(),InstallApplyRequest{skill_uuids:vec![s.skill_uuid],targets:vec![InstallTargetSpec{agent_uuid:personal.agent_uuid,scope:"Global".into(),project_path:None}],plan_id:None},None).unwrap();assert_eq!(out.ok_count,1);assert!(fresh.join("qa-skill/SKILL.md").is_file());assert_integrity(&db);
+ }
++
++#[test]
++fn r1_final_shared_context_fresh_scan_must_not_recreate_permission_pending() {
++    use super::scan_cache;
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");
++    let hermes=residual_hermes(&db,&root);
++    let protected=r1r2_agent(&db,target.parent().unwrap(),"Independent protected source");
++    let ops=OperationManager::new();
++    let mut pending_counts=Vec::new();
++    for round in 1..=2 {
++        let scan=r1r2_scan(&db,&ops,&[hermes.clone(),protected.agent_uuid.clone()],&base);
++        let obs=scan.observations.iter().find(|o|o.slug=="demo").unwrap();let req=scan_cache::current(&db.conn.lock().unwrap()).unwrap();
++        eprintln!("R1_FINAL_SHARED round={round} ownership={} location_type={} pending={:?}",obs.locations[0].ownership,obs.locations[0].location_type,req.pending);
++        pending_counts.push(req.pending.len());
++    }
++    assert_eq!(pending_counts,vec![0,0],"fresh successful context evidence must not require another rescan");
++}
++#[test]
++fn r1_final_removed_hermes_category_projection_keeps_proven_namespace() {
++    use super::{source_policy::ContextIndex,source_registry};
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();r1r2_scan(&db,&ops,&[agent.clone()],&base);
++    agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++    let history={let c=db.conn.lock().unwrap();let roots=authorized_roots(&c,None,true).unwrap();let sources=source_registry::bindings(&c).unwrap();ContextIndex::with_history(&c,&roots,&sources).unwrap().namespace_protected(&target,&sources)};
++    let projected=scan_last_result(&db).unwrap().unwrap();let obs=projected.observations.iter().find(|o|o.slug=="demo").unwrap();
++    eprintln!("R1_FINAL_HISTORY historical_protected={history} projection_ownership={} projection_tracked={}",obs.locations[0].ownership,obs.locations[0].tracked);
++    assert_eq!(obs.locations[0].ownership=="protected",history,"historical category must have the same namespace in projection and registry");
++}
++
++#[test]
++fn r1_final_control_personal_only_repeated_scan_clears_pending() {
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");package(&root.join("web/.claude/plugins/demo"),"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();
++    for _ in 0..2 {r1r2_scan(&db,&ops,&[agent.clone()],&base);assert!(super::scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());}
++    eprintln!("R1_FINAL_CONTROL personal_only two scans pending=[0,0]");
++}
++
++#[test]
++fn r1_final_history_projection_preserves_registry_policy_and_unknown_guards() {
++    for mode in ["valid","registry_missing","registry_malformed","registry_future","registry_unresolved","registry_read_only","policy_read_only","policy_future","policy_empty","no_capability","new_inode","protected_current"] {
++        let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();let scanned=r1r2_scan(&db,&ops,&[agent.clone()],&base);let key=scanned.observations[0].locations[0].physical_key.clone();
++        agent_save(&db,AgentSaveInput{agent_uuid:Some(agent.clone()),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++        {let c=db.conn.lock().unwrap();let entries=c.prepare("SELECT key,value FROM app_meta WHERE key GLOB 'source_entries_v1:*'").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
++        for (k,raw) in entries {let mut v:serde_json::Value=serde_json::from_str(&raw).unwrap();if v["root"]["root_path"].as_str()!=target.parent().unwrap().to_str(){continue;}
++            match mode {"registry_future"=>v["version"]=2.into(),"registry_unresolved"=>{v["verified"]=false.into();v["unresolved_targets"]=serde_json::json!([target]);v["entries"]=serde_json::json!([]);},"registry_read_only"=>{for b in v["entries"].as_array_mut().unwrap(){b["read_only"]=true.into();}},_=>()}
++            if mode=="registry_missing" {c.execute("DELETE FROM app_meta WHERE key=?1",[&k]).unwrap();}
++            else {c.execute("UPDATE app_meta SET value=?1 WHERE key=?2",rusqlite::params![if mode=="registry_malformed"{"{".into()}else{v.to_string()},k]).unwrap();}
++        }
++        if mode.starts_with("policy_") {let name=format!("{}{}",super::source_policy::PREFIX,key);let raw:String=c.query_row("SELECT value FROM app_meta WHERE key=?1",[&name],|r|r.get(0)).unwrap();let mut v:serde_json::Value=serde_json::from_str(&raw).unwrap();if mode=="policy_future"{v["version"]=2.into();}else if mode=="policy_empty"{v["sources"]=serde_json::json!([]);}else{for b in v["sources"].as_array_mut().unwrap(){b["read_only"]=true.into();}}c.execute("UPDATE app_meta SET value=?1 WHERE key=?2",rusqlite::params![v.to_string(),name]).unwrap();}
++        if mode=="no_capability" {c.execute("UPDATE agents SET capabilities_json='{}' WHERE agent_uuid=?1",[&agent]).unwrap();}}
++        if mode=="new_inode" {fs::rename(&target,base.join("old-demo")).unwrap();package(&target,"demo");}
++        if mode=="protected_current" {r1r2_agent(&db,target.parent().unwrap(),"Independent protected");}
++        let before=r1r2_snapshot(&db);let changes=db.conn.lock().unwrap().total_changes();let projected=scan_last_result(&db).unwrap().unwrap();let o=projected.observations.iter().find(|o|o.slug=="demo").unwrap();let protected=o.locations[0].ownership=="protected";
++        eprintln!("R1_EVIDENCE mode={mode} projected_protected={protected}");assert_eq!(protected,!matches!(mode,"valid"|"registry_missing"|"policy_empty"),"{mode}");assert!(!o.locations[0].tracked && !o.has_writable && !o.content_readable && o.skill_md.is_empty() && o.files.is_empty());assert_eq!(before,r1r2_snapshot(&db));assert_eq!(changes,db.conn.lock().unwrap().total_changes());assert_integrity(&db);
++        r1r2_evidence(&format!("r1-final-evidence-{mode}.json"),serde_json::json!({"mode":mode,"before":before,"after":r1r2_snapshot(&db),"protected":protected,"untracked":true,"readable":false,"writable":false}));
++    }
++}
++
++fn r1_final_history_fixture()->(tempfile::TempDir,Database,String,std::path::PathBuf,OperationManager) {
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");
++    for (category,route) in ["web/.claude/plugins","data/.codex/extensions"].iter().enumerate() {for n in 0..6 {let name=format!("history-{category}-{n}");package(&root.join(route).join(&name),&name);}}
++    let agent=residual_hermes(&db,&root);let ops=OperationManager::new();for _ in 0..8 {let s=r1r2_scan(&db,&ops,&[agent.clone()],&base);assert_eq!(s.total_skills,12);}
++    (t,db,agent,base,ops)
++}
++#[test]
++fn r1_final_history_reader_has_one_walk_per_phase_and_zero_writes() {
++    use super::source_policy::history_metrics;
++    let (_t,db,agent,base,_ops)=r1_final_history_fixture();
++    let guard=history_metrics::start(&db.conn.lock().unwrap());let before=r1r2_snapshot(&db);scan_last_result(&db).unwrap().unwrap();let fast=guard.counts();assert_eq!((fast.calls,fast.missing,fast.walks,fast.rows),(1,0,0,0));assert_eq!(before,r1r2_snapshot(&db));
++    agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++    let before=r1r2_snapshot(&db);let changes=db.conn.lock().unwrap().total_changes();let mut counts=Vec::new();
++    for _ in 0..2 {guard.reset();let p=scan_last_result(&db).unwrap().unwrap();assert_eq!(p.total_skills,12);for o in p.observations {assert!(!o.has_protected && !o.has_writable && !o.content_readable && o.skill_md.is_empty() && o.files.is_empty());assert!(o.locations.iter().all(|l|!l.tracked && l.ownership=="unmanaged"));}let c=guard.counts();assert_eq!((c.calls,c.missing,c.walks),(1,2,1));assert!((1..=8).contains(&c.rows));counts.push(c);}
++    assert_eq!(before,r1r2_snapshot(&db));assert_eq!(changes,db.conn.lock().unwrap().total_changes());assert_integrity(&db);
++    eprintln!("R1_HISTORY_COUNTS fast={fast:?} phases={counts:?}");r1r2_evidence("r1-final-history-counts.json",serde_json::json!({"fast":fast,"phases":counts,"skills":12,"categories":2,"completed_runs":8,"zero_writes":true}));
++}
++#[test]
++#[ignore = "Controlled release-mode historical reader benchmark; run explicitly"]
++fn r1_final_history_reader_12_skills_2_categories_8_scans() {
++    let (_t,db,agent,base,_ops)=r1_final_history_fixture();agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++    let mut samples=Vec::new();let mut bytes=0;for _ in 0..6 {let at=std::time::Instant::now();let payload=crate::commands::read_app_payload(&db.read_view().unwrap(),false,true).unwrap();bytes=serde_json::to_vec(&payload).unwrap().len();assert!(bytes<=3*1024*1024);samples.push(at.elapsed().as_secs_f64()*1000.0);}
++    samples.remove(0);samples.sort_by(f64::total_cmp);eprintln!("HISTORY_READER_12_2_8 samples_ms={samples:?} p95_ms={} bytes={bytes}",samples[4]);assert!(samples[4]<=250.0);assert_integrity(&db);
++}
++
++#[test]
++fn r1_final_shared_partial_scan_and_binding_order_keep_protection() {
++    use super::{scan_cache,source_policy::RootIdentity,linked_sources,installer::*};
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let hermes=residual_hermes(&db,&root);let ops=OperationManager::new();r1r2_scan(&db,&ops,&[hermes.clone()],&base);let protected=r1r2_agent(&db,target.parent().unwrap(),"Independent plugin");let original=fs::read(target.join("SKILL.md")).unwrap();
++    for ids in [vec![hermes.clone()],vec![hermes.clone(),protected.agent_uuid.clone()],vec![protected.agent_uuid.clone(),hermes.clone()]] {
++        let scan=r1r2_scan(&db,&ops,&ids,&base);let o=scan.observations.iter().find(|o|o.slug=="demo").unwrap();let key=&o.locations[0].physical_key;assert_eq!(o.locations[0].ownership,"protected");assert!(!o.has_writable);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());
++        let c=db.conn.lock().unwrap();let (counts,raw):(String,String)=c.query_row("SELECT counts_json,scope_json FROM scan_runs WHERE run_uuid=?1",[&scan.run_uuid],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();let roots=authorized_roots(&c,None,true).unwrap();drop(c);let mut scope:serde_json::Value=serde_json::from_str(&raw).unwrap();scope["source_bindings"].as_array_mut().unwrap().reverse();assert!(changed_permission_roots(&scan.run_uuid,&counts,&scope.to_string(),&roots).is_empty());
++        let preview=linked_sources::preview(&db,&ops,linked_sources::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:key.clone(),action:"adopt".into(),source_entry_id:None,skill_uuid:None}).unwrap();assert!(!preview.can_adopt && !preview.can_update);
++        let out=uninstall_apply(&db,&ops,vec![UninstallTargetInput{physical_key:key.clone(),confirm_unmanaged:false}]).unwrap();assert_eq!(out.skipped_count,1);assert_eq!(fs::read(target.join("SKILL.md")).unwrap(),original);eprintln!("R1_SHARED_ORDER ids={} location_type={} pending=0 protected=true",ids.len(),o.locations[0].location_type);
++        assert!(roots.iter().any(|r|r.read_only && RootIdentity::from(r).root_path==target.parent().unwrap()));assert_integrity(&db);
++    }
++}
++#[test]
++fn r1_final_persisted_pending_reopen_partial_cancel_and_watcher_fence() {
++    use super::{scan_cache,source_policy::RootIdentity};use std::os::unix::fs::MetadataExt;
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let hermes=residual_hermes(&db,&root);let protected=r1r2_agent(&db,target.parent().unwrap(),"Protected");let ordinary=base.join("ordinary");package(&ordinary.join("legacy"),"legacy");let other=r1r2_agent(&db,&ordinary,"Legacy");let ids=vec![hermes.clone(),protected.agent_uuid.clone(),other.agent_uuid.clone()];let ops=OperationManager::new();let scan=r1r2_scan(&db,&ops,&ids,&base);let legacy=scan.observations.iter().find(|o|o.slug=="legacy").unwrap();let bytes=fs::read(target.join("SKILL.md")).unwrap();let inode=fs::metadata(&target).unwrap().ino();
++    let (fake,real)={let c=db.conn.lock().unwrap();c.execute("UPDATE physical_installations SET ownership='protected' WHERE physical_key=?1",[&legacy.locations[0].physical_key]).unwrap();let roots=authorized_roots(&c,None,true).unwrap();let fake=RootIdentity::from(roots.iter().find(|r|r.agent_uuid==hermes && r.path==target.parent().unwrap()).unwrap());let real=RootIdentity::from(roots.iter().find(|r|r.agent_uuid==other.agent_uuid && r.path==ordinary).unwrap());let mut state=scan_cache::current(&c).unwrap();assert!(state.pending.contains(&real));state.pending.insert(fake.clone());c.execute("INSERT OR REPLACE INTO app_meta(key,value) VALUES(?1,?2)",rusqlite::params![scan_cache::RESCAN_META,serde_json::to_string(&state).unwrap()]).unwrap();scan_cache::remember_unscoped_rescan(&c).unwrap();(fake,real)};
++    let initial=r1r2_snapshot(&db);drop(db);let db=Database::open(&base.join("library")).unwrap();
++    // Reopen seeds built-in defaults again; retain only this fixture's three Agents.
++    db.conn.lock().unwrap().execute("DELETE FROM agents WHERE agent_uuid NOT IN (?1,?2,?3)",rusqlite::params![hermes,protected.agent_uuid,other.agent_uuid]).unwrap();
++    let after_open=r1r2_snapshot(&db);assert_eq!(&initial[..4],&after_open[..4]);
++    // The permission part of startup is the same transaction as AppBackendState::new.
++    {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();scan_cache::remember_permission_changes(&tx).unwrap();tx.commit().unwrap();let changes=c.total_changes();let tx=c.transaction().unwrap();scan_cache::remember_permission_changes(&tx).unwrap();tx.commit().unwrap();assert_eq!(changes,c.total_changes());}
++    let before_reader=r1r2_snapshot(&db);let changes=db.conn.lock().unwrap().total_changes();scan_last_result(&db).unwrap();let pending=scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending;assert_eq!(pending,std::collections::BTreeSet::from([fake.clone(),real.clone()]));assert_eq!(before_reader,r1r2_snapshot(&db));assert_eq!(changes,db.conn.lock().unwrap().total_changes());
++    r1r2_scan(&db,&ops,&[protected.agent_uuid.clone()],&base);assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending,pending);let after_unrelated=r1r2_snapshot(&db);
++    let cancel=crate::core::ops::CancelHandle::new();cancel.cancel();assert!(scan_start(&db,&ops,ScanStartOptions{agent_uuids:Some(vec![hermes.clone()]),include_projects:false,codex_config_override:Some(base.join("none"))},Some(&cancel)).unwrap().cancelled);assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending,pending);let after_cancel=r1r2_snapshot(&db);
++    r1r2_scan(&db,&ops,&[hermes.clone()],&base);let after_fake=r1r2_snapshot(&db);assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending,std::collections::BTreeSet::from([real.clone()]));assert_eq!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));
++    r1r2_scan(&db,&ops,&[other.agent_uuid.clone()],&base);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());assert_eq!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));assert_eq!(db.get_meta("needs_rescan").unwrap().as_deref(),Some("1"));let after_real=r1r2_snapshot(&db);
++    BEFORE_SCAN_READ.with(|slot|*slot.borrow_mut()=Some(Box::new(|db|scan_cache::remember_unscoped_rescan(&db.conn.lock().unwrap()).unwrap())));r1r2_scan(&db,&ops,&ids,&base);assert_eq!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));assert_eq!(db.get_meta("needs_rescan").unwrap().as_deref(),Some("1"));let after_new_epoch=r1r2_snapshot(&db);
++    r1r2_scan(&db,&ops,&ids,&base);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());assert_eq!(db.get_meta("needs_rescan").unwrap().as_deref(),Some("0"));assert_ne!(db.get_meta(scan_cache::WATCHER_META).unwrap().as_deref(),Some("1"));assert_eq!(fs::read(target.join("SKILL.md")).unwrap(),bytes);assert_eq!(fs::metadata(&target).unwrap().ino(),inode);assert_integrity(&db);
++    r1r2_evidence("r1-final-persisted-pending.json",serde_json::json!({"before":initial,"after_open":after_open,"after_startup_and_reader":before_reader,"after_unrelated":after_unrelated,"after_cancel":after_cancel,"after_fake_success":after_fake,"after_real_success":after_real,"after_new_epoch":after_new_epoch,"final":r1r2_snapshot(&db),"fake":fake,"real":real,"reader_zero_writes":true,"startup_idempotent":true,"cancel_keeps_pending":true,"watcher_fence_verified":true,"source_bytes_inode_unchanged":true}));
++}
++
++#[test]
++fn r1_final_successful_scan_supersedes_old_protected_evidence_without_restoring_grants() {
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();let old=r1r2_scan(&db,&ops,&[agent.clone()],&base);let key=old.observations[0].locations[0].physical_key.clone();
++    {let c=db.conn.lock().unwrap();let (counts,scope):(String,String)=c.query_row("SELECT counts_json,scope_json FROM scan_runs WHERE run_uuid=?1",[&old.run_uuid],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();let mut counts:serde_json::Value=serde_json::from_str(&counts).unwrap();for o in counts["observations"].as_array_mut().unwrap(){for l in o["locations"].as_array_mut().unwrap(){l["ownership"]="protected".into();l["location_type"]="plugin".into();}}
++    let mut scope:serde_json::Value=serde_json::from_str(&scope).unwrap();for b in scope["source_bindings"].as_array_mut().unwrap(){b["read_only"]=true.into();}c.execute("UPDATE scan_runs SET counts_json=?1,scope_json=?2 WHERE run_uuid=?3",rusqlite::params![counts.to_string(),scope.to_string(),old.run_uuid]).unwrap();
++    let rows=c.prepare("SELECT key,value FROM app_meta WHERE key GLOB 'installation_policy_v1:*' OR key GLOB 'source_entries_v1:*'").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();for (k,raw) in rows {let mut v:serde_json::Value=serde_json::from_str(&raw).unwrap();for field in ["entries","sources"]{if let Some(sources)=v[field].as_array_mut(){for b in sources{b["read_only"]=true.into();}}}c.execute("UPDATE app_meta SET value=?1 WHERE key=?2",rusqlite::params![v.to_string(),k]).unwrap();}c.execute("UPDATE physical_installations SET ownership='protected' WHERE physical_key=?1",[&key]).unwrap();}
++    assert!(!super::scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());let fresh=r1r2_scan(&db,&ops,&[agent.clone()],&base);assert_eq!(fresh.observations[0].locations[0].ownership,"unmanaged");assert!(super::scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());
++    agent_save(&db,AgentSaveInput{agent_uuid:Some(agent),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();let before=r1r2_snapshot(&db);let projected=scan_last_result(&db).unwrap().unwrap();assert_eq!(projected.observations[0].locations[0].ownership,"unmanaged");assert!(!projected.observations[0].has_protected && !projected.observations[0].has_writable);assert_eq!(before,r1r2_snapshot(&db));assert_eq!(db.conn.lock().unwrap().query_row("SELECT ownership FROM physical_installations WHERE physical_key=?1",[key],|r|r.get::<_,String>(0)).unwrap(),"unmanaged");assert_integrity(&db);
++    r1r2_evidence("r1-final-retired-evidence.json",serde_json::json!({"old_run":old.run_uuid,"fresh_run":fresh.run_uuid,"cached_old_protection_not_reintroduced":true,"no_grant_inferred":true,"projection_zero_writes":true,"snapshot":before}));
++}

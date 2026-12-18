@@ -1,0 +1,44 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 14.69s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 8 tests
+test services::antigravity_regressions::r1_final_history_reader_12_skills_2_categories_8_scans ... ignored, Controlled release-mode historical reader benchmark; run explicitly
+R1_FINAL_SHARED round=1 ownership=protected location_type=plugin pending={}
+R1_EVIDENCE mode=valid projected_protected=false
+R1_FINAL_HISTORY historical_protected=false projection_ownership=unmanaged projection_tracked=false
+test services::antigravity_regressions::r1_final_removed_hermes_category_projection_keeps_proven_namespace ... ok
+R1_FINAL_CONTROL personal_only two scans pending=[0,0]
+test services::antigravity_regressions::r1_final_control_personal_only_repeated_scan_clears_pending ... ok
+R1_FINAL_SHARED round=2 ownership=protected location_type=plugin pending={}
+test services::antigravity_regressions::r1_final_shared_context_fresh_scan_must_not_recreate_permission_pending ... ok
+R1_SHARED_ORDER ids=1 location_type=personal pending=0 protected=true
+R1_EVIDENCE mode=registry_future projected_protected=true
+R1_EVIDENCE mode=registry_unresolved projected_protected=true
+R1_SHARED_ORDER ids=2 location_type=plugin pending=0 protected=true
+R1_EVIDENCE mode=registry_read_only projected_protected=true
+R1_SHARED_ORDER ids=2 location_type=plugin pending=0 protected=true
+R1_EVIDENCE mode=policy_read_only projected_protected=true
+test services::antigravity_regressions::r1_final_shared_partial_scan_and_binding_order_keep_protection ... ok
+R1_EVIDENCE mode=policy_future projected_protected=true
+R1_EVIDENCE mode=no_capability projected_protected=true
+R1_EVIDENCE mode=new_inode projected_protected=true
+test services::antigravity_regressions::r1_final_history_projection_preserves_registry_policy_and_unknown_guards ... ok
+
+thread 'services::antigravity_regressions::r1_final_persisted_pending_reopen_partial_cancel_and_watcher_fence' (3963665) panicked at src/services/antigravity_regressions.rs:600:119:
+assertion `left == right` failed
+  left: Some("1")
+ right: Some("0")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::antigravity_regressions::r1_final_persisted_pending_reopen_partial_cancel_and_watcher_fence ... FAILED
+R1_HISTORY_COUNTS fast=Counts { calls: 1, missing: 0, walks: 0, rows: 0 } phases=[Counts { calls: 1, missing: 2, walks: 1, rows: 1 }, Counts { calls: 1, missing: 2, walks: 1, rows: 1 }]
+test services::antigravity_regressions::r1_final_history_reader_has_one_walk_per_phase_and_zero_writes ... ok
+
+failures:
+
+failures:
+    services::antigravity_regressions::r1_final_persisted_pending_reopen_partial_cancel_and_watcher_fence
+
+test result: FAILED. 6 passed; 1 failed; 1 ignored; 0 measured; 259 filtered out; finished in 0.77s
+
+error: test failed, to rerun pass `--lib`

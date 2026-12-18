@@ -1,0 +1,15 @@
+{
+  "review_mode": "delegation",
+  "comments": [],
+  "open_findings": 0,
+  "closed_original_findings": [
+    "R1-RESCAN",
+    "R1-HISTORY"
+  ],
+  "limitations": [
+    "No native UI or native event end-to-end smoke",
+    "No real Library/Agent/iCloud/GitHub data or connections",
+    "Four ignored Rust tests; two readers run explicitly; one unrelated 100 MiB ZIP test skipped",
+    "Large reader has limited headroom against 250 ms; benchmark is local, not an all-machine guarantee"
+  ]
+}

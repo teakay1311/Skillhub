@@ -1,0 +1,21 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.33s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 1 test
+
+thread 'services::antigravity_regressions::two_fix_14_nested_agent_names_do_not_reset_source_namespace' (3618126) panicked at src/services/antigravity_regressions.rs:183:9:
+assertion `left == right` failed: .claude/plugins/opencode/skills/demo
+  left: false
+ right: true
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::antigravity_regressions::two_fix_14_nested_agent_names_do_not_reset_source_namespace ... FAILED
+
+failures:
+
+failures:
+    services::antigravity_regressions::two_fix_14_nested_agent_names_do_not_reset_source_namespace
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 237 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `--lib`

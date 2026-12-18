@@ -1,0 +1,84 @@
+{
+  "baseline_files": 515,
+  "changed_files": [
+    {
+      "path": "src-tauri/src/services/agents.rs",
+      "before_sha256": "bcc2081cf891c649ff6abb459d92bfdcb669a6d20fe55496a30691ba29ad1c1b",
+      "after_sha256": "96d83e848d6bfaac686ed014a045e03aba2d341baf34ed2df45cc794d29edca3"
+    },
+    {
+      "path": "src-tauri/src/services/antigravity_regressions.rs",
+      "before_sha256": "9196a88df5de2466cce382f732de0a0e8a1616a9c82fd4bcf9f4c39110ef9e5b",
+      "after_sha256": "3b181b8fd9cc418172b60327ed32e6ca97dd5c6ff9a5dc98e80888b0d5a700af"
+    },
+    {
+      "path": "src-tauri/src/services/folder_store.rs",
+      "before_sha256": "fed1a1392e88f0ec3362c19dfddcee9d8ea10a96d2ffafe0b1e7cd71779b0ec2",
+      "after_sha256": "6133f6028dce672d0ec7610f4a7074a3cc544a39dcfd298b0d8c197e87127a0f"
+    },
+    {
+      "path": "src-tauri/src/services/folder_tests.rs",
+      "before_sha256": "dd2a48e65c9fc8db44080141a9d1909ca6dc78d63f2cbca0650939b63eda7f23",
+      "after_sha256": "db61e96f8f23ba36fded1dad6927ec814147a45adcbbc003395c8095b5f5ce70"
+    },
+    {
+      "path": "src-tauri/src/services/installer.rs",
+      "before_sha256": "16d96982560db411bd5ccfab22efb1a580f41f92b69c4161d9459652cf0ab382",
+      "after_sha256": "0c88e540ee360b5520efccf25ac10586c4ca616f47f6d47dce3345a795b93c4f"
+    },
+    {
+      "path": "src-tauri/src/services/linked_sources.rs",
+      "before_sha256": "0fc788fb52ed5c9529fefa6c28766d84a58f682051c1d41858ef882cdffa5f48",
+      "after_sha256": "e780464faedb44243aa3e80289adbcabd8c2f5e77d720436bc909143ca113ef7"
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "before_sha256": "ac159c4d4924f8f5e732fbeea0064bb7b22737f11e1f3a341222ced7405208b4",
+      "after_sha256": "0e4d807821c394435dd41636d4f7a285b6921e1943eb15e91e60b578a7374ea4"
+    },
+    {
+      "path": "src-tauri/src/services/source_policy.rs",
+      "before_sha256": "585540c1b73820efcced4da9582589411487e8c8dfdfdd460c745ee15049451d",
+      "after_sha256": "43a8e6cf4a3a898252d2bc2a9ab0410f1ee870a04ad8f443f57e386b3d12ea50"
+    },
+    {
+      "path": "src-tauri/src/services/source_registry.rs",
+      "before_sha256": "654d369725fdb1a34fc525eba4219a9bd2c2e345503df170da97d7ad6a16523d",
+      "after_sha256": "5a08e790c6ca7dfd81eddcee0b9446ea57d9c7ff3284ce9278d5ddf2e0fe272b"
+    },
+    {
+      "path": "src/components/modals/CloudModals.tsx",
+      "before_sha256": "0c2ba0d1be8dc044e2a57bb558a2d8fc31d7612db1def60ea3349687fb155e74",
+      "after_sha256": "aae5292fe85ec98214b55838132ea80e8aa7aa613ee7633dc346e48b2afb9997"
+    },
+    {
+      "path": "src/components/modals/CoreModals.tsx",
+      "before_sha256": "43c2c7ea03e4b9c0be9bbd13fac59c2d39fd6ff3b1201c04e7ca934d0ac8bff9",
+      "after_sha256": "9ed892b9f4ea8078d6826f3bf0247752789640480a4876940c17f67e5ee16206"
+    },
+    {
+      "path": "src/services/agentCapabilities.ts",
+      "before_sha256": "c1dc76115bca43e14fc1dec1dcd4b1b668fe240e1f8420f965751ff3c8174a63",
+      "after_sha256": "85dd7811b4beca8b147195e24051191bfcdf432a54798045d19e96fa66a46c76"
+    },
+    {
+      "path": "src/services/mock/cloudService.ts",
+      "before_sha256": "098be709d02794f1e4f50d34507f73a2170310c1ea7ce4173f82f9ffb56ef862",
+      "after_sha256": "1496f5a34e00579424f03915238b70dab7b9adc1195b409b4791e07bf3c899ca"
+    },
+    {
+      "path": "src/state/AppContext.tsx",
+      "before_sha256": "538295fd2975a5a4522a2f0202d5e18b1c6b80d3ef0d2340d2721922bd169853",
+      "after_sha256": "53674e7241432eef19ee11f595cb17ea23e1c51e4010e8caada225a1ed9d3407"
+    },
+    {
+      "path": "tests/antigravity-regressions.test.tsx",
+      "before_sha256": "d1216953c45ccfbe056458b33f18981e269a6dbb559aef5771d502f09e4135b5",
+      "after_sha256": "22a84a3a12f63a9c2925d4c1843a0c35b693e63a06b7cde6494ae763a68cc539"
+    }
+  ],
+  "unchanged_files": 500,
+  "missing_files": [],
+  "previous_qa_unchanged": true,
+  "main_clean": true
+}

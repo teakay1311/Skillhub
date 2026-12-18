@@ -183,36 +183,6 @@ impl Request {
                     if cfg!(test) && std::env::var_os("SKILLHUB_QA_HTTP_TRACE").is_some() {
                         eprintln!("QA_HTTP response {} {}", url, response.status());
                     }
-                    if matches!(response.status().as_u16(), 403 | 429) {
-                        let headers = response.headers();
-                        let now = chrono::Utc::now().timestamp();
-                        let retry = headers
-                            .get("retry-after")
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|v| v.parse::<i64>().ok())
-                            .map(|d| now + d.max(1));
-                        let reset = headers
-                            .get("x-ratelimit-reset")
-                            .and_then(|v| v.to_str().ok())
-                            .and_then(|v| v.parse::<i64>().ok());
-                        let deadline = retry
-                            .into_iter()
-                            .chain(reset)
-                            .max()
-                            .unwrap_or(now + 60)
-                            .max(now + 1);
-                        let mut deadlines = runtime.deadlines.lock().unwrap();
-                        let old = deadlines.entry(key.clone()).or_default();
-                        *old = (*old).max(deadline);
-                        if headers
-                            .get("x-ratelimit-remaining")
-                            .and_then(|v| v.to_str().ok())
-                            != Some("0")
-                        {
-                            let old = deadlines.entry(secondary.clone()).or_default();
-                            *old = (*old).max(deadline);
-                        }
-                    }
                     if response.status().is_server_error() && attempt == 0 {
                         drop(response);
                         drop(permits);
@@ -223,7 +193,7 @@ impl Request {
                     let headers = response.headers().clone();
                     let mut body = Vec::new();
                     let mut failed = None;
-                    if status.is_success() {
+                    { // Error bodies identify GitHub's secondary rate limit as well.
                         loop {
                             match response.chunk().await {
                                 Ok(Some(chunk)) => {
@@ -240,6 +210,19 @@ impl Request {
                                     break;
                                 }
                             }
+                        }
+                    }
+                    if matches!(status.as_u16(),403|429) {
+                        let now=chrono::Utc::now().timestamp();
+                        let primary=headers.get("x-ratelimit-remaining").and_then(|v|v.to_str().ok())==Some("0");
+                        let retry=headers.get("retry-after").and_then(|v|v.to_str().ok()).and_then(|v|v.parse::<i64>().ok()).map(|n|now+n.max(1));
+                        let message=String::from_utf8_lossy(&body).to_ascii_lowercase();
+                        if primary || status.as_u16()==429 || retry.is_some() || message.contains("secondary rate limit") || message.contains("abuse detection") {
+                            let reset=if primary {headers.get("x-ratelimit-reset").and_then(|v|v.to_str().ok()).and_then(|v|v.parse::<i64>().ok())}else{None};
+                            let deadline=retry.into_iter().chain(reset).max().unwrap_or(now+60).max(now+1);
+                            let mut deadlines=runtime.deadlines.lock().unwrap();
+                            let old=deadlines.entry(key.clone()).or_default();*old=(*old).max(deadline);
+                            if !primary {let old=deadlines.entry(secondary.clone()).or_default();*old=(*old).max(deadline);}
                         }
                     }
                     drop(response);
@@ -415,6 +398,12 @@ mod tests {
             maximum,
             task,
         }
+    }
+    #[tokio::test]
+    async fn ag_03_permission_denial_does_not_set_quota_cooldown() {
+        let denied=server(403,b"{\"message\":\"Forbidden\"}".to_vec(),"x-ratelimit-remaining: 57\r\nx-ratelimit-reset: 9999999999\r\n").await;
+        for _ in 0..2 {let response=client(false).unwrap().get(format!("{}/repos/qa/private",denied.url)).send().await.unwrap();assert_eq!(response.status().as_u16(),403);}
+        assert_eq!(denied.calls.load(Ordering::SeqCst),2);
     }
     #[tokio::test]
     async fn system_consistency_transport_limits_api_and_background_slots() {

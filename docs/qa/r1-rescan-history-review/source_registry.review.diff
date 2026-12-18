@@ -1,0 +1,198 @@
+diff --git a/src-tauri/src/services/source_registry.rs b/src-tauri/src/services/source_registry.rs
+index 28e7828..2907194 100644
+--- a/src-tauri/src/services/source_registry.rs
++++ b/src-tauri/src/services/source_registry.rs
+@@ -58,7 +58,8 @@ fn save(conn: &Connection, record: &RootSources) -> AppResult<()> {
+     Ok(())
+ }
+ 
+-fn view(conn: &Connection) -> AppResult<BTreeMap<RootIdentity, RootSources>> {
++fn view(conn:&Connection)->AppResult<BTreeMap<RootIdentity,RootSources>> {Ok(view_with_policy(conn,false)?.0)}
++fn view_with_policy(conn:&Connection,collect_protection:bool)->AppResult<(BTreeMap<RootIdentity,RootSources>,source_policy::SourceProtection)> {
+     let mut stored = BTreeMap::new();
+     let mut stmt =
+         conn.prepare("SELECT key,value FROM app_meta WHERE key GLOB 'source_entries_v1:*'")?;
+@@ -77,10 +78,10 @@ fn view(conn: &Connection) -> AppResult<BTreeMap<RootIdentity, RootSources>> {
+         });
+         stored.insert(root, record);
+     }
+-    let (sources, unknown) = source_policy::known_contexts(conn)?;
++    let ((sources,unknown),protected)=source_policy::context_evidence(conn,collect_protection)?;
+     let mut fallback = BTreeMap::<RootIdentity, RootSources>::new();
+-    for s in sources {
+-        if !valid_entry(&s) {
++    for s in &sources {
++        if !valid_entry(s) {
+             continue;
+         }
+         let root = s.root();
+@@ -88,15 +89,15 @@ fn view(conn: &Connection) -> AppResult<BTreeMap<RootIdentity, RootSources>> {
+             let r = fallback.entry(root.clone()).or_insert_with(|| empty(root));
+             // known_contexts returns most recent history first; do not overwrite it with old rows.
+             if !r.entries.iter().any(|e| e.entry_path == s.entry_path) {
+-                r.entries.push(s);
++                r.entries.push(s.clone());
+             }
+         }
+     }
+-    for (root, path) in unknown {
++    for (root, path) in &unknown {
+         if !stored.get(&root).is_some_and(|p| p.is_some()) {
+-            let r = fallback.entry(root.clone()).or_insert_with(|| empty(root));
++            let r = fallback.entry(root.clone()).or_insert_with(|| empty(root.clone()));
+             if !r.unresolved_targets.contains(&path) {
+-                r.unresolved_targets.push(path);
++                r.unresolved_targets.push(path.clone());
+             }
+         }
+     }
+@@ -166,7 +167,7 @@ fn view(conn: &Connection) -> AppResult<BTreeMap<RootIdentity, RootSources>> {
+             }
+         }
+     }
+-    Ok(fallback)
++    Ok((fallback,protected))
+ }
+ 
+ /// Mutating callers invoke this inside their transaction before discarding old context.
+@@ -250,34 +251,25 @@ pub(crate) fn apply_scan(
+     Ok(())
+ }
+ 
+-fn entry_protects(source: &SourceBinding, target: &Path, root_protected:bool) -> bool {
+-    if !source.is_symlink && !source.read_only && !root_protected {
+-        return false;
+-    }
+-    let Some(entry) = &source.entry_path else {
+-        return source.target_path.as_deref() == Some(target);
+-    };
++fn entry_protects(source:&SourceBinding,target:&Path,root_protected:bool)->bool {
++    protective_targets(source,root_protected).into_iter().flatten().any(|p|p==target)
++}
++// Resolve live entry metadata once; both mutation guards and projection use this result.
++fn protective_targets(source:&SourceBinding,root_protected:bool)->[Option<PathBuf>;2] {
++    if !source.is_symlink && !source.read_only && !root_protected {return [None,None];}
++    let Some(entry)=&source.entry_path else{return [source.target_path.clone(),None]};
+     match fs::symlink_metadata(entry) {
+-        Ok(m) if source.is_symlink && !m.file_type().is_symlink() => return false,
+-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+-        Err(_) => {
+-            return source.target_path.as_deref() == Some(target)
+-                || (!source.is_symlink && entry == target)
+-        }
+-        _ => (),
++        Ok(m) if source.is_symlink && !m.file_type().is_symlink()=>return [None,None],
++        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return [None,None],
++        Err(_)=>return [source.target_path.clone(),(!source.is_symlink).then(||entry.clone())],
++        _=>(),
+     }
+     match fs::canonicalize(entry) {
+-        Ok(path) => path == target,
+-        Err(_) => {
+-            let current = fs::read_link(entry).ok().map(|p| {
+-                if p.is_absolute() {
+-                    p
+-                } else {
+-                    source.root_path.join(p)
+-                }
+-            });
+-            current.is_some_and(|p| canonicalize_best_effort(&p) == target)
+-                || source.target_path.as_deref() == Some(target)
++        Ok(path)=>[Some(path),None],
++        Err(_)=>{
++            let current=fs::read_link(entry).ok().map(|p|if p.is_absolute(){p}else{source.root_path.join(p)})
++                .map(|p|canonicalize_best_effort(&p));
++            [current,source.target_path.clone()]
+         }
+     }
+ }
+@@ -308,6 +300,42 @@ pub(crate) fn mutation_protected(conn: &Connection, target: &Path) -> AppResult<
+     Ok(protection_reason(conn, target)?.is_some())
+ }
+ 
++/// Read-only evidence for one projection; grants are never inferred from namespace.
++pub(crate) struct ProjectionContext {
++    pub namespace: source_policy::ContextIndex,
++    protected_paths: std::collections::BTreeSet<PathBuf>,
++    uncertain: Vec<RootSources>,
++}
++impl ProjectionContext {
++    pub fn protects(&self,target:&Path)->bool {
++        self.protected_paths.contains(target)
++            || protection_reason_in(self.uncertain.iter(),target,&self.namespace).is_some()
++    }
++}
++pub(crate) fn projection_context(conn:&Connection,roots:&[super::agents::AgentRootSpec])->AppResult<ProjectionContext> {
++    #[cfg(test)] let started=std::time::Instant::now();
++    let (records,policy_guards)=view_with_policy(conn,true)?;
++    let source_policy::SourceProtection{paths:mut protected_paths,entries}=policy_guards;
++    #[cfg(test)] let view_ms=started.elapsed().as_secs_f64()*1000.0;
++    let sources=records.values().flat_map(|r|r.entries.iter().cloned()).collect::<Vec<_>>();
++    let namespace=source_policy::ContextIndex::with_history(conn,roots,&sources)?;
++    for record in records.values() {
++        let protected=namespace.root_protected(&record.root);
++        for source in record.entries.iter().filter(|s|record.version!=1 || protected || s.read_only || s.is_symlink) {
++            // The same entry was already checked against this target in this read phase.
++            if let Some((checked,path))=source.entry_path.as_ref().and_then(|p|entries.get(p)) {
++                if checked.root()==source.root() && checked.physical_key==source.physical_key
++                    && checked.target_path==source.target_path && checked.is_symlink==source.is_symlink {
++                    protected_paths.insert(path.clone());continue;
++                }
++            }
++            protected_paths.extend(protective_targets(source,protected || record.version!=1).into_iter().flatten());
++        }
++    }
++    #[cfg(test)] if std::env::var_os("SKILLHUB_R1_PROFILE").is_some() {eprintln!("R1_PHASE view_ms={view_ms} total_ms={} bindings={}",started.elapsed().as_secs_f64()*1000.0,sources.len());}
++    Ok(ProjectionContext{namespace,protected_paths,uncertain:records.into_values().filter(|r|r.version!=1 || !r.verified).collect()})
++}
++
+ pub(crate) fn context_index(conn:&Connection,roots:&[super::agents::AgentRootSpec])->AppResult<source_policy::ContextIndex> {
+     source_policy::ContextIndex::with_history(conn,roots,&bindings(conn)?)
+ }
+@@ -318,7 +346,10 @@ pub(crate) fn protection_reason(conn: &Connection, target: &Path) -> AppResult<O
+ }
+ 
+ pub(crate) fn protection_reason_with_context(conn:&Connection,target:&Path,context:&source_policy::ContextIndex)->AppResult<Option<String>> {
+-    for record in view(conn)?.into_values() {
++    Ok(protection_reason_in(view(conn)?.values(),target,context))
++}
++fn protection_reason_in<'a>(records:impl IntoIterator<Item=&'a RootSources>,target:&Path,context:&source_policy::ContextIndex)->Option<String> {
++    for record in records {
+         if record.version != 1
+             && (target.parent() == Some(record.root.root_path.as_path())
+                 || record.unresolved_targets.iter().any(|p| p == target)
+@@ -327,28 +358,28 @@ pub(crate) fn protection_reason_with_context(conn:&Connection,target:&Path,conte
+                         || s.entry_path.as_deref() == Some(target)
+                 }))
+         {
+-            return Ok(Some(format!("Metadata nguồn tại '{}' chưa hợp lệ. Hãy quét lại root này trước khi thay đổi bản cài.",record.root.root_path.display())));
++            return Some(format!("Metadata nguồn tại '{}' chưa hợp lệ. Hãy quét lại root này trước khi thay đổi bản cài.",record.root.root_path.display()));
+         }
+         // Prefer the actual resolved context, including inherited category roots.
+         // A removed root retains namespace protection from its historical identity.
+         let root_protected=context.root_protected(&record.root);
+         if let Some(source) = record.entries.iter().find(|s| entry_protects(s, target,root_protected)) {
+-            return Ok(Some(format!("Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '{}'. Hãy kiểm tra nguồn và quét lại root '{}'.",
+-                source.entry_path.as_deref().unwrap_or(&source.root_path).display(),source.root_path.display())));
++            return Some(format!("Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '{}'. Hãy kiểm tra nguồn và quét lại root '{}'.",
++                source.entry_path.as_deref().unwrap_or(&source.root_path).display(),source.root_path.display()));
+         }
+         if !record.verified {
+             match root_aliases(&record.root.root_path, target) {
+-                Some(true) => return Ok(Some(format!("Root '{}' còn liên kết tới bản cài. Hãy kiểm tra nguồn và quét lại root này.",record.root.root_path.display()))),
++                Some(true) => return Some(format!("Root '{}' còn liên kết tới bản cài. Hãy kiểm tra nguồn và quét lại root này.",record.root.root_path.display())),
+                 None if record.unresolved_targets.iter().any(|p| p == target)
+                     || target.parent() == Some(record.root.root_path.as_path()) =>
+                 {
+-                    return Ok(Some(format!("Chưa xác minh được nguồn tại '{}'. Hãy kiểm tra quyền đọc và quét lại root này.",record.root.root_path.display())))
++                    return Some(format!("Chưa xác minh được nguồn tại '{}'. Hãy kiểm tra quyền đọc và quét lại root này.",record.root.root_path.display()))
+                 }
+                 _ => (),
+             }
+         }
+     }
+-    Ok(None)
++    None
+ }
+ 
+ pub(crate) fn bindings(conn: &Connection) -> AppResult<Vec<SourceBinding>> {

@@ -16,10 +16,30 @@ use crate::core::validation::{normalize_key, redact_secrets};
 
 pub const CURRENT_SCHEMA_VERSION: &str = "2";
 
+/// Only an empty, structurally known prefix of v2 may finish an interrupted bootstrap.
+pub(crate) fn empty_v2_initialization(conn: &Connection) -> AppResult<bool> {
+    if conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_,String>(0))? != "ok" { return Ok(false); }
+    let reference = Connection::open_in_memory()?;
+    reference.execute_batch(SCHEMA_SQL)?;
+    let objects = |c: &Connection| -> rusqlite::Result<Vec<(String,String,Option<String>)>> {
+        let mut statement=c.prepare("SELECT type,name,sql FROM sqlite_master WHERE name NOT LIKE 'sqlite_%' ORDER BY name")?;
+        let rows=statement.query_map([], |r| Ok((r.get(0)?,r.get(1)?,r.get(2)?)))?.collect(); rows
+    };
+    let expected=objects(&reference)?;
+    let canonical=|sql:&Option<String>| sql.as_deref().unwrap_or("").split_whitespace().collect::<Vec<_>>().join(" ");
+    for (kind,name,sql) in objects(conn)? {
+        if !expected.iter().any(|(k,n,s)| k==&kind && n==&name && canonical(s)==canonical(&sql)) {return Ok(false);}
+        if kind=="table" && !name.starts_with("skills_fts_") {
+            let quoted=name.replace('"',"\"\"");
+            if conn.prepare(&format!("SELECT 1 FROM \"{quoted}\" LIMIT 1"))?.exists([])? {return Ok(false);}
+        }
+    }
+    Ok(true)
+}
+
+
+const CONNECTION_SQL: &str = "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;";
 const SCHEMA_SQL: &str = r#"
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-PRAGMA busy_timeout = 5000;
 
 CREATE TABLE IF NOT EXISTS app_meta (
   key TEXT PRIMARY KEY,
@@ -300,6 +320,19 @@ fn directory(path: &Path) -> AppResult<fs::File> {
         .open(path)?)
 }
 
+#[cfg(test)]
+pub(crate) fn retry_storage_busy<T>(mut action:impl FnMut()->AppResult<T>)->AppResult<T> {
+    // Parallel macOS process probes can inherit flock FDs until exec. Retry only the
+    // documented busy response; preserve every other failure and all assertions.
+    for attempt in 0..50 {
+        match action() {
+            Err(e) if attempt<49 && e.code=="VALIDATION_ERROR" && e.message=="Thư viện đang bận. Vui lòng thử lại sau."=>std::thread::sleep(std::time::Duration::from_millis(20)),
+            result=>return result,
+        }
+    }
+    unreachable!()
+}
+
 pub(crate) fn storage_gate(path: &Path, exclusive: bool) -> AppResult<fs::File> {
     let file = directory(path)?;
     let result = if exclusive {
@@ -417,8 +450,8 @@ impl Database {
 
         let lifetime = storage_gate(&library_root.join("staging"), false)?;
         let db_path = library_root.join("skill_manager.db");
-        let conn = Connection::open(&db_path)?;
-        conn.execute_batch(SCHEMA_SQL)?;
+        let mut conn = Connection::open(&db_path)?;
+        Self::initialize_connection(&mut conn, library_root)?;
 
         let db = Self {
             lifetime: Mutex::new(lifetime),
@@ -430,7 +463,6 @@ impl Database {
         if !db.backups_dir().is_symlink() {
             db.ensure_backups_dir()?;
         }
-        db.seed_system_defaults(library_root)?;
         db.recover_interrupted_journal()?;
         // Retention must not prevent opening a valid library. A failed prune
         // rolls back both log deletion and the evidence written for it.
@@ -650,8 +682,16 @@ impl Database {
         self.root_path().join("backups")
     }
 
-    fn seed_system_defaults(&self, library_root: &Path) -> AppResult<()> {
-        let conn = self.conn.lock().unwrap();
+    pub(crate) fn initialize_connection(conn: &mut Connection, library_root: &Path) -> AppResult<()> {
+        conn.execute_batch(CONNECTION_SQL)?;
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        tx.execute_batch(SCHEMA_SQL)?;
+        Self::seed_system_defaults(&tx, library_root)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    fn seed_system_defaults(conn: &Connection, library_root: &Path) -> AppResult<()> {
         let now = Utc::now().to_rfc3339();
 
         let set_if_missing = |key: &str, value: &str| -> AppResult<()> {
@@ -806,7 +846,7 @@ impl Database {
         Ok(rows)
     }
 
-    fn recover_mutation(
+    pub(crate) fn recover_mutation(
         id: &str,
         op: &str,
         status: &str,

@@ -1,0 +1,29 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 6.53s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 2 tests
+
+thread 'services::folder_store::r1r2_readiness_regression::r1r2_missing_genesis_never_reports_uploaded' (3790787) panicked at src/services/folder_store.rs:904:9:
+missing genesis must stay waiting
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::folder_store::r1r2_readiness_regression::r1r2_missing_genesis_never_reports_uploaded ... FAILED
+nested root "/private/var/folders/wt/rwss5xtd2wn2zlcfvz_wk5wc0000gn/T/.tmphZ38yt/.codex/worktrees/review/skills/.claude/plugins/opencode/skills": path_protected=false; observed_ownership=unmanaged; state=new
+nested protected source: adopt ok=1 errors=0
+plugin uninstall after adoption: ok=1 skipped=0 source_still_exists=false
+
+thread 'services::antigravity_regressions::r1r2_nested_worktree_skill_repo_keeps_actual_plugin_protected' (3790786) panicked at src/services/antigravity_regressions.rs:264:2:
+assertion `left == right` failed: actual plugin root in a repository named skills must retain namespace protection
+  left: 1
+ right: 0
+test services::antigravity_regressions::r1r2_nested_worktree_skill_repo_keeps_actual_plugin_protected ... FAILED
+
+failures:
+
+failures:
+    services::antigravity_regressions::r1r2_nested_worktree_skill_repo_keeps_actual_plugin_protected
+    services::folder_store::r1r2_readiness_regression::r1r2_missing_genesis_never_reports_uploaded
+
+test result: FAILED. 0 passed; 2 failed; 0 ignored; 0 measured; 243 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `--lib`

@@ -1134,7 +1134,7 @@ mod tests_gate_b {
         assert!(!required.contains(old.to_str().unwrap()));
         assert!(migrate_storage_root(&db, b.to_str().unwrap()).is_err());
         fs::copy(saved.join(current.file_name().unwrap()), &current).unwrap();
-        migrate_storage_root(&db, b.to_str().unwrap()).unwrap();
+        crate::core::db::retry_storage_busy(||migrate_storage_root(&db,b.to_str().unwrap())).unwrap();
         for key in [PRIOR_ABSENCES, MISSING_BACKUPS] {
             assert!(db.get_meta(key).unwrap().is_none());
         }
@@ -3331,7 +3331,7 @@ mod tests_gate_b {
         write_skill_dir(&custom_root, "brand-new-skill", "Untracked skill", "Brand new");
 
         // Also setup a read-only / protected root
-        let prot_root = tmp.path().join("plugins/protected-skills");
+        let prot_root = tmp.path().join(".claude/plugins/protected-skills");
         write_skill_dir(&prot_root, "sys-plugin", "Protected plugin skill", "Readonly body");
 
         let ag = agent_save(
@@ -4350,3 +4350,6 @@ mod system_consistency_tests;
 
 #[cfg(test)]
 mod discovery_repair_tests;
+
+#[cfg(test)]
+mod antigravity_regressions;

@@ -139,14 +139,15 @@ pub fn run() {
                                 return Ok(());
                             }
                             last_auto_attempt = std::time::Instant::now();
+                            let store=crate::services::cloud_sync::sync_status(&sync_db)?.store_uuid;
                             let result = crate::services::cloud_sync::sync_now(
                                 &sync_db,
                                 &sync_ops,
                             )
                             .await;
-                            if result.as_ref().is_err_and(|e|e.code=="ICLOUD_WAITING"){
+                            if result.as_ref().is_err_and(|e|e.code!="CANCELLED") && generation == sync_ops.generation(){
                                 if let Ok(account)=crate::services::cloud_sync::sync_status(&sync_db) {
-                                    let _=sync_app.emit("sync-status-changed",&account);
+                                    if account.store_uuid==store {let _=sync_app.emit("sync-status-changed",&account);}
                                 }
                             }
                             if let Ok(outcome)=result {

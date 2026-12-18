@@ -1,0 +1,12 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.46s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 5 tests
+test services::marketplace::category_tests::metadata_and_cached_categories_follow_section_16_5 ... ok
+test services::marketplace::review_regressions::raw_segments_and_removed_cache ... ok
+test services::marketplace::discovery_state_regressions::evicted_tree_keeps_page_results_and_expired_session_cannot_resume ... ok
+test services::marketplace::discovery_state_regressions::page_single_flight_and_metadata_limit_keep_last_valid_checkpoint ... ok
+test services::marketplace::tree_walk_regression::subtree_failure_resumes_without_refetching_verified_root ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 230 filtered out; finished in 1.01s
+

@@ -18,11 +18,13 @@ function harness(state: AppState) {
   const notify = vi.fn();
   const actions = {
     state,
+    getRawState: () => state,
     update: (fn: (s: AppState) => void) => fn(state),
     notify,
     openModal: (modal: ModalType, draft = {}) => { state.modal = modal; state.draft = draft; },
     closeModal: () => { state.modal = null; },
     runBackend: <T,>(task: () => Promise<T>, opts: RunBackendOptions<T> = {}) => {
+      if(opts.progressTitle){state.modal='progress';state.draft={title:opts.progressTitle};}
       const promise = task().then((value) => { if (opts.toast) notify(opts.toast); opts.onSuccess?.(value); return value; })
         .catch((e) => { opts.onError?.({ title: 'Error', message: e.message }); return null; });
       pending.push(promise); return promise;

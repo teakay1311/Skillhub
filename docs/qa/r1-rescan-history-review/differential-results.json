@@ -1,0 +1,5 @@
+{
+  "before": 101,
+  "after": 0,
+  "discarded_run": "differential-after-stale-build.log: copy2 preserved timestamps older than compilation; Cargo skipped recompilation. copyfile + fresh mtimes forced actual new source compile."
+}

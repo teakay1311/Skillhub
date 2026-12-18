@@ -1,0 +1,187 @@
+{
+  "total": 45,
+  "new_r1_snapshots": 15,
+  "existing_regression_snapshots": 30,
+  "checks": [
+    {
+      "file": "r1-final-evidence-new_inode.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-no_capability.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-policy_empty.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-policy_future.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-policy_read_only.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-protected_current.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-registry_future.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-registry_malformed.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-registry_missing.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-registry_read_only.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-registry_unresolved.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-evidence-valid.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-history-counts.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-persisted-pending.json",
+      "verified": true
+    },
+    {
+      "file": "r1-final-retired-evidence.json",
+      "verified": true
+    },
+    {
+      "file": "r1-late-recovered.json",
+      "verified": true
+    },
+    {
+      "file": "r1-late.json",
+      "verified": true
+    },
+    {
+      "file": "r1-policy-recovered.json",
+      "verified": true
+    },
+    {
+      "file": "r1-policy.json",
+      "verified": true
+    },
+    {
+      "file": "r1-registry-recovered.json",
+      "verified": true
+    },
+    {
+      "file": "r1-registry.json",
+      "verified": true
+    },
+    {
+      "file": "r1-startup-recovered.json",
+      "verified": true
+    },
+    {
+      "file": "r1-startup.json",
+      "verified": true
+    },
+    {
+      "file": "r2-ancestor_package-after_flag.json",
+      "verified": true
+    },
+    {
+      "file": "r2-ancestor_package-before_list.json",
+      "verified": true
+    },
+    {
+      "file": "r2-genesis-after_flag.json",
+      "verified": true
+    },
+    {
+      "file": "r2-genesis-before_list.json",
+      "verified": true
+    },
+    {
+      "file": "r2-head-after_flag.json",
+      "verified": true
+    },
+    {
+      "file": "r2-head-before_list.json",
+      "verified": true
+    },
+    {
+      "file": "r2-parent-after_flag.json",
+      "verified": true
+    },
+    {
+      "file": "r2-parent-before_list.json",
+      "verified": true
+    },
+    {
+      "file": "residual-false-late.json",
+      "verified": true
+    },
+    {
+      "file": "residual-false-policy.json",
+      "verified": true
+    },
+    {
+      "file": "residual-false-registry.json",
+      "verified": true
+    },
+    {
+      "file": "residual-false-startup.json",
+      "verified": true
+    },
+    {
+      "file": "residual-sync-orphan_error.json",
+      "verified": true
+    },
+    {
+      "file": "residual-sync-orphan_false.json",
+      "verified": true
+    },
+    {
+      "file": "residual-sync-orphan_none.json",
+      "verified": true
+    },
+    {
+      "file": "residual-sync-required_error.json",
+      "verified": true
+    },
+    {
+      "file": "residual-sync-required_false.json",
+      "verified": true
+    },
+    {
+      "file": "residual-sync-store_none.json",
+      "verified": true
+    },
+    {
+      "file": "residual-true-late.json",
+      "verified": true
+    },
+    {
+      "file": "residual-true-policy.json",
+      "verified": true
+    },
+    {
+      "file": "residual-true-registry.json",
+      "verified": true
+    },
+    {
+      "file": "residual-true-startup.json",
+      "verified": true
+    }
+  ]
+}

@@ -86,7 +86,8 @@ pub fn is_icloud(path: &Path) -> AppResult<bool> {
     Ok(resource_bool(path, false)? == Some(true))
 }
 pub fn uploaded(path: &Path) -> AppResult<Option<bool>> {
-    resource_bool(path, true)
+    #[cfg(test)] { let _=path; Ok(Some(true)) }
+    #[cfg(not(test))] { resource_bool(path, true) }
 }
 
 /// One coordinator per operation. Its scoped watchdog only calls Apple's
@@ -199,4 +200,20 @@ pub fn hostname_fallback() -> String {
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "Mac".into())
         })
+}
+
+/// Query the actual volume rather than assuming every APFS volume ignores case.
+pub fn case_sensitive(path:&Path)->AppResult<bool> {
+    let mut ancestor=path;
+    while !ancestor.exists() {ancestor=ancestor.parent().ok_or_else(||AppError::validation("Không xác định được volume."))?;}
+    let mut value:Option<Retained<AnyObject>>=None;
+    unsafe {url(ancestor).getResourceValue_forKey_error(&mut value,objc2_foundation::NSURLVolumeSupportsCaseSensitiveNamesKey)}.map_err(native_error)?;
+    value.as_ref().and_then(|v|v.downcast_ref::<NSNumber>()).map(|n|n.boolValue()).ok_or_else(||AppError::validation("Không xác định được quy tắc tên trên volume."))
+}
+
+pub fn request_download(path:&Path)->AppResult<()> {
+    #[cfg(not(test))]
+    {objc2_foundation::NSFileManager::defaultManager().startDownloadingUbiquitousItemAtURL_error(&url(path)).map_err(native_error)?;}
+    #[cfg(test)] let _=path;
+    Ok(())
 }
