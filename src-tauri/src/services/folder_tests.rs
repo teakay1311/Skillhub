@@ -238,10 +238,7 @@ async fn reset_resume_offline_device_and_future_epoch_are_safe() {
         sync_now(&b, &ob).await.unwrap().status,
         "first_setup_required"
     );
-    let older = FolderClient {
-        root: cb.root.clone(),
-        descriptor: cb.descriptor.clone(),
-    };
+    let older = cb.clone();
     assert!(older
         .list_files()
         .await
@@ -342,4 +339,150 @@ async fn immutable_publication_retry_and_cancel_are_idempotent() {
     let cancel = AtomicBool::new(true);
     assert!(super::folder_store::test_cancel_write(&ca.root, &cancel).is_err());
     assert!(!ca.root.join("cancel-test").exists());
+}
+
+#[tokio::test]
+async fn ag_01_trash_and_permanent_delete_converge_in_both_directions() {
+    for purge_on_a in [false,true] {
+        let t=tempfile::tempdir().unwrap();let (a,b,ca,cb,oa,ob)=pair(t.path());let s=skill(&a,t.path(),"delete-race");
+        sync_first_setup(&a,&oa,"upload_local").await.unwrap();copy(&ca.root,&cb.root);sync_first_setup(&b,&ob,"merge").await.unwrap();copy(&cb.root,&ca.root);sync_now(&a,&oa).await.unwrap();copy(&ca.root,&cb.root);sync_now(&b,&ob).await.unwrap();
+        edit(if purge_on_a {&b}else{&a},&s.skill_uuid,"edited before trash");
+        delete_skills_to_trash(&a,&[s.skill_uuid.clone()]).unwrap();delete_skills_to_trash(&b,&[s.skill_uuid.clone()]).unwrap();
+        let (first,ofirst,from,second,osecond,to)=if purge_on_a {(&a,&oa,&ca,&b,&ob,&cb)}else{(&b,&ob,&cb,&a,&oa,&ca)};
+        purge_from_trash(first,&s.skill_uuid).unwrap();sync_now(first,ofirst).await.unwrap();copy(&from.root,&to.root);
+        let merged=sync_now(second,osecond).await.unwrap();assert_eq!(merged.status,"synced");
+        let c=second.conn.lock().unwrap();let (state,hash,date):(String,Option<String>,Option<String>)=c.query_row("SELECT state,package_hash,deleted_at FROM skills WHERE skill_uuid=?1",[&s.skill_uuid],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();assert_eq!(state,"purged");assert!(hash.is_none());assert!(date.is_some());drop(c);
+        copy(&to.root,&from.root);assert_eq!(sync_now(first,ofirst).await.unwrap().status,"synced");
+        assert!(second.conn.lock().unwrap().prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap()==false);
+    }
+}
+
+#[tokio::test]
+async fn ag_02_placeholders_wait_then_resume_without_treating_history_as_empty() {
+    let t=tempfile::tempdir().unwrap();let (a,_b,ca,_cb,oa,_ob)=pair(t.path());
+    let s=skill(&a,t.path(),"placeholder");sync_first_setup(&a,&oa,"upload_local").await.unwrap();
+    let epoch=ca.active_epoch().unwrap();let package=ca.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,s.package_hash));let placeholder=package.with_file_name(format!(".{}.icloud",package.file_name().unwrap().to_str().unwrap()));
+    fs::rename(&package,&placeholder).unwrap();assert_eq!(sync_now(&a,&oa).await.unwrap_err().code,"ICLOUD_WAITING");fs::rename(&placeholder,&package).unwrap();assert_eq!(sync_now(&a,&oa).await.unwrap().status,"synced");
+    let revision=ca.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid));let placeholder=revision.with_file_name(format!(".{}.icloud",revision.file_name().unwrap().to_str().unwrap()));fs::rename(&revision,&placeholder).unwrap();assert_eq!(sync_now(&a,&oa).await.unwrap_err().code,"ICLOUD_WAITING");fs::rename(&placeholder,&revision).unwrap();assert_eq!(sync_now(&a,&oa).await.unwrap().status,"synced");
+    let id=Uuid::new_v4().to_string();let reset=ca.root.join(format!("resets/.{id}.json.icloud"));fs::write(&reset,b"placeholder").unwrap();assert_eq!(ca.active_epoch().unwrap_err().code,"ICLOUD_WAITING");fs::remove_file(reset).unwrap();assert_eq!(sync_now(&a,&oa).await.unwrap().status,"synced");
+}
+
+#[tokio::test]
+async fn ag_08_noop_sync_uses_verified_local_cas_without_reading_remote_zip() {
+    let t=tempfile::tempdir().unwrap();let (a,_b,ca,_cb,oa,_ob)=pair(t.path());let s=skill(&a,t.path(),"noop-cas");sync_first_setup(&a,&oa,"upload_local").await.unwrap();
+    let epoch=ca.active_epoch().unwrap();let path=ca.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,s.package_hash));let original=fs::read(&path).unwrap();fs::write(&path,b"not a ZIP; existing verified CAS is authoritative for this poll").unwrap();
+    let before=ca.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count();let out=sync_now(&a,&oa).await.unwrap();assert_eq!(out.uploaded_packages,0);assert_eq!(out.downloaded_packages,0);assert_eq!(ca.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count(),before);
+    // Once CAS is unavailable the remote archive must be verified, and corruption blocks commit.
+    fs::remove_dir_all(a.cas().unwrap().package_dir(&s.package_hash)).unwrap();assert!(sync_now(&a,&oa).await.is_err());fs::write(&path,original).unwrap();assert_eq!(sync_now(&a,&oa).await.unwrap().status,"synced");
+}
+
+
+#[tokio::test]
+async fn two_fix_11_full_sync_counts_all_remote_revision_io() {
+    use super::folder_store::payload_metrics as metrics;
+    let t=tempfile::tempdir().unwrap();let (db,_,client,_,ops,_)=pair(t.path());
+    let first=skill(&db,t.path(),"io-0");
+    for n in 1..20 {
+        let draft=editor_open(&db,&first.skill_uuid).unwrap();
+        editor_commit(&db,&first.skill_uuid,&format!("---\nname: io-{n}\ndescription: QA\n---\nBody {n}\n"),&draft.base_hash,true).unwrap();
+    }
+    sync_first_setup(&db,&ops,"upload_local").await.unwrap();
+    let epoch=client.active_epoch().unwrap();let files=client.list_files().await.unwrap();
+    assert_eq!(files.iter().filter(|f|f.name.ends_with(".zip")).count(),20);
+    let mut doc=files.iter().filter(|f|f.name.starts_with("rev-")).map(|f|serde_json::from_slice::<CloudRevisionDoc>(&fs::read(client.root.join(&f.id)).unwrap()).unwrap()).find(|d|!d.parents.is_empty()).unwrap();
+    for _ in 2..200 {
+        let parent=doc.op_uuid.clone();doc.op_uuid=Uuid::new_v4().to_string();doc.parents=vec![parent];
+        fs::write(client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,doc.op_uuid)),serde_json::to_vec(&doc).unwrap()).unwrap();
+    }
+    metrics::reset(&client.root);
+    let out=sync_now(&db,&ops).await.unwrap();assert_eq!(out.status,"synced");assert_eq!((out.uploaded_packages,out.downloaded_packages),(0,0));
+    let noop=metrics::take(&client.root);assert_eq!(noop,(400,200,0));
+    assert_eq!(client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count(),200);
+    edit(&db,&first.skill_uuid,"changed IO fixture");metrics::reset(&client.root);
+    let out=sync_now(&db,&ops).await.unwrap();assert_eq!(out.status,"synced");assert_eq!((out.uploaded_packages,out.downloaded_packages),(1,0));
+    let publish=metrics::take(&client.root);assert_eq!(publish,(602,201,1));
+    assert_eq!(client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count(),201);
+    eprintln!("full sync N=200 packages=20: noop={noop:?}; publish={publish:?}");
+}
+
+#[tokio::test]
+async fn two_fix_11_stale_upload_completion_cannot_change_context_or_undo_commit() {
+    for kind in ["active_store","epoch","revision","generation","workspace","root","folder","descriptor"] {
+        let t=tempfile::tempdir().unwrap();let (db,_,_,_,ops,_)=pair(t.path());skill(&db,t.path(),"stale");
+        sync_first_setup(&db,&ops,"upload_local").await.unwrap();
+        db.conn.lock().unwrap().execute("INSERT INTO sync_stores(store_uuid,display_name,dataset_uuid,device_uuid,device_name,state,last_icloud_upload_at) VALUES('other','Other','other','device','Other','paused','sentinel')",[]).unwrap();
+        set_upload_hook(move|db,ops| {
+            let c=db.conn.lock().unwrap();match kind {
+                "active_store"=>{c.execute("UPDATE app_meta SET value='other' WHERE key='active_sync_store_uuid'",[]).unwrap();},
+                "epoch"=>{c.execute("UPDATE sync_stores SET dataset_epoch=dataset_epoch+1,epoch_uuid='new-epoch' WHERE store_uuid!='other'",[]).unwrap();},
+                "revision"=>{c.execute("UPDATE sync_stores SET base_revision_id='newer',state='newer-state',last_icloud_upload_at='newer-time' WHERE store_uuid!='other'",[]).unwrap();},
+                "generation"=>ops.invalidate_cloud(),
+                "workspace"=>{c.execute("UPDATE app_meta SET value='new-workspace' WHERE key='workspace_uuid'",[]).unwrap();},
+                "root"=>{},
+                "folder"=>{c.execute("UPDATE sync_stores SET folder_path='reconnected' WHERE store_uuid!='other'",[]).unwrap();},
+                "descriptor"=>{c.execute("UPDATE app_meta SET value='reconnected' WHERE key GLOB 'folder_descriptor_*'",[]).unwrap();},
+                _=>unreachable!()
+            }
+        });
+        // Root mutation needs no filesystem migration: this fixture exercises only the fence.
+        if kind=="root" {let path=t.path().join("replaced-library");set_upload_hook(move|db,_|*db.library_root.lock().unwrap()=path);}
+        let err=sync_now(&db,&ops).await.err().expect(kind);assert_eq!(err.code,"CANCELLED","{kind}");
+        let c=db.conn.lock().unwrap();let row:(String,Option<String>,Option<String>)=c.query_row("SELECT state,last_icloud_upload_at,last_local_commit_at FROM sync_stores WHERE store_uuid!='other'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+        assert!(row.2.is_some(),"valid local commit retained: {kind}");
+        assert_eq!((row.0,row.1),if kind=="revision"{("newer-state".into(),Some("newer-time".into()))}else{("waiting_icloud".into(),None)},"{kind}");
+        assert_eq!(c.query_row("SELECT state||':'||last_icloud_upload_at FROM sync_stores WHERE store_uuid='other'",[],|r|r.get::<_,String>(0)).unwrap(),"paused:sentinel");
+        assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+    }
+}
+
+#[tokio::test]
+async fn r1r2_full_sync_waits_for_missing_checkpoint_files_and_resumes() {
+    use super::folder_store::{payload_metrics as metrics,upload_test_hooks};use std::sync::{Arc,atomic::Ordering};
+    for kind in ["genesis","parent","head","ancestor_package"] {for phase in ["before_list","after_flag"] {
+        let t=tempfile::tempdir().unwrap();let (db,_,client,_,ops,_)=pair(t.path());let s=skill(&db,t.path(),"readiness");sync_first_setup(&db,&ops,"upload_local").await.unwrap();edit(&db,&s.skill_uuid,"second generation");sync_now(&db,&ops).await.unwrap();
+        let epoch=client.active_epoch().unwrap();let (base_revision,local_commit):(String,String)=db.conn.lock().unwrap().query_row("SELECT base_revision_id,last_local_commit_at FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
+        let files=client.list_metadata().await.unwrap();let relative=match kind {
+            "genesis"=>format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid),
+            "head"=>format!("epochs/{}/revisions/rev-{base_revision}.json",epoch.uuid),
+            "parent"=>files.iter().find(|f|f.name.starts_with("rev-") && f.name!=format!("rev-{}.json",epoch.initial_revision_uuid) && f.name!=format!("rev-{base_revision}.json")).unwrap().id.clone(),
+            _=>format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,s.package_hash),
+        };
+        let missing=client.root.join(relative);let bytes=fs::read(&missing).unwrap();let fired=Arc::new(AtomicBool::new(false));let called=fired.clone();let removed=missing.clone();
+        let hook=upload_test_hooks::install(&client.root,move|at,path| {if at==phase && (phase=="before_list" || path==removed) && !called.swap(true,Ordering::SeqCst) {fs::remove_file(&removed).unwrap();}});
+        metrics::reset(&client.root);let out=sync_now(&db,&ops).await.unwrap();assert_eq!(out.status,"synced");assert!(fired.load(Ordering::SeqCst));
+        assert_eq!(metrics::take(&client.root),(6,3,0),"{kind}/{phase}: upload check must not reread payload");
+        let (state,stamp,ack,commit):(String,Option<String>,String,String)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id,last_local_commit_at FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+        assert_eq!(state,"waiting_icloud","{kind}/{phase}");assert!(stamp.is_none());assert_eq!(ack,base_revision);assert!(!commit.is_empty());assert!(!local_commit.is_empty());
+        let waiting_evidence=serde_json::json!({"state":state,"uploaded_at":stamp,"revision":ack,"local_commit":commit,"original_revision":base_revision});
+        drop(hook);fs::write(&missing,&bytes).unwrap();metrics::reset(&client.root);sync_now(&db,&ops).await.unwrap();assert_eq!(metrics::take(&client.root),(6,3,0));
+        let (state,stamp,ack):(String,Option<String>,String)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();assert_eq!(state,"up_to_date");assert!(stamp.is_some());assert_eq!(ack,base_revision);
+        assert_eq!(client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count(),3);
+        if let Some(dir)=std::env::var_os("SKILLHUB_R1R2_EVIDENCE") {let dir=std::path::PathBuf::from(dir);fs::create_dir_all(&dir).unwrap();fs::write(dir.join(format!("r2-{kind}-{phase}.json")),serde_json::to_vec_pretty(&serde_json::json!({"missing":kind,"phase":phase,"waiting":waiting_evidence,"resumed":{"state":state,"uploaded_at":stamp,"revision":ack},"revision_reads":6,"revision_parses":3,"zip_downloads":0,"revision_count":3})).unwrap()).unwrap();}
+        let c=db.conn.lock().unwrap();assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+    }}
+}
+
+#[tokio::test]
+async fn residual_full_sync_upload_flags_keep_checkpoint_receipt_and_public_contract() {
+    use super::folder_store::{payload_metrics,upload_test_hooks};use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
+    for mode in ["orphan_false","orphan_none","orphan_error","required_false","required_error","store_none"] {
+        let t=tempfile::tempdir().unwrap();let (db,_,client,_,ops,_)=pair(t.path());skill(&db,t.path(),"confirmation");sync_first_setup(&db,&ops,"upload_local").await.unwrap();
+        let epoch=client.active_epoch().unwrap();let genesis=client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid));let orphan=client.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,"f".repeat(64)));fs::write(&orphan,b"unreferenced metadata fixture").unwrap();
+        let before:(String,i64)=db.conn.lock().unwrap().query_row("SELECT base_revision_id,(SELECT count(*) FROM local_backups) FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();let count=client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count();
+        let calls=Arc::new(AtomicUsize::new(0));let seen=calls.clone();let extra=orphan.clone();let store=client.root.join("store.json");
+        let hook=upload_test_hooks::flags(&client.root,move|path| {
+            let extra_file=path==extra;if extra_file{seen.fetch_add(1,Ordering::SeqCst);}
+            let chosen=if mode.starts_with("orphan_"){extra_file}else if mode=="store_none"{path==store}else{path==genesis};
+            if !chosen {return Ok(Some(true));}
+            if mode.ends_with("error"){Err(super::folder_native::waiting("QA native flag error"))}else if mode.ends_with("none"){Ok(None)}else{Ok(Some(false))}
+        });
+        payload_metrics::reset(&client.root);let out=sync_now(&db,&ops).await.unwrap();assert_eq!(out.status,"synced");let waiting=!mode.starts_with("orphan_");assert_eq!(out.account.state,if waiting{"waiting_icloud"}else{"up_to_date"});assert_eq!(payload_metrics::take(&client.root),(4,2,0));assert_eq!(calls.load(Ordering::SeqCst),0);
+        let state:(String,Option<String>,String,Option<String>,i64)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id,last_local_commit_at,(SELECT count(*) FROM local_backups) FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).unwrap();assert_eq!(state.1.is_none(),waiting);assert_eq!(state.2,before.0);assert_eq!(state.4,before.1);assert!(state.3.is_some());
+        let public=client.all_uploaded().await;
+        if mode.ends_with("error"){assert!(public.is_err());}else{assert!(!public.unwrap());}
+        let persisted:(String,Option<String>)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();assert_eq!(persisted,(state.0.clone(),state.1.clone()));drop(hook);
+        sync_now(&db,&ops).await.unwrap();let resumed:(String,Option<String>,String,i64)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id,(SELECT count(*) FROM local_backups) FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();assert_eq!(resumed.0,"up_to_date");assert!(resumed.1.is_some());assert_eq!(resumed.2,before.0);assert_eq!(resumed.3,before.1);assert_eq!(client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count(),count);
+        if let Some(dir)=std::env::var_os("SKILLHUB_R1R2_EVIDENCE"){fs::create_dir_all(&dir).unwrap();fs::write(std::path::PathBuf::from(dir).join(format!("residual-sync-{mode}.json")),serde_json::to_vec_pretty(&serde_json::json!({"mode":mode,"state":state,"resumed":resumed,"before":before,"revision_count":count,"orphan_reader_calls_during_internal":0,"reads_parses_zip":[4,2,0]})).unwrap()).unwrap();}
+        let c=db.conn.lock().unwrap();assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+    }
 }

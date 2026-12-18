@@ -1,0 +1,52 @@
+
+> skill-manager@0.1.5 test
+> vitest run
+
+
+ RUN  v3.2.7 /Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub
+
+ ✓ tests/discovery-links.test.ts (4 tests) 10ms
+ ✓ tests/catalog-refresh.test.tsx (9 tests) 15ms
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 22ms
+ ✓ tests/review-completion.test.tsx (5 tests) 29ms
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 29ms
+ ✓ tests/fixes-regressions.test.tsx (2 tests) 68ms
+ ✓ tests/state-bridge.test.ts (28 tests) 50ms
+ ✓ tests/domain.test.ts (12 tests) 81ms
+ ❯ tests/parity-175.test.tsx (3 tests | 1 failed) 423ms
+   × 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > preserves unaffected prototype scenarios and checks folder-sync scenarios separately 333ms
+     → expected [ Array(1) ] to deeply equal []
+   ✓ 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > renders every updated folder-sync screen without Google login or OAuth 88ms
+   ✓ 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > renders empty output from ModalHost and invokes 0 modal hooks when no modal is open 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/parity-175.test.tsx > 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > preserves unaffected prototype scenarios and checks folder-sync scenarios separately
+AssertionError: expected [ Array(1) ] to deeply equal []
+
+- Expected
++ Received
+
+- []
++ [
++   "install-project: text diff
++   REACT: Skill Manager Thư viện Marketplace AI Agents Nhóm Skill Nội dung 2 Prompt AI 2 Thiết kế 2 Coding 1 Chưa phân nhóm 1 Cài đặt Kết nối Nhập Tất cả Skill 8 Skill Code Reviewer Kiểm tra chất lượng và lỗi mã nguồn. Cài đặt Content Creator Phân tích nội dung và lên ý tưởng. 3 Agent Image Prompt Xây dựng pr
++   REF  : Skill Manager Thư viện Marketplace AI Agents Nhóm Skill Nội dung 2 Prompt AI 2 Thiết kế 2 Coding 1 Chưa phân nhóm 1 Cài đặt Đăng nhập Nhập Tất cả Skill 8 Skill Code Reviewer Kiểm tra chất lượng và lỗi mã nguồn. Cài đặt Content Creator Phân tích nội dung và lên ý tưởng. 3 Agent Image Prompt Xây dựng ",
++ ]
+
+ ❯ tests/parity-175.test.tsx:207:24
+    205|     }
+    206| 
+    207|     expect(mismatches).toEqual([]);
+       |                        ^
+    208|   });
+    209| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 8 passed (9)
+      Tests  1 failed | 91 passed (92)
+   Start at  16:13:05
+   Duration  1.26s (transform 910ms, setup 0ms, collect 3.01s, tests 726ms, environment 1ms, prepare 678ms)
+

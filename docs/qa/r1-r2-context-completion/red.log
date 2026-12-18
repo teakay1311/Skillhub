@@ -1,0 +1,33 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.39s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 3 tests
+REVIEW_READY root_read_only=true agent_install_ready=true
+
+thread 'services::antigravity_regressions::residual_agent_readiness_agrees_with_protected_declared_root' (3882178) panicked at src/services/antigravity_regressions.rs:420:91:
+a protected declared root must not be advertised as install-ready
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::antigravity_regressions::residual_agent_readiness_agrees_with_protected_declared_root ... FAILED
+REVIEW_ORPHAN required_flags_all_true=true orphan_flag=false result=false
+
+thread 'services::folder_store::residual_upload_probes::residual_orphan_package_does_not_become_upload_prerequisite' (3882180) panicked at src/services/folder_store.rs:971:93:
+unreferenced package is not a prerequisite of the verified checkpoint
+REVIEW_CUSTOM_ROOT location=.hermes/skills roots_personal=true observed=unmanaged has_writable=true
+test services::folder_store::residual_upload_probes::residual_orphan_package_does_not_become_upload_prerequisite ... FAILED
+REVIEW_CUSTOM_ROOT location=custom-personal-skills roots_personal=true observed=protected has_writable=false
+
+thread 'services::antigravity_regressions::residual_custom_hermes_context_is_not_replaced_by_payload' (3882179) panicked at src/services/antigravity_regressions.rs:413:2:
+the authorized personal root must govern its category payload at custom-personal-skills
+test services::antigravity_regressions::residual_custom_hermes_context_is_not_replaced_by_payload ... FAILED
+
+failures:
+
+failures:
+    services::antigravity_regressions::residual_agent_readiness_agrees_with_protected_declared_root
+    services::antigravity_regressions::residual_custom_hermes_context_is_not_replaced_by_payload
+    services::folder_store::residual_upload_probes::residual_orphan_package_does_not_become_upload_prerequisite
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 251 filtered out; finished in 0.24s
+
+error: test failed, to rerun pass `--lib`

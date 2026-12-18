@@ -1,0 +1,21 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.48s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 1 test
+
+thread 'services::antigravity_regressions::r1r2_hermes_categories_keep_parent_context' (3819369) panicked at src/services/antigravity_regressions.rs:396:5:
+assertion `left == right` failed
+  left: "protected"
+ right: "unmanaged"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::antigravity_regressions::r1r2_hermes_categories_keep_parent_context ... FAILED
+
+failures:
+
+failures:
+    services::antigravity_regressions::r1r2_hermes_categories_keep_parent_context
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 250 filtered out; finished in 0.23s
+
+error: test failed, to rerun pass `--lib`

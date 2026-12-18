@@ -1,0 +1,23 @@
+
+> skill-manager@0.1.5 test
+> vitest run
+
+
+ RUN  v3.2.7 /Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub
+
+ ✓ tests/discovery-links.test.ts (4 tests) 9ms
+ ✓ tests/catalog-refresh.test.tsx (9 tests) 16ms
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 21ms
+ ✓ tests/review-completion.test.tsx (5 tests) 31ms
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 28ms
+ ✓ tests/state-bridge.test.ts (28 tests) 29ms
+ ✓ tests/fixes-regressions.test.tsx (2 tests) 67ms
+ ✓ tests/domain.test.ts (12 tests) 87ms
+ ✓ tests/parity-175.test.tsx (3 tests) 455ms
+   ✓ 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > preserves unaffected prototype scenarios and checks folder-sync scenarios separately  378ms
+
+ Test Files  9 passed (9)
+      Tests  92 passed (92)
+   Start at  16:56:48
+   Duration  1.31s (transform 967ms, setup 0ms, collect 3.04s, tests 743ms, environment 1ms, prepare 661ms)
+

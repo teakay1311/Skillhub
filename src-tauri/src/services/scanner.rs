@@ -15,7 +15,7 @@ use crate::core::models::{
 };
 use crate::core::ops::{CancelHandle, OperationManager};
 use crate::services::agents::{
-    collect_authorized_scan_roots, is_protected_path, read_codex_disabled_skills, AgentRootSpec,
+    collect_authorized_scan_roots, read_codex_disabled_skills, AgentRootSpec,
 };
 use crate::services::installer::migrate_physical_key_tx;
 use crate::services::library::store_package_metadata_tx;
@@ -173,7 +173,8 @@ pub fn scan_start(
     #[cfg(test)]
     BEFORE_SCAN_READ.with(|slot| { let hook = slot.borrow_mut().take(); if let Some(hook) = hook { hook(db); } });
 
-    let mut errors: Vec<ScanErrorDto> = Vec::new();
+    let mut errors: Vec<ScanErrorDto> = super::agents::scan_roots_list(db)?.into_iter().filter(|r|r.enabled && r.permission_state=="denied" && (r.scope!="Project" || options.include_projects)
+        && options.agent_uuids.as_ref().is_none_or(|ids|ids.is_empty() || ids.contains(&r.agent_uuid) || ids.contains(&r.agent_name))).map(|r|ScanErrorDto{path:r.canonical_path,reason:"Root không còn nằm trong Project đã cấp quyền; các root hợp lệ khác vẫn được quét.".into()}).collect();
     let mut succeeded_roots: Vec<PathBuf> = Vec::new();
     let mut failed_roots: Vec<PathBuf> = Vec::new();
     let mut discovered_by_key: BTreeMap<String, DiscoveredPhysical> = BTreeMap::new();
@@ -330,6 +331,7 @@ pub fn scan_start(
     if roots.iter().any(|r| !fresh.contains(r)) {
         return Err(AppError::validation("Cấu hình Agent đã thay đổi. Vui lòng quét lại."));
     }
+    let context=source_policy::ContextIndex::with_history(&conn,&super::agents::authorized_roots(&conn,None,true)?,&previous_sources)?;
     for (phys_key, mut disc) in discovered_by_key {
         disc.sources.retain(|s| applied_roots.contains(&s.root()));
         disc.consumers.retain(|c| disc.sources.iter().any(|s| s.agent_uuid==c.0 && s.scope==c.2 && s.project_uuid==c.3));
@@ -454,7 +456,7 @@ pub fn scan_start(
         }
         let ownership = source_policy::reconcile(&conn,
             old_pkey_to_migrate.as_deref().unwrap_or(&phys_key), &disc.canonical_path,
-            &previous_ownership, &disc.sources, &completed_roots)?;
+            &previous_ownership, &disc.sources, &completed_roots,&context)?;
         disc.is_protected = ownership == "protected";
 
         // Check if existing owner still exists and is active
@@ -803,7 +805,7 @@ pub fn scan_start(
     } else {
         source_registry::apply_scan(&conn,&run_uuid,&applied_roots,&completed_roots,&source_bindings)?;
         source_registry::reconcile_consumers(&conn,&completed_roots,&previous_sources)?;
-        source_policy::refresh_removed_sources(&conn, &completed_roots, &source_bindings)?;
+        source_policy::refresh_removed_sources(&conn, &completed_roots, &source_bindings,&context)?;
         let outcome = scan_cache::RootScanOutcome { run_uuid:run_uuid.clone(), requested: applied_roots.clone(), successful: completed_roots.clone(),
             failed: applied_roots.iter().filter(|r|!completed_roots.contains(r)).cloned().collect(), cancelled: false };
         let scope=serde_json::json!({
@@ -937,7 +939,9 @@ fn scan_single_root(
             project_uuid: root.project_uuid.clone(), read_only: root.read_only,
             entry_path: Some(child_path.clone()), target_path: resolved.clone(), is_symlink,
         };
-        let (is_protected, loc_type_detected) = is_protected_path(&canonical_target, root.read_only);
+        let namespace=root.namespace_for(&child_path).unwrap_or((true,"system"));
+        let live=super::agents::live_path_guard(&canonical_target);
+        let (is_protected,loc_type_detected)=if namespace.0 {namespace}else{live};
         let is_protected = is_protected || is_symlink;
         let location_type = if is_symlink {
             "symlink".to_string()
@@ -1164,6 +1168,31 @@ pub(crate) fn invalidate_agent_sources(
     Ok(affected)
 }
 
+// Compare recorded permission evidence with current authorized root context.
+// Historical mismatches are retired only by a newer successful scan of that root.
+pub(crate) fn changed_permission_roots(id:&str,counts:&str,scope:&str,roots:&[AgentRootSpec])->Vec<RootIdentity> {
+    let Some(cache)=decode_scan_cache(id,counts,scope) else{return vec![]};
+    let Some(bindings)=cache.bindings else{return vec![]};
+    let configured:std::collections::BTreeMap<_,_>=roots.iter().map(|r|(RootIdentity::from(r),r)).collect();
+    let context=source_policy::ContextIndex::from_roots(roots);
+    let mut by_location:HashMap<_,Vec<_>>=HashMap::new();
+    for binding in &bindings {by_location.entry((binding.candidate_id.as_str(),binding.physical_key.as_str())).or_default().push(binding);}
+    let locations:HashMap<_,_>=cache.dto.observations.iter().flat_map(|o|o.locations.iter().map(move|l|((o.candidate_id.as_str(),l.physical_key.as_str()),l))).collect();
+    let mut changed=std::collections::BTreeSet::new();
+    for binding in &bindings {
+        let identity=binding.root();let Some(root)=configured.get(&identity) else{continue};
+        let mismatch=binding.read_only!=root.read_only || locations.get(&(binding.candidate_id.as_str(),binding.physical_key.as_str())).is_some_and(|loc| {
+            if loc.location_type=="symlink" || root.read_only {return false;}
+            let old=matches!(loc.location_type.as_str(),"plugin"|"enterprise"|"bundled");
+            // A physical location keeps the first source's label, not a label per binding.
+            // A valid protected peer explains it; a personal label never disproves protection.
+            old && !context.namespace_protected(Path::new(&loc.path),by_location.get(&(binding.candidate_id.as_str(),binding.physical_key.as_str())).into_iter().flat_map(|v|v.iter().copied()))
+        });
+        if mismatch {changed.insert(identity);}
+    }
+    changed.into_iter().collect()
+}
+
 // The same projection is used by bootstrap and by adoption. It performs no writes.
 fn current_scan_result(
     conn: &rusqlite::Connection,
@@ -1179,6 +1208,8 @@ fn current_scan_result(
         invalid_physical,
         meta,
     } = cache;
+    let evidence=source_registry::projection_context(conn,roots)?;
+    let context=&evidence.namespace;
     let version = meta["source_bindings_version"].as_u64().unwrap_or(0);
     let modern = bindings.is_some();
     let bindings = bindings.unwrap_or_default();
@@ -1195,6 +1226,7 @@ fn current_scan_result(
         let mut readable = false;
         for loc in &obs.locations {
             let selected = by_location.get(&(obs.candidate_id.as_str(), loc.physical_key.as_str())).map(Vec::as_slice).unwrap_or(&[]);
+            let live_protected_source=selected.iter().any(|&i|live[i] && roots.iter().any(|r|r.read_only && RootIdentity::from(r)==bindings[i].root()));
             if version < 2 && loc.location_type == "symlink" {
                 dto.errors.push(ScanErrorDto { path: loc.path.clone(), reason: "Nguồn liên kết trong kết quả cũ chưa được xác minh. Vui lòng quét lại.".into() });
                 continue;
@@ -1300,6 +1332,7 @@ fn current_scan_result(
                     let mut untracked = loc.clone();
                     untracked.agents = names;
                     untracked.tracked = false;
+                    if evidence.protects(Path::new(&untracked.path)) || live_protected_source || super::agents::live_path_guard(Path::new(&untracked.path)).0 || context.namespace_protected(Path::new(&untracked.path),selected.iter().map(|&i|&bindings[i])) {untracked.ownership="protected".into();}
                     locations.push(untracked);
                 }
                 continue;
@@ -1329,7 +1362,7 @@ fn current_scan_result(
                     .filter_map(|b| b.entry_path.as_ref()).map(|p| p.to_string_lossy().into_owned())
                     .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
             }
-            if valid.iter().any(|r| r.read_only) {
+            if evidence.protects(Path::new(&next.path)) || live_protected_source || valid.iter().any(|r| r.read_only) || super::agents::live_path_guard(Path::new(&next.path)).0 || context.namespace_protected(Path::new(&next.path),selected.iter().map(|&i|&bindings[i])) {
                 next.ownership = "protected".into();
             }
             locations.push(next);
@@ -1413,6 +1446,10 @@ pub fn scan_adopt(
         .map(|o| (o.candidate_id.clone(), o))
         .collect();
 
+    let mut candidates=std::collections::HashSet::new();
+    if request.items.iter().any(|item|!candidates.insert(&item.candidate_id)) {
+        return Err(AppError::validation("Mục quét bị chọn lặp lại. Vui lòng chọn lại."));
+    }
     let target_group = request
         .group_uuid
         .clone()
@@ -1527,6 +1564,7 @@ pub fn scan_adopt(
         // Determine target skill_uuid in Library
         let mut conn = db.conn.lock().unwrap();
         let tx = conn.transaction()?;
+        if !tx.query_row("SELECT EXISTS(SELECT 1 FROM groups WHERE group_uuid=?1 AND deleted_at IS NULL)",[&target_group],|r|r.get::<_,bool>(0))? {return Err(AppError::validation("Nhóm đã bị xóa. Hãy chọn nhóm khác."));}
         let current=scan_last_result_conn(&tx)?
             .ok_or_else(||AppError::validation("Kết quả quét không còn hiệu lực."))?;
         if current.run_uuid!=request.run_uuid || !current.observations.iter().any(|o|
@@ -1655,6 +1693,7 @@ pub fn scan_adopt(
             });
         }
 
+        tx.execute("UPDATE scan_runs SET scope_json=json_set(scope_json,'$.invalidated_package_candidates',json_insert(COALESCE(json_extract(scope_json,'$.invalidated_package_candidates'),'[]'),'$[#]',?1)) WHERE run_uuid=?2",params![item.candidate_id,request.run_uuid])?;
         tx.commit()?;
         drop(conn);
 

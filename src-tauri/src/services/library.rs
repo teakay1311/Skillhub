@@ -682,7 +682,8 @@ pub fn update_skill_metadata(
     let desc_override = validate_description_override(raw_desc_override)?;
     let now = Utc::now().to_rfc3339();
 
-    let conn = db.conn.lock().unwrap();
+    let mut guard = db.conn.lock().unwrap();
+    let conn = guard.transaction()?;
     let (cur_rev, state, skill_md, yaml_desc): (i64, String, String, String) = conn
         .query_row(
             "SELECT s.revision, s.state, COALESCE(p.skill_md_text,''), COALESCE(p.yaml_description,'')
@@ -726,7 +727,8 @@ pub fn update_skill_metadata(
 
     let effective_desc = desc_override.as_deref().unwrap_or(&yaml_desc);
     Database::upsert_skill_fts(&conn, skill_uuid, &name, effective_desc, &skill_md, true)?;
-    drop(conn);
+    conn.commit()?;
+    drop(guard);
 
     get_skill_by_uuid(db, skill_uuid)
 }
@@ -1054,7 +1056,10 @@ pub fn editor_commit(
                 // Safe normal save (preserves latest metadata AC80)
                 let stored = cas.store_updated_skill_md(base_hash, draft_text)?;
                 if stored.package_hash == base_hash {
-                    editor_discard_draft(db, skill_uuid)?;
+                    let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+                    if !tx.query_row("SELECT EXISTS(SELECT 1 FROM skills WHERE skill_uuid=?1 AND state='active' AND package_hash=?2)",params![skill_uuid,base_hash],|r|r.get::<_,bool>(0))? {return Err(AppError::revision_mismatch("Skill đã thay đổi. Bản nháp được giữ lại."));}
+                    tx.execute("DELETE FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2 AND base_hash=?3 AND draft_text=?4",params![workspace,skill_uuid,base_hash,draft_text])?;
+                    tx.commit()?;drop(conn);
                     let skill = get_skill_by_uuid(db, skill_uuid)?;
                     return Ok(EditorCommitResult::Unchanged { skill });
                 }
@@ -1082,13 +1087,13 @@ pub fn editor_commit(
                          WHERE owner_skill_uuid = ?3",
                         params![stored.package_hash, base_hash, skill_uuid],
                     )?;
-                    let (_, _, dname, doverride, _): &(String, Option<String>, String, Option<String>, String) =
-                        current_info.as_ref().unwrap();
+                    let (dname,doverride):(String,Option<String>)=tx.query_row(
+                        "SELECT display_name,description_override FROM skills WHERE skill_uuid=?1",[skill_uuid],|r|Ok((r.get(0)?,r.get(1)?)))?;
                     let eff_desc = doverride.as_deref().unwrap_or(&parsed.description);
-                    Database::upsert_skill_fts(&tx, skill_uuid, dname, eff_desc, draft_text, true)?;
+                    Database::upsert_skill_fts(&tx, skill_uuid, &dname, eff_desc, draft_text, true)?;
+                    tx.execute("DELETE FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2 AND base_hash=?3 AND draft_text=?4",params![workspace,skill_uuid,base_hash,draft_text])?;
                     tx.commit()?;
                 }
-                editor_discard_draft(db, skill_uuid)?;
                 let skill = get_skill_by_uuid(db, skill_uuid)?;
                 return Ok(EditorCommitResult::Saved { skill });
             }
@@ -1164,10 +1169,10 @@ pub fn editor_commit(
             params![new_uuid, new_display_name, final_group, parsed.name, stored.package_hash, now],
         )?;
         Database::upsert_skill_fts(&tx, &new_uuid, &new_display_name, &parsed.description, draft_text, true)?;
+        tx.execute("DELETE FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2 AND base_hash=?3 AND draft_text=?4",params![workspace,skill_uuid,base_hash,draft_text])?;
         tx.commit()?;
     }
 
-    editor_discard_draft(db, skill_uuid)?;
     let skill = get_skill_by_uuid(db, &new_uuid)?;
     Ok(EditorCommitResult::Saved { skill })
 }

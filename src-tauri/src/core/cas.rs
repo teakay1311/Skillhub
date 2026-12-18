@@ -398,14 +398,30 @@ impl CasStore {
     /// Reads a package file safely in read-only mode (<=1 MiB preview, binary safe, secret redacted, never executes).
     pub fn read_file_preview(&self, hash: &str, rel_path: &str) -> AppResult<FilePreviewDto> {
         let clean = sanitize_relative_path(rel_path)?;
-        let base = self.package_dir(hash);
-        let full = base.join(&clean);
-        if !full.is_file() {
-            return Err(AppError::not_found(format!("Không tìm thấy tệp '{}'.", clean)));
+        use std::os::fd::{AsRawFd, FromRawFd};
+        use std::os::unix::fs::{MetadataExt,OpenOptionsExt};
+        if hash.len()!=64 || !hash.bytes().all(|b|b.is_ascii_hexdigit()) {return Err(AppError::validation("Hash package không hợp lệ."));}
+        let identity=fs::symlink_metadata(&self.root)?;
+        if !identity.is_dir() {return Err(AppError::validation("CAS root phải là thư mục, không phải liên kết."));}
+        let mut file=fs::OpenOptions::new().read(true)
+            .custom_flags(libc::O_DIRECTORY|libc::O_NOFOLLOW_ANY|libc::O_CLOEXEC)
+            .open(self.root.canonicalize()?)?;
+        let opened=file.metadata()?;
+        if (identity.dev(),identity.ino())!=(opened.dev(),opened.ino()) {return Err(AppError::revision_mismatch("CAS root đổi trong lúc mở preview."));}
+        let relative=format!("{}/{}/{}",&hash[..2],hash,clean);
+        let components=relative.split('/').collect::<Vec<_>>();
+        for (index,part) in components.iter().enumerate() {
+            let name=std::ffi::CString::new(*part).map_err(|_|AppError::validation("Tên tệp không hợp lệ."))?;
+            let flags=libc::O_RDONLY|libc::O_NOFOLLOW|libc::O_CLOEXEC|libc::O_NONBLOCK
+                |if index+1<components.len(){libc::O_DIRECTORY}else{0};
+            // SAFETY: the parent FD is live, name is NUL-terminated, and File owns each new FD once.
+            let fd=unsafe {libc::openat(file.as_raw_fd(),name.as_ptr(),flags)};
+            if fd<0 {return Err(std::io::Error::last_os_error().into());}
+            file=unsafe {fs::File::from_raw_fd(fd)};
         }
-        let meta = fs::metadata(&full)?;
+        let meta=file.metadata()?;
+        if !meta.is_file(){return Err(AppError::validation("Preview chỉ đọc tệp thường trong CAS."));}
         let size = meta.len();
-        let mut file = fs::File::open(&full)?;
         let read_limit = (MAX_PREVIEW_BYTES as usize).min(size as usize);
         let mut buf = vec![0u8; read_limit];
         file.read_exact(&mut buf)?;

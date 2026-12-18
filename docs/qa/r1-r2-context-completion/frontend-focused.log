@@ -1,0 +1,14 @@
+
+> skill-manager@0.1.5 test
+> vitest run tests/antigravity-regressions.test.tsx
+
+
+ RUN  v3.2.7 /Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub
+
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 20ms
+
+ Test Files  1 passed (1)
+      Tests  14 passed (14)
+   Start at  16:11:11
+   Duration  485ms (transform 209ms, setup 0ms, collect 275ms, tests 20ms, environment 0ms, prepare 48ms)
+

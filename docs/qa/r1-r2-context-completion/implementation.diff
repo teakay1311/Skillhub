@@ -1,0 +1,783 @@
+--- a/src-tauri/src/services/agents.rs
++++ b/src-tauri/src/services/agents.rs
+@@ -235,7 +235,8 @@
+     drop(stmt);
+     drop(conn);
+ 
+-    let readable_agents=authorized_roots(&db.conn.lock().unwrap(),None,true)?.into_iter().filter(|r|fs::read_dir(&r.path).is_ok()).map(|r|r.agent_uuid).collect::<HashSet<_>>();
++    let resolved_roots=authorized_roots(&db.conn.lock().unwrap(),None,true)?;
++    let readable_agents=resolved_roots.iter().filter(|r|fs::read_dir(&r.path).is_ok()).map(|r|r.agent_uuid.clone()).collect::<HashSet<_>>();
+     let probes=if probe_cli{cached_cli_probes(false)}else{cli_probe_snapshot()};
+     let mut out = Vec::with_capacity(raw_rows.len());
+     for (agent_uuid, adapter_key, display_name, global_root, is_custom, _detected, mut version, _ready, caps_json) in raw_rows {
+@@ -252,8 +253,10 @@
+         let skills_readable = readable_agents.contains(&agent_uuid);
+         let detected = app_detected || cli_detected;
+         // Existing writable directories and creatable parents are independent of installed-app evidence.
+-        let install_ready = !is_protected_path(&expanded, false).0
+-            && (expanded.is_dir() || expanded.parent().is_some_and(|p| p.is_dir() && !is_protected_path(p, false).0));
++        let primary=canonicalize_best_effort(&expanded);
++        let protected=resolved_roots.iter().filter(|r|r.agent_uuid==agent_uuid && r.scope=="Global" && r.path==primary).any(|r|r.read_only);
++        let install_ready = !protected && !live_path_guard(&primary).0
++            && (primary.is_dir() || primary.parent().is_some_and(|p|p.is_dir() && !live_path_guard(p).0));
+         let ready = install_ready;
+         let mut evidence: Vec<String> = apps.iter().map(|a|a.path.clone()).collect();
+         if cli_detected { evidence.push(format!("CLI: {}", binaries_for_adapter(&adapter_key).join(", "))); }
+@@ -1062,6 +1065,13 @@
+ pub fn is_protected_path(path:&Path,explicit_read_only:bool)->(bool,&'static str) {
+     let namespace=source_namespace(path,explicit_read_only);
+     if namespace.0 {return namespace;}
++    live_path_guard(path)
++}
++
++/// Live system/OS protection is independent of namespace names inside payloads.
++pub(crate) fn live_path_guard(path:&Path)->(bool,&'static str) {
++    let lower=format!("{}/",path.to_string_lossy().to_lowercase());
++    if lower.starts_with("/library/") || lower.starts_with("/etc/codex/") || lower.starts_with("/private/etc/codex/") {return (true,"system");}
+     // Check OS read-only permission on the directory or its parent
+     if let Ok(meta) = fs::metadata(path) {
+         if meta.permissions().readonly() {
+--- a/src-tauri/src/services/antigravity_regressions.rs
++++ b/src-tauri/src/services/antigravity_regressions.rs
+@@ -399,3 +399,97 @@
+     let adopted=scan_adopt(&db,&ops,ScanAdoptRequest{run_uuid:scan.run_uuid,group_uuid:None,items:vec![ScanAdoptItemInput{candidate_id:observed.candidate_id.clone(),action:"import".into(),allow_sensitive:false}]}).unwrap();assert_eq!(adopted.ok_count,1);
+     let c=db.conn.lock().unwrap();assert!(!super::source_policy::mutation_protected(&c,&key,&target,"adopted").unwrap());drop(c);assert_integrity(&db);
+ }
++
++#[test]
++fn residual_custom_hermes_context_is_not_replaced_by_payload() {
++ for location in [".hermes/skills","custom-personal-skills"] {
++ let t=tempfile::tempdir().unwrap();let base=t.path().canonicalize().unwrap();let db=Database::open(&base.join("library")).unwrap();
++ db.conn.lock().unwrap().execute("DELETE FROM agents WHERE adapter_key!='hermes'",[]).unwrap();
++ let ops=OperationManager::new();let root=base.join(location);let target=root.join("web/.claude/plugins/demo");fs::create_dir_all(&target).unwrap();fs::write(target.join("SKILL.md"),"---\nname: demo\ndescription: QA\n---\nbody\n").unwrap();
++ let agent=agent_save(&db,AgentSaveInput{agent_uuid:Some("00000000-0000-4000-8000-00000000a005".into()),display_name:"Hermes Agent".into(),global_root:root.to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++ let roots=collect_authorized_scan_roots(&db,Some(&[agent.agent_uuid.clone()]),false).unwrap();assert!(roots.iter().all(|r|!r.read_only));
++ let scan=scan_start(&db,&ops,ScanStartOptions{agent_uuids:Some(vec![agent.agent_uuid]),include_projects:false,codex_config_override:Some(base.join("none"))},None).unwrap();let obs=scan.observations.iter().find(|o|o.slug=="demo").unwrap();
++ eprintln!("REVIEW_CUSTOM_ROOT location={location} roots_personal=true observed={} has_writable={}",obs.locations[0].ownership,obs.has_writable);
++ assert!(obs.has_writable,"the authorized personal root must govern its category payload at {location}");
++ }
++}
++#[test]
++fn residual_agent_readiness_agrees_with_protected_declared_root() {
++ let t=tempfile::tempdir().unwrap();let base=t.path().canonicalize().unwrap();let db=Database::open(&base.join("library")).unwrap();db.conn.lock().unwrap().execute("DELETE FROM agents",[]).unwrap();let root=base.join(".claude/skills/tool/.claude/plugins/skills");fs::create_dir_all(&root).unwrap();
++ let agent=agent_save(&db,AgentSaveInput{agent_uuid:None,display_name:"QA declared plugin".into(),global_root:root.to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();let roots=collect_authorized_scan_roots(&db,Some(&[agent.agent_uuid.clone()]),false).unwrap();assert!(roots.iter().all(|r|r.read_only));
++ eprintln!("REVIEW_READY root_read_only=true agent_install_ready={}",agent.install_ready);assert!(!agent.install_ready,"a protected declared root must not be advertised as install-ready");
++}
++
++fn residual_hermes(db:&Database,root:&Path)->String {
++    db.conn.lock().unwrap().execute("DELETE FROM agents WHERE adapter_key!='hermes'",[]).unwrap();
++    agent_save(db,AgentSaveInput{agent_uuid:Some("00000000-0000-4000-8000-00000000a005".into()),display_name:"Hermes Agent".into(),global_root:root.to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap().agent_uuid
++}
++#[test]
++fn residual_custom_source_preview_adopt_edit_update_and_protected_context() {
++    use super::{linked_sources as linked,installer::*};
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();
++    let scan=r1r2_scan(&db,&ops,&[agent.clone()],&base);let key=scan.observations[0].locations[0].physical_key.clone();
++    let request=linked::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:key,action:"adopt".into(),source_entry_id:None,skill_uuid:None};
++    let p=linked::preview(&db,&ops,request).unwrap();assert!(p.can_adopt);linked::validate(&db,&ops,&p.request,&p.plan_id).unwrap();
++    let id=linked::adopt(&db,&ops,p.request,&p.plan_id).unwrap();let group=save_group(&db,None,"Context QA",None,None).unwrap();let s=get_skill_by_uuid(&db,&id).unwrap();update_skill_metadata(&db,&id,"Custom QA","",&group.group_uuid,Some(s.revision)).unwrap();
++    r1r2_scan(&db,&ops,&[agent.clone()],&base);let draft=editor_open(&db,&id).unwrap();editor_commit(&db,&id,"---\nname: demo\ndescription: QA\n---\nupdated context body\n",&draft.base_hash,false).unwrap();
++    let key=db.conn.lock().unwrap().query_row("SELECT physical_key FROM physical_installations WHERE canonical_path=?1",[target.to_str().unwrap()],|r|r.get::<_,String>(0)).unwrap();
++    let p=linked::preview(&db,&ops,linked::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:key.clone(),action:"update".into(),source_entry_id:None,skill_uuid:Some(id.clone())}).unwrap();assert!(p.can_update,"{:?}",p.blocked_reason);
++    let out=update_conflict_apply_reviewed(&db,&ops,UpdateConflictApplyRequest{targets:vec![UpdateConflictTargetInput{physical_key:key,skill_uuid:id.clone(),confirm_unmanaged_overwrite:false}]},Some((p.request,p.plan_id))).unwrap();assert_eq!(out.ok_count,1);
++    assert!(fs::read_to_string(target.join("SKILL.md")).unwrap().contains("updated context body"));let s=get_skill_by_uuid(&db,&id).unwrap();assert_eq!(s.group_uuid,group.group_uuid);assert_eq!(s.display_name,"Custom QA");
++    // A separately declared plugin source now protects this same target, even before scanning it.
++    let independent=r1r2_agent(&db,target.parent().unwrap(),"Independent protected source");assert!(!independent.install_ready);
++    let key=db.conn.lock().unwrap().query_row("SELECT physical_key FROM physical_installations WHERE canonical_path=?1",[target.to_str().unwrap()],|r|r.get::<_,String>(0)).unwrap();
++    let p=linked::preview(&db,&ops,linked::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:key.clone(),action:"update".into(),source_entry_id:None,skill_uuid:Some(id)}).unwrap();assert!(!p.can_update);
++    let bytes=fs::read(target.join("SKILL.md")).unwrap();let out=uninstall_apply(&db,&ops,vec![UninstallTargetInput{physical_key:key,confirm_unmanaged:false}]).unwrap();assert_eq!(out.skipped_count,1);assert_eq!(fs::read(target.join("SKILL.md")).unwrap(),bytes);assert_integrity(&db);
++}
++#[test]
++fn residual_history_requires_unique_categorized_parent_evidence() {
++    use super::{source_policy::ContextIndex,source_registry};
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();r1r2_scan(&db,&ops,&[agent.clone()],&base);
++    let sources=source_registry::bindings(&db.conn.lock().unwrap()).unwrap();let binding=sources.iter().find(|s|s.entry_path.as_deref()==Some(&target)).unwrap();let identity=binding.root();
++    // Removing a configured scope must not turn category path tokens into a new independent root.
++    agent_save(&db,AgentSaveInput{agent_uuid:Some(agent.clone()),display_name:"Hermes Agent".into(),global_root:base.join("new-root").to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();
++    let c=db.conn.lock().unwrap();let roots=authorized_roots(&c,None,true).unwrap();assert!(ContextIndex::from_roots(&roots).root_protected(&identity));
++    let index=ContextIndex::with_history(&c,&roots,&sources).unwrap();assert!(!index.root_protected(&identity));assert!(!index.namespace_protected(&target,&sources));
++    c.execute("UPDATE agents SET capabilities_json='{}' WHERE agent_uuid=?1",[&agent]).unwrap();assert!(ContextIndex::with_history(&c,&roots,&sources).unwrap().root_protected(&identity));
++    c.execute("UPDATE agents SET capabilities_json='{\"layout\":\"categorized\",\"supports_project\":false}' WHERE agent_uuid=?1",[&agent]).unwrap();
++    c.execute("DELETE FROM scan_runs",[]).unwrap();assert!(ContextIndex::with_history(&c,&roots,&sources).unwrap().root_protected(&identity));drop(c);assert_integrity(&db);
++}
++#[test]
++fn residual_legacy_context_pending_without_cache_and_transaction_faults() {
++    use super::{scan_cache,source_policy,source_registry};use std::os::unix::fs::MetadataExt;
++    for cache in [false,true] {for fault in ["startup","policy","registry","late"] {
++        let (t,db)=fixture();let base=t.path().canonicalize().unwrap();let root=base.join("custom-skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");let agent=residual_hermes(&db,&root);let ops=OperationManager::new();let scan=r1r2_scan(&db,&ops,&[agent.clone()],&base);let obs=&scan.observations[0];let key=obs.locations[0].physical_key.clone();
++        let adopted=scan_adopt(&db,&ops,ScanAdoptRequest{run_uuid:scan.run_uuid.clone(),group_uuid:None,items:vec![ScanAdoptItemInput{candidate_id:obs.candidate_id.clone(),action:"import".into(),allow_sensitive:false}]}).unwrap();assert_eq!(adopted.ok_count,1);r1r2_scan(&db,&ops,&[agent.clone()],&base);
++        {let c=db.conn.lock().unwrap();c.execute("UPDATE physical_installations SET ownership='protected' WHERE physical_key=?1",[&key]).unwrap();if !cache{c.execute("DELETE FROM scan_runs",[]).unwrap();}source_registry::ensure(&c).unwrap();}
++        assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.len(),1);
++        if fault!="startup" {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();scan_cache::remember_permission_changes(&tx).unwrap();tx.commit().unwrap();}
++        let request=super::linked_sources::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:key.clone(),action:"adopt".into(),source_entry_id:None,skill_uuid:None};assert!(!super::linked_sources::preview(&db,&ops,request).unwrap().can_adopt);
++        let before=r1r2_snapshot(&db);let bytes=fs::read(target.join("SKILL.md")).unwrap();let inode=fs::metadata(&target).unwrap().ino();
++        let filter=match fault{"startup"=>"NEW.key='needs_rescan'","policy"=>"NEW.key GLOB 'installation_policy_v1:*'","registry"=>"NEW.key GLOB 'source_entries_v1:*'",_=>"NEW.key='scan_rescan_requirements_v1'"};db.conn.lock().unwrap().execute_batch(&format!("CREATE TEMP TRIGGER residual_fault BEFORE INSERT ON app_meta WHEN {filter} BEGIN SELECT RAISE(ABORT,'QA context write failure'); END;")).unwrap();
++        if fault=="startup" {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();assert!(scan_cache::remember_permission_changes(&tx).is_err());}else{assert!(scan_start(&db,&ops,ScanStartOptions{agent_uuids:Some(vec![agent.clone()]),include_projects:false,codex_config_override:Some(base.join("none"))},None).is_err());}
++        let failed=r1r2_snapshot(&db);assert_eq!(before,failed);assert_eq!(inode,fs::metadata(&target).unwrap().ino());assert_eq!(bytes,fs::read(target.join("SKILL.md")).unwrap());assert!(source_policy::mutation_protected(&db.conn.lock().unwrap(),&key,&target,"protected").unwrap());
++        r1r2_evidence(&format!("residual-{cache}-{fault}.json"),serde_json::json!({"before":before,"failed":failed,"bytes_unchanged":true,"inode":inode,"pending":true}));
++        db.conn.lock().unwrap().execute_batch("DROP TRIGGER residual_fault").unwrap();r1r2_scan(&db,&ops,&[agent.clone()],&base);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());
++        let state=r1r2_snapshot(&db);r1r2_scan(&db,&ops,&[agent],&base);let repeated=r1r2_snapshot(&db);assert_eq!(&state[..4],&repeated[..4]);
++        r1r2_evidence(&format!("residual-{cache}-{fault}.json"),serde_json::json!({"before":before,"failed":failed,"after_success":state,"after_repeat":repeated,"bytes_unchanged":true,"inode":inode,"pending_after_success":false}));assert_eq!(db.conn.lock().unwrap().query_row("SELECT ownership FROM physical_installations WHERE physical_key=?1",[&key],|r|r.get::<_,String>(0)).unwrap(),"adopted");assert_integrity(&db);
++    }}
++}
++
++#[test]
++fn residual_scope_install_restore_keeps_global_blocked_and_project_exact() {
++    use super::{installer::*,cloud_restore::*};use crate::core::models::DeviceProfileRecordDto;
++    let (t,db)=fixture();let base=t.path().canonicalize().unwrap();db.conn.lock().unwrap().execute("DELETE FROM agents WHERE adapter_key!='claude-code'",[]).unwrap();
++    let root=base.join(".claude/skills/tool/.claude/plugins/skills");fs::create_dir_all(&root).unwrap();let agent=agent_save(&db,AgentSaveInput{agent_uuid:Some("00000000-0000-4000-8000-00000000a001".into()),display_name:"Claude Code".into(),global_root:root.to_string_lossy().into(),supports_project:true,project_subdir:None}).unwrap();assert!(!agent.install_ready);
++    let s=skill(&db,t.path());let project=base.join("project");fs::create_dir(&project).unwrap();let mut records=Vec::new();for scope in ["Global","Project"] {records.push(DeviceProfileRecordDto{skill_uuid:s.skill_uuid.clone(),skill_name:s.display_name.clone(),package_hash:s.package_hash.clone(),adapter_key:"claude-code".into(),agent_display_name:"Claude Code".into(),custom_agent_uuid:None,scope:scope.into(),project_uuid:(scope=="Project").then(||"remote-project".into()),project_name:(scope=="Project").then(||"QA".into())});}
++    db.set_meta("active_sync_store_uuid","qa").unwrap();db.conn.lock().unwrap().execute("INSERT INTO sync_stores(store_uuid,display_name,dataset_uuid,device_uuid,device_name) VALUES('qa','QA','qa','qa-current','QA')",[]).unwrap();
++    db.conn.lock().unwrap().execute("INSERT INTO sync_device_profiles(store_uuid,device_uuid,display_name,is_current,records_json,updated_at) VALUES('qa','qa-remote','Remote',0,?1,'2026-01-01T00:00:00Z')",[serde_json::to_string(&records).unwrap()]).unwrap();
++    let req=CloudRestoreRequest{source_device_uuid:"qa-remote".into(),selected_skill_uuids:vec![s.skill_uuid.clone()],agent_mappings:Default::default(),project_mappings:std::collections::HashMap::from([("remote-project".into(),project.to_string_lossy().into())]),include_project_scope:true,selected_agents:Some(vec![agent.agent_uuid.clone()])};
++    let plan=cloud_restore_plan(&db,&req).unwrap();assert_eq!(plan.rows.len(),2);assert_eq!(plan.rows.iter().find(|r|r.scope=="Global").unwrap().action,"blocked_protected");assert_eq!(plan.rows.iter().find(|r|r.scope=="Project").unwrap().action,"install");
++    let out=cloud_restore_apply(&db,&OperationManager::new(),&req,None).unwrap();assert_eq!((out.ok_count,out.skipped_count),(1,1));assert!(project.join(".claude/skills/qa-skill/SKILL.md").is_file());assert!(!root.join("qa-skill").exists());assert_eq!(device_profiles_list(&db).unwrap().iter().find(|p|p.device_uuid=="qa-remote").unwrap().records.len(),2);
++    // A normal Global root that does not exist yet can still be created from its writable parent.
++    db.set_meta("active_sync_store_uuid","").unwrap();
++    let fresh=base.join("fresh-global");let personal=agent_save(&db,AgentSaveInput{agent_uuid:None,display_name:"Fresh personal".into(),global_root:fresh.to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap();assert!(personal.install_ready);
++    let out=install_apply(&db,&OperationManager::new(),InstallApplyRequest{skill_uuids:vec![s.skill_uuid],targets:vec![InstallTargetSpec{agent_uuid:personal.agent_uuid,scope:"Global".into(),project_path:None}],plan_id:None},None).unwrap();assert_eq!(out.ok_count,1);assert!(fresh.join("qa-skill/SKILL.md").is_file());assert_integrity(&db);
++}
+--- a/src-tauri/src/services/folder_store.rs
++++ b/src-tauri/src/services/folder_store.rs
+@@ -136,6 +136,16 @@
+ pub(super) mod upload_test_hooks {
+     use std::{collections::HashMap,path::{Path,PathBuf},sync::{Arc,Mutex,OnceLock}};
+     type Hook=Arc<dyn Fn(&str,&Path)+Send+Sync>;
++    type FlagHook=Arc<dyn Fn(&Path)->crate::core::error::AppResult<Option<bool>>+Send+Sync>;
++    static FLAGS:OnceLock<Mutex<HashMap<PathBuf,FlagHook>>>=OnceLock::new();
++    pub struct FlagGuard(PathBuf);
++    impl Drop for FlagGuard {fn drop(&mut self){FLAGS.get_or_init(Default::default).lock().unwrap().remove(&self.0);}}
++    pub fn flags(root:&Path,hook:impl Fn(&Path)->crate::core::error::AppResult<Option<bool>>+Send+Sync+'static)->FlagGuard {
++        FLAGS.get_or_init(Default::default).lock().unwrap().insert(root.to_owned(),Arc::new(hook));FlagGuard(root.to_owned())
++    }
++    pub fn flag(root:&Path,path:&Path)->Option<crate::core::error::AppResult<Option<bool>>> {
++        let hook=FLAGS.get_or_init(Default::default).lock().unwrap().get(root).cloned();hook.map(|hook|hook(path))
++    }
+     static HOOKS:OnceLock<Mutex<HashMap<PathBuf,Hook>>>=OnceLock::new();
+     pub struct Guard(PathBuf);
+     impl Drop for Guard {fn drop(&mut self){HOOKS.get_or_init(Default::default).lock().unwrap().remove(&self.0);}}
+@@ -602,7 +612,7 @@
+             let files=self.list_sync_mode(false)?;
+             complete_listing(&files)?;
+             let mut complete=uploaded(&self.root.join("store.json"))?==Some(true);
+-            for item in files {
++            for item in files.into_iter().filter(|item|expected.is_none() || required.contains(&item.id)) {
+                 let path=owned_path(&self.root,&item.id)?;
+                 if uploaded(&path)?!=Some(true) {complete=false;}
+                 #[cfg(test)] upload_test_hooks::run(&self.root,"after_flag",&path);
+@@ -615,13 +625,18 @@
+         result
+     }
+ 
++    fn upload_flag(&self,path:&Path)->AppResult<Option<bool>> {
++        #[cfg(test)] if let Some(result)=upload_test_hooks::flag(&self.root,path){return result;}
++        native::uploaded(path)
++    }
++
+     pub async fn all_uploaded(&self) -> AppResult<bool> {
+-        self.io(|c,_|c.all_uploaded_with(None,&[],native::uploaded)).await
++        self.io(|c,_|c.all_uploaded_with(None,&[],|p|c.upload_flag(p))).await
+     }
+ 
+     pub(super) async fn all_uploaded_in_epoch(&self, epoch:i64, epoch_uuid:&str, required:&[String]) -> AppResult<bool> {
+         let epoch_uuid=epoch_uuid.to_owned();let required=required.to_vec();
+-        self.io(move|c,_|c.all_uploaded_with(Some((epoch,&epoch_uuid)),&required,native::uploaded)).await
++        self.io(move|c,_|c.all_uploaded_with(Some((epoch,&epoch_uuid)),&required,|p|c.upload_flag(p))).await
+     }
+ 
+     pub async fn publish_reset(&self, marker: CloudResetMarker) -> AppResult<()> {
+@@ -960,3 +975,14 @@
+         fs::remove_file(client.root.join(format!("epochs/{}/revisions/rev-{}.json",marker.epoch_uuid,marker.initial_revision_uuid))).unwrap();assert!(client.all_uploaded().await.is_err());
+     }
+ }
++#[cfg(test)]
++mod residual_upload_probes {
++ use super::*;
++ #[test]
++ fn residual_orphan_package_does_not_become_upload_prerequisite() {
++  let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let c=FolderClient::new(&db,&id).unwrap();let epoch=c.active_epoch().unwrap();
++  let required=vec![format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid)];let orphan=c.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,"a".repeat(64)));fs::write(&orphan,b"unreferenced immutable publication from interrupted operation").unwrap();
++  let result=c.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|path|Ok(Some(path!=orphan))).unwrap();
++  eprintln!("REVIEW_ORPHAN required_flags_all_true=true orphan_flag=false result={result}");assert!(result,"unreferenced package is not a prerequisite of the verified checkpoint");
++ }
++}
+--- a/src-tauri/src/services/folder_tests.rs
++++ b/src-tauri/src/services/folder_tests.rs
+@@ -461,3 +461,28 @@
+         let c=db.conn.lock().unwrap();assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+     }}
+ }
++
++#[tokio::test]
++async fn residual_full_sync_upload_flags_keep_checkpoint_receipt_and_public_contract() {
++    use super::folder_store::{payload_metrics,upload_test_hooks};use std::sync::{Arc,atomic::{AtomicUsize,Ordering}};
++    for mode in ["orphan_false","orphan_none","orphan_error","required_false","required_error","store_none"] {
++        let t=tempfile::tempdir().unwrap();let (db,_,client,_,ops,_)=pair(t.path());skill(&db,t.path(),"confirmation");sync_first_setup(&db,&ops,"upload_local").await.unwrap();
++        let epoch=client.active_epoch().unwrap();let genesis=client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid));let orphan=client.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,"f".repeat(64)));fs::write(&orphan,b"unreferenced metadata fixture").unwrap();
++        let before:(String,i64)=db.conn.lock().unwrap().query_row("SELECT base_revision_id,(SELECT count(*) FROM local_backups) FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();let count=client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count();
++        let calls=Arc::new(AtomicUsize::new(0));let seen=calls.clone();let extra=orphan.clone();let store=client.root.join("store.json");
++        let hook=upload_test_hooks::flags(&client.root,move|path| {
++            let extra_file=path==extra;if extra_file{seen.fetch_add(1,Ordering::SeqCst);}
++            let chosen=if mode.starts_with("orphan_"){extra_file}else if mode=="store_none"{path==store}else{path==genesis};
++            if !chosen {return Ok(Some(true));}
++            if mode.ends_with("error"){Err(super::folder_native::waiting("QA native flag error"))}else if mode.ends_with("none"){Ok(None)}else{Ok(Some(false))}
++        });
++        payload_metrics::reset(&client.root);let out=sync_now(&db,&ops).await.unwrap();assert_eq!(out.status,"synced");let waiting=!mode.starts_with("orphan_");assert_eq!(out.account.state,if waiting{"waiting_icloud"}else{"up_to_date"});assert_eq!(payload_metrics::take(&client.root),(4,2,0));assert_eq!(calls.load(Ordering::SeqCst),0);
++        let state:(String,Option<String>,String,Option<String>,i64)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id,last_local_commit_at,(SELECT count(*) FROM local_backups) FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?))).unwrap();assert_eq!(state.1.is_none(),waiting);assert_eq!(state.2,before.0);assert_eq!(state.4,before.1);assert!(state.3.is_some());
++        let public=client.all_uploaded().await;
++        if mode.ends_with("error"){assert!(public.is_err());}else{assert!(!public.unwrap());}
++        let persisted:(String,Option<String>)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();assert_eq!(persisted,(state.0.clone(),state.1.clone()));drop(hook);
++        sync_now(&db,&ops).await.unwrap();let resumed:(String,Option<String>,String,i64)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id,(SELECT count(*) FROM local_backups) FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();assert_eq!(resumed.0,"up_to_date");assert!(resumed.1.is_some());assert_eq!(resumed.2,before.0);assert_eq!(resumed.3,before.1);assert_eq!(client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count(),count);
++        if let Some(dir)=std::env::var_os("SKILLHUB_R1R2_EVIDENCE"){fs::create_dir_all(&dir).unwrap();fs::write(std::path::PathBuf::from(dir).join(format!("residual-sync-{mode}.json")),serde_json::to_vec_pretty(&serde_json::json!({"mode":mode,"state":state,"resumed":resumed,"before":before,"revision_count":count,"orphan_reader_calls_during_internal":0,"reads_parses_zip":[4,2,0]})).unwrap()).unwrap();}
++        let c=db.conn.lock().unwrap();assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
++    }
++}
+--- a/src-tauri/src/services/installer.rs
++++ b/src-tauri/src/services/installer.rs
+@@ -22,7 +22,7 @@
+     MAX_BATCH_TARGETS, MAX_PACKAGE_BYTES, MAX_PACKAGE_DEPTH, MAX_PACKAGE_FILES,
+ };
+ use crate::core::ops::{CancelHandle, OperationManager};
+-use crate::services::agents::{is_protected_path, project_subdir_for_adapter};
++use crate::services::agents::{project_subdir_for_adapter};
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+ pub struct InstallTargetSpec {
+@@ -423,7 +423,7 @@
+ }
+ 
+ fn evaluate_live_target(target_dir: &Path, expected_hash: &str, authorized_root:&Path) -> (String, String) {
+-    let (is_protected, _) = is_protected_path(target_dir, false);
++    let (is_protected, _) = super::agents::live_path_guard(target_dir);
+     if is_protected || super::agents::source_root_namespace(authorized_root,false).0 {
+         return (
+             "blocked_protected".into(),
+@@ -1360,7 +1360,7 @@
+             if r.physical_key!=t.physical_key || r.skill_uuid.as_deref()!=Some(t.skill_uuid.as_str()){return Err(AppError::validation("Xác nhận nguồn không khớp đích cập nhật."));}
+         }
+         let target_dir = PathBuf::from(&cpath);
+-        let (is_prot, _) = is_protected_path(&target_dir, ownership == "protected");
++        let is_prot=ownership=="protected" || super::agents::live_path_guard(&target_dir).0;
+         let protection = super::source_policy::protection_reason(&db.conn.lock().unwrap(), &t.physical_key, &target_dir, &ownership)?;
+         if reviewed.is_none() && (is_prot || protection.is_some()) {
+             skipped_count += 1;
+@@ -1612,7 +1612,7 @@
+         };
+ 
+         let target_dir = PathBuf::from(&cpath);
+-        let (is_prot, _) = is_protected_path(&target_dir, ownership == "protected");
++        let is_prot=ownership=="protected" || super::agents::live_path_guard(&target_dir).0;
+         let protection = super::source_policy::protection_reason(&db.conn.lock().unwrap(), &t.physical_key, &target_dir, &ownership)?;
+         if is_prot || protection.is_some() {
+             skipped_count += 1;
+--- a/src-tauri/src/services/linked_sources.rs
++++ b/src-tauri/src/services/linked_sources.rs
+@@ -111,6 +111,9 @@
+             skill,
+         )
+     };
++    let context=super::source_policy::ContextIndex::with_history(&db.conn.lock().unwrap(),&roots,&sources)?;
++    let pending={let conn=db.conn.lock().unwrap();let requirements=super::scan_cache::current(&conn)?;
++        roots.iter().any(|r|sources.iter().any(|s|s.root()==super::source_policy::RootIdentity::from(r)) && super::scan_cache::root_pending(&requirements,r))};
+     sources.sort_by_key(entry_id);
+     sources.dedup_by_key(|s| entry_id(s));
+     let identities = sources
+@@ -128,11 +131,11 @@
+         .iter()
+         .filter(|s| s.live() && roots.iter().any(|r| s.matches(r)))
+         .collect();
+-    let direct = active.iter().any(|s| {
++    let direct = !pending && active.iter().any(|s| {
+         !s.is_symlink
+             && !s.read_only
+             && s.entry_path.as_ref() == Some(&path)
+-            && !agents::is_protected_path(&s.root_path, false).0
++            && !context.root_protected(&s.root()) && !agents::live_path_guard(&s.root_path).0
+     });
+     // Metadata-only aliases outside authorized direct roots must never cause a package read.
+     let package = if direct {
+@@ -160,13 +163,13 @@
+             Some("Nguồn không hợp lệ hoặc có dữ liệu nhạy cảm. Hãy sửa nguồn và quét lại.".into());
+     }
+     let safe_context = direct
+-        && !agents::is_protected_path(&path, false).0
++        && !context.namespace_protected(&path,&sources) && !agents::live_path_guard(&path).0
+         && !unresolved.iter().any(|(_, p)| p == &path)
+         && sources.iter().all(|s| {
+             !s.live()
+                 || (roots.iter().any(|r| s.matches(r))
+                     && !s.read_only
+-                    && !agents::is_protected_path(&s.root_path, false).0)
++                    && !context.root_protected(&s.root()) && !agents::live_path_guard(&s.root_path).0)
+         });
+     if !safe_context {
+         reason=Some("Cần một nguồn cá nhân trực tiếp đã cấp quyền; nguồn hệ thống/chỉ đọc hoặc root chưa xác minh vẫn bị chặn.".into());
+@@ -199,9 +202,9 @@
+     let mut can_unlink = false;
+     let mut still = false;
+     if let Some(selected) = selected {
+-        if selected.is_symlink
++        if !pending && selected.is_symlink
+             && !selected.read_only
+-            && !agents::is_protected_path(&selected.root_path, false).0
++            && !context.root_protected(&selected.root()) && !agents::live_path_guard(&selected.root_path).0
+         {
+             let remaining: Vec<_> = active
+                 .iter()
+--- a/src-tauri/src/services/scanner.rs
++++ b/src-tauri/src/services/scanner.rs
+@@ -15,7 +15,7 @@
+ };
+ use crate::core::ops::{CancelHandle, OperationManager};
+ use crate::services::agents::{
+-    collect_authorized_scan_roots, is_protected_path, read_codex_disabled_skills, AgentRootSpec,
++    collect_authorized_scan_roots, read_codex_disabled_skills, AgentRootSpec,
+ };
+ use crate::services::installer::migrate_physical_key_tx;
+ use crate::services::library::store_package_metadata_tx;
+@@ -331,6 +331,7 @@
+     if roots.iter().any(|r| !fresh.contains(r)) {
+         return Err(AppError::validation("Cấu hình Agent đã thay đổi. Vui lòng quét lại."));
+     }
++    let context=source_policy::ContextIndex::with_history(&conn,&super::agents::authorized_roots(&conn,None,true)?,&previous_sources)?;
+     for (phys_key, mut disc) in discovered_by_key {
+         disc.sources.retain(|s| applied_roots.contains(&s.root()));
+         disc.consumers.retain(|c| disc.sources.iter().any(|s| s.agent_uuid==c.0 && s.scope==c.2 && s.project_uuid==c.3));
+@@ -455,7 +456,7 @@
+         }
+         let ownership = source_policy::reconcile(&conn,
+             old_pkey_to_migrate.as_deref().unwrap_or(&phys_key), &disc.canonical_path,
+-            &previous_ownership, &disc.sources, &completed_roots)?;
++            &previous_ownership, &disc.sources, &completed_roots,&context)?;
+         disc.is_protected = ownership == "protected";
+ 
+         // Check if existing owner still exists and is active
+@@ -804,7 +805,7 @@
+     } else {
+         source_registry::apply_scan(&conn,&run_uuid,&applied_roots,&completed_roots,&source_bindings)?;
+         source_registry::reconcile_consumers(&conn,&completed_roots,&previous_sources)?;
+-        source_policy::refresh_removed_sources(&conn, &completed_roots, &source_bindings)?;
++        source_policy::refresh_removed_sources(&conn, &completed_roots, &source_bindings,&context)?;
+         let outcome = scan_cache::RootScanOutcome { run_uuid:run_uuid.clone(), requested: applied_roots.clone(), successful: completed_roots.clone(),
+             failed: applied_roots.iter().filter(|r|!completed_roots.contains(r)).cloned().collect(), cancelled: false };
+         let scope=serde_json::json!({
+@@ -939,7 +940,7 @@
+             entry_path: Some(child_path.clone()), target_path: resolved.clone(), is_symlink,
+         };
+         let namespace=root.namespace_for(&child_path).unwrap_or((true,"system"));
+-        let live=is_protected_path(&canonical_target,false);
++        let live=super::agents::live_path_guard(&canonical_target);
+         let (is_protected,loc_type_detected)=if namespace.0 {namespace}else{live};
+         let is_protected = is_protected || is_symlink;
+         let location_type = if is_symlink {
+@@ -1202,6 +1203,7 @@
+         invalid_physical,
+         meta,
+     } = cache;
++    let context=source_policy::ContextIndex::from_roots(roots);
+     let version = meta["source_bindings_version"].as_u64().unwrap_or(0);
+     let modern = bindings.is_some();
+     let bindings = bindings.unwrap_or_default();
+@@ -1324,7 +1326,7 @@
+                     let mut untracked = loc.clone();
+                     untracked.agents = names;
+                     untracked.tracked = false;
+-                    if live_protected_source || is_protected_path(Path::new(&untracked.path),false).0 {untracked.ownership="protected".into();}
++                    if live_protected_source || super::agents::live_path_guard(Path::new(&untracked.path)).0 || context.namespace_protected(Path::new(&untracked.path),selected.iter().map(|&i|&bindings[i])) {untracked.ownership="protected".into();}
+                     locations.push(untracked);
+                 }
+                 continue;
+@@ -1354,7 +1356,7 @@
+                     .filter_map(|b| b.entry_path.as_ref()).map(|p| p.to_string_lossy().into_owned())
+                     .collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+             }
+-            if live_protected_source || valid.iter().any(|r| r.read_only) || is_protected_path(Path::new(&next.path),false).0 {
++            if live_protected_source || valid.iter().any(|r| r.read_only) || super::agents::live_path_guard(Path::new(&next.path)).0 || context.namespace_protected(Path::new(&next.path),selected.iter().map(|&i|&bindings[i])) {
+                 next.ownership = "protected".into();
+             }
+             locations.push(next);
+--- a/src-tauri/src/services/source_policy.rs
++++ b/src-tauri/src/services/source_policy.rs
+@@ -1,5 +1,5 @@
+ //! Local installation grants outlive scan snapshots; source protection never grants ownership.
+-use super::agents::{authorized_roots, is_protected_path, AgentRootSpec};
++use super::agents::{authorized_roots, AgentRootSpec};
+ use crate::core::{
+     error::{AppError, AppResult},
+     fs_atomic::{physical_key_for, readable_skill_source},
+@@ -110,6 +110,79 @@
+             // A dangling/inaccessible link is unresolved, not proof of removal.
+             Err(_) => true,
+         }
++    }
++}
++
++/// Namespace evidence for one decision phase. Classification never resolves the DB.
++/// Stored read-only/alias protection and grants remain separate from this index.
++pub(crate) struct ContextIndex {
++    roots: std::collections::BTreeMap<RootIdentity, bool>,
++    paths: std::collections::BTreeMap<PathBuf, bool>,
++}
++impl ContextIndex {
++    pub(crate) fn from_roots(roots:&[AgentRootSpec])->Self {
++        let mut index=Self{roots:Default::default(),paths:Default::default()};
++        for root in roots {index.insert(RootIdentity::from(root),root.read_only);}
++        index
++    }
++    fn insert(&mut self,root:RootIdentity,protected:bool) {
++        self.paths.entry(root.root_path.clone()).and_modify(|p|*p|=protected).or_insert(protected);
++        self.roots.insert(root,protected);
++    }
++    pub(crate) fn root_protected(&self,root:&RootIdentity)->bool {
++        self.paths.get(&root.root_path).copied().unwrap_or(false)
++            || self.roots.get(root).copied().unwrap_or_else(||super::agents::source_root_namespace(&root.root_path,false).0)
++    }
++    pub(crate) fn namespace_protected<'a>(&self,path:&Path,sources:impl IntoIterator<Item=&'a SourceBinding>)->bool {
++        let declared=path.parent().and_then(|p|self.paths.get(p)).copied();
++        if declared==Some(true){return true;}
++        let mut personal=declared==Some(false);
++        for source in sources {
++            if !source.is_symlink && source.entry_path.as_deref()==Some(path) {
++                if source.entry_path.as_deref().and_then(Path::parent)!=Some(source.root_path.as_path()) || self.root_protected(&source.root()) {return true;}
++                personal=true;
++            }
++        }
++        !personal && super::agents::source_namespace(path,false).0
++    }
++    /// History is consulted only for missing contexts, outside the pure classifier.
++    /// No adapter/parent marker exists in v1 bindings: ambiguous history stays blocked.
++    pub(crate) fn with_history(conn:&Connection,roots:&[AgentRootSpec],sources:&[SourceBinding])->AppResult<Self> {
++        let mut index=Self::from_roots(roots);
++        let mut missing=sources.iter().map(SourceBinding::root).filter(|r|!index.roots.contains_key(r) && super::agents::source_root_namespace(&r.root_path,false).0)
++            .collect::<std::collections::BTreeSet<_>>();
++        if missing.is_empty(){return Ok(index);}
++        let mut q=conn.prepare("SELECT agent_uuid FROM agents WHERE adapter_key='hermes' AND json_valid(capabilities_json) AND json_extract(capabilities_json,'$.layout')='categorized'")?;
++        let hermes=q.query_map([],|r|r.get::<_,String>(0))?.collect::<Result<std::collections::HashSet<_>,_>>()?;
++        let mut q=conn.prepare("SELECT run_uuid,counts_json,scope_json FROM scan_runs WHERE status='completed' ORDER BY started_at DESC,rowid DESC")?;
++        for row in q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))? {
++            let (id,counts,raw)=row?;
++            if super::scanner::validated_scan_cache_version(&id,&counts,&raw)!=Some(2){continue;}
++            let scope:serde_json::Value=serde_json::from_str(&raw)?;
++            let Ok(success)=serde_json::from_value::<Vec<RootIdentity>>(scope["successful_roots"].clone()) else{continue};
++            let Ok(recorded)=serde_json::from_value::<Vec<RootIdentity>>(scope["source_roots"].clone()) else{continue};
++            let Ok(bindings)=serde_json::from_value::<Vec<SourceBinding>>(scope["source_bindings"].clone()) else{continue};
++            for root in success.iter().filter(|r|missing.contains(*r)).cloned().collect::<Vec<_>>() {
++                // Only the most recent successful evidence for this identity can establish provenance.
++                missing.remove(&root);
++                if !hermes.contains(&root.agent_uuid) || !root.root_path.is_absolute(){continue;}
++                let mut parents=recorded.iter().filter(|p|p.agent_uuid==root.agent_uuid && p.root_uuid==root.root_uuid
++                    && p.scope==root.scope && p.project_uuid==root.project_uuid && root.root_path!=p.root_path
++                    && root.root_path.starts_with(&p.root_path) && success.contains(p)).collect::<Vec<_>>();
++                parents.sort_by_key(|p|p.root_path.components().count());
++                let Some(parent)=parents.first() else{continue};
++                if parents.iter().any(|p|!p.root_path.starts_with(&parent.root_path)) || super::agents::source_root_namespace(&parent.root_path,false).0 {continue;}
++                let independent=roots.iter().any(|r|r.agent_uuid==root.agent_uuid && r.path==root.root_path)
++                    || conn.query_row("SELECT EXISTS(SELECT 1 FROM scan_roots WHERE canonical_path=?1 AND enabled=1)",[root.root_path.to_string_lossy()],|r|r.get::<_,bool>(0))?;
++                if independent {continue;}
++                let evidence=bindings.iter().filter(|b|b.root()==root).collect::<Vec<_>>();
++                if evidence.is_empty() || evidence.iter().any(|b|b.read_only || b.is_symlink || !b.live()) {continue;}
++                if sources.iter().filter(|b|b.root()==root).any(|b|!evidence.iter().any(|e|e.physical_key==b.physical_key && e.entry_path==b.entry_path && e.target_path==b.target_path)){continue;}
++                index.insert(root,false);
++            }
++            if missing.is_empty(){break;}
++        }
++        Ok(index)
+     }
+ }
+ 
+@@ -210,9 +283,10 @@
+     Ok(())
+ }
+ 
+-fn role(policy: &InstallationPolicy, path: &Path) -> String {
++fn role(policy: &InstallationPolicy, path: &Path,context:&ContextIndex) -> String {
+     if policy.version != 1
+-        || is_protected_path(path, false).0
++        || super::agents::live_path_guard(path).0
++        || context.namespace_protected(path,&policy.sources)
+         || policy.sources.iter().any(|s| s.protects(path))
+         || policy
+             .unverified_roots
+@@ -235,6 +309,7 @@
+     previous: &str,
+     sources: &[SourceBinding],
+     completed_roots: &[RootIdentity],
++    context:&ContextIndex,
+ ) -> AppResult<String> {
+     let mut policy = load(conn, key, previous)?;
+     if policy.version != 1 {
+@@ -254,7 +329,7 @@
+         source.physical_key = key.into();
+         policy.sources.push(source);
+     }
+-    let ownership = role(&policy, path);
++    let ownership = role(&policy, path,context);
+     save(conn, key, &policy)?;
+     Ok(ownership)
+ }
+@@ -332,6 +407,7 @@
+     conn: &Connection,
+     completed: &[RootIdentity],
+     current: &[SourceBinding],
++    context:&ContextIndex,
+ ) -> AppResult<()> {
+     let mut stmt = conn.prepare("SELECT physical_key,canonical_path,ownership FROM physical_installations WHERE presence!='uninstalled'")?;
+     let rows = stmt
+@@ -359,7 +435,7 @@
+         if (p.sources.len(), p.unverified_roots.len()) != before {
+             conn.execute(
+                 "UPDATE physical_installations SET ownership=?1 WHERE physical_key=?2",
+-                params![role(&p, Path::new(&path)), key],
++                params![role(&p, Path::new(&path),context), key],
+             )?;
+             save(conn, &key, &p)?;
+         }
+@@ -378,13 +454,15 @@
+ }
+ 
+ pub(crate) fn protection_reason(conn: &Connection,key: &str,path: &Path,ownership: &str) -> AppResult<Option<String>> {
++    let roots=authorized_roots(conn,None,true)?;
++    let context=super::source_registry::context_index(conn,&roots)?;
+     // Old classifications cannot loosen a grant until this root is verified again.
+     let requirements=super::scan_cache::current(conn)?;
+     if consumer_roots(conn,key)?.iter().any(|r|super::scan_cache::root_pending(&requirements,r)) {
+         return Ok(Some("Quyền nguồn đã thay đổi. Cần quét lại root trước khi chỉnh sửa.".into()));
+     }
+-    if let Some(reason)=super::source_registry::protection_reason(conn,path)? {return Ok(Some(reason));}
+-    if role(&load(conn, key, ownership)?, path) == "protected" {
++    if let Some(reason)=super::source_registry::protection_reason_with_context(conn,path,&context)? {return Ok(Some(reason));}
++    if role(&load(conn, key, ownership)?, path,&context) == "protected" {
+         return Ok(Some("Bản cài có nguồn chỉ đọc/liên kết hoặc metadata quyền chưa xác minh. Hãy kiểm tra nguồn và quét lại.".into()));
+     }
+     for root in consumer_roots(conn, key)? {
+@@ -572,6 +650,7 @@
+ /// Detect stored permissions even if the display scan has already been removed.
+ pub(crate) fn changed_permission_roots(conn:&Connection,roots:&[AgentRootSpec])->AppResult<std::collections::BTreeSet<RootIdentity>> {
+     let configured:std::collections::BTreeMap<_,_>=roots.iter().map(|r|(RootIdentity::from(r),r)).collect();
++    let context=ContextIndex::from_roots(roots);
+     let mut changed=super::source_registry::changed_permission_roots(conn,roots)?;
+     let mut stmt=conn.prepare("SELECT pi.physical_key,pi.canonical_path,pi.ownership,m.value
+         FROM physical_installations pi JOIN app_meta m ON m.key='installation_policy_v1:'||pi.physical_key
+@@ -584,7 +663,8 @@
+         // Only a direct, formerly protected namespace can loosen in this migration.
+         let loosened=ownership=="protected" && policy.unverified_roots.is_empty()
+             && !policy.sources.is_empty() && policy.sources.iter().all(|s|s.physical_key==key && !s.is_symlink && !s.read_only)
+-            && !is_protected_path(Path::new(&path),false).0;
++            && !super::agents::live_path_guard(Path::new(&path)).0
++            && !context.namespace_protected(Path::new(&path),&policy.sources);
+         for source in &policy.sources {
+             if configured.get(&source.root()).is_some_and(|r|loosened || r.read_only!=source.read_only) {changed.insert(source.root());}
+         }
+--- a/src-tauri/src/services/source_registry.rs
++++ b/src-tauri/src/services/source_registry.rs
+@@ -308,8 +308,16 @@
+     Ok(protection_reason(conn, target)?.is_some())
+ }
+ 
++pub(crate) fn context_index(conn:&Connection,roots:&[super::agents::AgentRootSpec])->AppResult<source_policy::ContextIndex> {
++    source_policy::ContextIndex::with_history(conn,roots,&bindings(conn)?)
++}
++
+ pub(crate) fn protection_reason(conn: &Connection, target: &Path) -> AppResult<Option<String>> {
+-    let roots=authorized_roots(conn,None,true)?;
++    let roots=authorized_roots(conn,None,true)?;let context=context_index(conn,&roots)?;
++    protection_reason_with_context(conn,target,&context)
++}
++
++pub(crate) fn protection_reason_with_context(conn:&Connection,target:&Path,context:&source_policy::ContextIndex)->AppResult<Option<String>> {
+     for record in view(conn)?.into_values() {
+         if record.version != 1
+             && (target.parent() == Some(record.root.root_path.as_path())
+@@ -323,8 +331,7 @@
+         }
+         // Prefer the actual resolved context, including inherited category roots.
+         // A removed root retains namespace protection from its historical identity.
+-        let root_protected=roots.iter().find(|r|RootIdentity::from(*r)==record.root)
+-            .map(|r|r.read_only).unwrap_or_else(||super::agents::source_root_namespace(&record.root.root_path,false).0);
++        let root_protected=context.root_protected(&record.root);
+         if let Some(source) = record.entries.iter().find(|s| entry_protects(s, target,root_protected)) {
+             return Ok(Some(format!("Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '{}'. Hãy kiểm tra nguồn và quét lại root '{}'.",
+                 source.entry_path.as_deref().unwrap_or(&source.root_path).display(),source.root_path.display())));
+--- a/src/components/modals/CloudModals.tsx
++++ b/src/components/modals/CloudModals.tsx
+@@ -1,4 +1,4 @@
+-import {canInstallAgent} from '../../services/agentCapabilities';
++import {canRestoreAgent} from '../../services/agentCapabilities';
+ import React from 'react';
+ import type { ModalType } from '../../types/models';
+ import { useApp } from '../../state/AppContext';
+@@ -449,7 +449,7 @@
+                   st.draft.err = undefined;
+                   st.draft.livePlan = undefined;
+                   st.draft.agentMappings = {};
+-                  st.draft.agents = st.agents.filter((a) => canInstallAgent(st,a)).map((a) => a.n);
++                  st.draft.agents = st.agents.filter((a) => canRestoreAgent(st,a,z.records)).map((a) => a.n);
+                   st.draft.projects = {};
+                   st.draft.keys = [...new Set(z.records.map((r) => r.key))];
+                 });
+@@ -533,7 +533,7 @@
+           (r.scope !== 'Project' || Boolean(d.projects?.[r.projectId || '']?.trim())) &&
+           !agentMappings[r.adapterKey],
+       );
+-      const localAgentOptions = ['Chưa ánh xạ', ...s.agents.map((a) => a.n)];
++
+ 
+       return {
+         title: 'Khôi phục cài đặt Skill',
+@@ -541,13 +541,15 @@
+           <>
+             <Para>Kiểm tra Agent có sẵn trên máy này.</Para>
+             {wanted.map((a) => {
+-              const found = s.agents.find((x) => x.n === a && canInstallAgent(s,x));
++              const found = s.agents.find((x) => x.n === a && canRestoreAgent(s,x,selectedRecs.filter(r=>r.agent===a || Boolean(r.adapterKey && r.adapterKey===x.adapterKey))));
++              const availableLabel=s.productionMode ? 'Có thể xem trước đích cài' : 'Đã nhận diện';
++              const unavailableLabel=s.productionMode ? 'Cần cấu hình' : 'Chưa nhận diện';
+               return (
+                 <OptionRow
+                   key={a}
+                   label={a}
+                   checked={selectedAgents.includes(a) && Boolean(found)}
+-                  extra={found ? 'Đã nhận diện' : 'Chưa nhận diện'}
++                  extra={found ? availableLabel : unavailableLabel}
+                   disabled={!found}
+                   onChange={() =>
+                     update((st) => {
+@@ -574,7 +576,7 @@
+                       label={`${remoteName} (cần ánh xạ)`}
+                       fieldKey={`custommap${idx}`}
+                       value={mappedName}
+-                      options={localAgentOptions}
++                      options={['Chưa ánh xạ',...s.agents.filter(a=>canRestoreAgent(s,a,selectedRecs.filter(r=>r.adapterKey===adapterKey))).map(a=>a.n)]}
+                       onChange={(chosenName) => {
+                         const targetUuid =
+                           s.agents.find((ag) => ag.n === chosenName)?.uuid || '';
+--- a/src/components/modals/CoreModals.tsx
++++ b/src/components/modals/CoreModals.tsx
+@@ -899,6 +899,7 @@
+ 
+   if (m === 'install') {
+     const targets: string[] = d.targets || [];
++    const readinessLabel=s.productionMode && d.scope==='Project' ? 'Kiểm tra đích khi xem trước' : 'Sẵn sàng';
+     if (d.stage === 'review') {
+       if (s.productionMode && d.livePlan) {
+         const livePlan = d.livePlan as InstallPlanDto;
+@@ -1073,8 +1074,8 @@
+               key={a.n}
+               label={a.n}
+               checked={targets.includes(a.n)}
+-              extra={canInstallAgent(s,a) ? 'Sẵn sàng' : 'Cần cấu hình'}
+-              disabled={!canInstallAgent(s,a)}
++              extra={canInstallAgent(s,a,d.scope || 'Global') ? readinessLabel : 'Cần cấu hình'}
++              disabled={!canInstallAgent(s,a,d.scope || 'Global')}
+               onChange={() =>
+                 update((st) => {
+                   const cur: string[] = st.draft.targets || [];
+@@ -1095,6 +1096,7 @@
+               onClick={() =>
+                 update((st) => {
+                   st.draft.scope = 'Global';
++                  st.draft.targets=(st.draft.targets || []).filter((name:string)=>st.agents.some(a=>a.n===name && canInstallAgent(st,a,'Global')));
+                 })
+               }
+             />
+@@ -1104,6 +1106,7 @@
+               onClick={() =>
+                 update((st) => {
+                   st.draft.scope = 'Project';
++                  st.draft.targets=(st.draft.targets || []).filter((name:string)=>st.agents.some(a=>a.n===name && canInstallAgent(st,a,'Project')));
+                 })
+               }
+             />
+@@ -1153,7 +1156,7 @@
+       foot: footer(
+         'Tiếp tục',
+         () => {
+-          if (!targets.length) {
++          if (!targets.length || targets.some((name:string)=>!s.agents.some(a=>a.n===name && canInstallAgent(s,a,d.scope || 'Global')))) {
+             update((st) => {
+               st.draft.err = 'Chọn ít nhất một Agent sẵn sàng.';
+             });
+--- a/src/services/agentCapabilities.ts
++++ b/src/services/agentCapabilities.ts
+@@ -1,8 +1,13 @@
+-import type {AgentConfig,AppState} from '../types/models';
++import type {AgentConfig,AppState,InstallScope,CloudDeviceRecord} from '../types/models';
+ 
+ export function canScanAgent(s:AppState,a:AgentConfig):boolean {
+   return s.productionMode ? Boolean(a.skillsReadable||a.found||s.scan.roots.some(r=>r.agent===a.n)) : a.found;
+ }
+-export function canInstallAgent(s:AppState,a:AgentConfig):boolean {
+-  return s.productionMode ? (a.installReady??a.found) : a.found;
++export function canInstallAgent(s:AppState,a:AgentConfig,scope:InstallScope='Global'):boolean {
++  return s.productionMode ? (scope==='Project' ? Boolean(a.supportsProject) : (a.installReady??a.found)) : a.found;
+ }
++
++// Project eligibility permits preview; the backend still checks the exact destination.
++export function canRestoreAgent(s:AppState,a:AgentConfig,records:ReadonlyArray<Pick<CloudDeviceRecord,'scope'>>):boolean {
++  return records.some(r=>canInstallAgent(s,a,r.scope));
++}
+--- a/src/services/mock/cloudService.ts
++++ b/src/services/mock/cloudService.ts
+@@ -427,7 +427,7 @@
+     if (
+       r.scope !== 'Project' ||
+       !(d.keys || []).includes(r.key) ||
+-      !s.agents.some(a=>canInstallAgent(s,a) && (r.adapterKey && d.agentMappings?.[r.adapterKey]
++      !s.agents.some(a=>canInstallAgent(s,a,r.scope) && (r.adapterKey && d.agentMappings?.[r.adapterKey]
+         ? a.uuid===d.agentMappings[r.adapterKey] : a.n===r.agent && (d.agents || []).includes(r.agent)))
+     ) {
+       continue;
+--- a/src/state/AppContext.tsx
++++ b/src/state/AppContext.tsx
+@@ -1,5 +1,5 @@
+ import {qaStart,qaNativeStartup} from '../services/qaPerformance';
+-import {canInstallAgent} from '../services/agentCapabilities';
++import {canRestoreAgent} from '../services/agentCapabilities';
+ import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+ import { flushSync } from 'react-dom';
+ import type {
+@@ -659,7 +659,7 @@
+       openModalInternal(s, 'cloudRestore', {
+         device: p.id,
+         keys: [...new Set(p.records.map((r) => r.key))],
+-        agents: s.agents.filter((a) => canInstallAgent(s,a)).map((a) => a.n),
++        agents: s.agents.filter((a) => canRestoreAgent(s,a,p.records)).map((a) => a.n),
+         agentMappings: {},
+         projects: {},
+         stage: 'choose',
+--- a/tests/antigravity-regressions.test.tsx
++++ b/tests/antigravity-regressions.test.tsx
+@@ -1,3 +1,4 @@
++import {canInstallAgent,canRestoreAgent} from '../src/services/agentCapabilities';
+ import React from 'react';
+ import {renderToStaticMarkup} from 'react-dom/server';
+ import {setImmediate} from 'node:timers/promises';
+@@ -17,9 +18,27 @@
+ function elements(node:React.ReactNode):React.ReactElement<any>[]{return React.Children.toArray(node).flatMap(c=>React.isValidElement<Record<string,any>>(c)?[c,...elements(c.props.children)]:[]);}
+ function content(a:AppActions,hook:(m:ModalType)=>ModalContentResult|null){let result!:ModalContentResult;function Capture(){result=hook(a.getRawState().modal!)!;return null;}renderToStaticMarkup(<AppContext.Provider value={{...a,state:a.getRawState()}}><Capture/></AppContext.Provider>);return {result,button:(label:string)=>{const e=[...elements(result.body),...elements(result.foot)].find(e=>e.props.label===label);if(!e)throw Error(`Missing ${label}`);return e.props.onClick as ()=>void;}};}
+ it.each(['reject','late reject','late resolve','workspace change'] as const)('BUG-23 retains URL and ignores stale %s',async outcome=>{const {actions,s}=provider();s.modal='mpUrl';s.draft={url:'https://github.com/qa/skills/tree/main/demo'};const url=s.draft.url;const pending=deferred<any>();vi.spyOn(tauriBackend,'marketplaceInspectUrl').mockReturnValue(pending.promise);content(actions,useMarketplaceModalContent).button('Xem trước')();expect(s.modal).toBe('progress');if(outcome.startsWith('late')){s.modal='language';s.draft={value:'keep'};}if(outcome==='workspace change')s.library='/qa/other';const unrelated=s.draft;if(outcome==='late resolve')pending.resolve({});else pending.reject(Error('QA 404'));await setImmediate();if(outcome==='reject'){expect(s.modal).toBe('mpUrl');expect(s.draft).toMatchObject({url,err:'QA 404'});}else {expect(s.draft).toBe(unrelated);if(outcome.startsWith('late'))expect(s.modal).toBe('language');}});
+-it('BUG-22 shows project mapping for a configured Agent with no detected executable',()=>{const {s}=provider();const a=s.agents[0];a.found=false;a.installReady=true;a.uuid='qa-ready';s.cloud.remote=createCloudFixture(s);s.cloud.remote.devices=[{id:'qa-device',name:'QA',records:[{key:'qa-skill',name:'QA',agent:a.n,scope:'Project',project:'QA project',projectId:'qa-project'}]}];expect(cloudProjects(s,{device:'qa-device',keys:['qa-skill'],agents:[a.n]})).toHaveLength(1);a.installReady=false;expect(cloudProjects(s,{device:'qa-device',keys:['qa-skill'],agents:[a.n]})).toHaveLength(0);});
++it('BUG-22 shows project mapping for a configured Agent with no detected executable',()=>{const {s}=provider();const a=s.agents[0];a.found=false;a.installReady=true;a.supportsProject=true;a.uuid='qa-ready';s.cloud.remote=createCloudFixture(s);s.cloud.remote.devices=[{id:'qa-device',name:'QA',records:[{key:'qa-skill',name:'QA',agent:a.n,scope:'Project',project:'QA project',projectId:'qa-project'}]}];expect(cloudProjects(s,{device:'qa-device',keys:['qa-skill'],agents:[a.n]})).toHaveLength(1);a.installReady=false;expect(cloudProjects(s,{device:'qa-device',keys:['qa-skill'],agents:[a.n]})).toHaveLength(1);a.supportsProject=false;expect(cloudProjects(s,{device:'qa-device',keys:['qa-skill'],agents:[a.n]})).toHaveLength(0);});
+ it.each(['success','reject','workspace'] as const)('BUG-24 picker ignores stale %s and keeps unrelated modal',async outcome=>{const {actions,s}=provider();s.modal='storage';s.draft={path:'/qa/old'};const pending=deferred<string|null>();vi.spyOn(tauriBackend,'pickDirectory').mockReturnValue(pending.promise);const c=content(actions,useCoreModalContent);const button=[...elements(c.result.body)].find(e=>String(e.props.label).includes('Chọn thư mục'));expect(button).toBeDefined();button!.props.onClick();if(outcome==='workspace')s.library='/qa/moved';else {s.modal='language';s.draft={value:'keep'};}const draft=s.draft;if(outcome==='reject')pending.reject(Error('picker failed'));else pending.resolve('/qa/picked');await setImmediate();expect(s.draft).toBe(draft);expect(s.draft.path).not.toBe('/qa/picked');});
+ it('BUG-24 active picker reports failure in its own draft',async()=>{const {actions,s}=provider();s.modal='scanAddRoot';s.draft={path:'/qa/original'};vi.spyOn(tauriBackend,'pickDirectory').mockRejectedValue(Error('picker failed'));content(actions,useScanModalContent).button('Chọn thư mục...')();await setImmediate();expect(s.draft).toMatchObject({path:'/qa/original',err:'picker failed'});});
+ it('BUG-24 archived backups return to Settings while disconnected',()=>{const {actions,s}=provider();s.modal='cloudBackups';s.cloud.connected=false;content(actions,useCloudModalContent).button('Quay lại')();expect(s.modal).toBeNull();expect(s.page).toBe('settings');});
+ 
+ it.each(['resolve','reject'] as const)('BUG-24 closing cloudConnect invalidates a delayed picker %s',async outcome=>{const {actions,s}=provider();s.modal='cloudConnect';s.draft={};const pending=deferred<string|null>();vi.spyOn(tauriBackend,'pickDirectory').mockReturnValue(pending.promise);const connect=vi.spyOn(tauriBackend,'syncFolderConnect');actions.cloudConnect(false);actions.closeModal();expect(s.modal).toBeNull();if(outcome==='resolve')pending.resolve('/qa/folder');else pending.reject(Error('late picker'));await setImmediate();expect(connect).not.toHaveBeenCalled();expect(s.modal).toBeNull();});
++
++it('residual readiness keeps Project available when Global is protected and revalidates scope choices',()=>{
++ const {actions,s}=provider();const a=s.agents[0];a.installReady=false;a.supportsProject=true;
++ expect(canInstallAgent(s,a,'Global')).toBe(false);expect(canInstallAgent(s,a,'Project')).toBe(true);
++ s.modal='install';s.draft={ids:[s.items[0].id],scope:'Project',targets:[a.n],project:'/qa/project'};
++ let c=content(actions,useCoreModalContent);const option=elements(c.result.body).find(e=>e.props.label===a.n)!;expect(option.props.disabled).toBe(false);expect(option.props.extra).toBe('Kiểm tra đích khi xem trước');
++ c.button('Global')();expect(s.draft.targets).toEqual([]);c=content(actions,useCoreModalContent);expect(elements(c.result.body).find(e=>e.props.label===a.n)!.props.disabled).toBe(true);
++ a.supportsProject=false;expect(canInstallAgent(s,a,'Project')).toBe(false);
++});
++it('residual mixed restore preserves both scopes and Project mapping without promoting Global readiness',()=>{
++ const {actions,s}=provider();const a=s.agents[0];a.uuid='local-agent';a.adapterKey='claude-code';a.installReady=false;a.supportsProject=true;
++ const records=[{key:'qa',name:'QA',agent:a.n,adapterKey:a.adapterKey,scope:'Global' as const},{key:'qa',name:'QA',agent:a.n,adapterKey:a.adapterKey,scope:'Project' as const,project:'Old',projectId:'project-qa'}];
++ expect(canRestoreAgent(s,a,records)).toBe(true);expect(canRestoreAgent(s,a,[records[0]])).toBe(false);
++ s.cloud.remote=createCloudFixture(s);s.cloud.remote.devices=[{id:'old-device',name:'Old',records}];
++ s.modal='cloudRestore';s.draft={stage:'agents',device:'old-device',keys:['qa'],agents:[a.n],projects:{'project-qa':'/qa/project'}};
++ const c=content(actions,useCloudModalContent);expect(elements(c.result.body).find(e=>e.props.label===a.n)!.props.disabled).toBe(false);expect(cloudProjects(s,s.draft)).toHaveLength(1);
++ expect(s.cloud.remote.devices[0].records).toEqual(records);expect(a.installReady).toBe(false);
++});

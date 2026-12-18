@@ -1,0 +1,27 @@
+{
+  "before": [
+    "4c6535f9-c5b0-8954-bfcc-3ec080e38f70",
+    0
+  ],
+  "mode": "required_error",
+  "orphan_reader_calls_during_internal": 0,
+  "reads_parses_zip": [
+    4,
+    2,
+    0
+  ],
+  "resumed": [
+    "up_to_date",
+    "2026-12-18T10:07:12.866387+00:00",
+    "4c6535f9-c5b0-8954-bfcc-3ec080e38f70",
+    0
+  ],
+  "revision_count": 2,
+  "state": [
+    "waiting_icloud",
+    null,
+    "4c6535f9-c5b0-8954-bfcc-3ec080e38f70",
+    "2026-12-18T10:07:12.760448+00:00",
+    0
+  ]
+}

@@ -1,0 +1,1482 @@
+{
+  "schema_version": "1",
+  "mode": "workspace",
+  "repository": "/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub",
+  "total_files": 230,
+  "reviewable_count": 142,
+  "excluded_count": 88,
+  "total_insertions": 14877,
+  "total_deletions": 327,
+  "reviewable_files": [
+    {
+      "path": "src-tauri/Cargo.toml",
+      "status": "modified",
+      "insertions": 1,
+      "deletions": 1
+    },
+    {
+      "path": "src-tauri/src/commands.rs",
+      "status": "modified",
+      "insertions": 5,
+      "deletions": 2
+    },
+    {
+      "path": "src-tauri/src/core/cas.rs",
+      "status": "modified",
+      "insertions": 22,
+      "deletions": 6
+    },
+    {
+      "path": "src-tauri/src/core/db.rs",
+      "status": "modified",
+      "insertions": 49,
+      "deletions": 9
+    },
+    {
+      "path": "src-tauri/src/core/sync_migration.rs",
+      "status": "modified",
+      "insertions": 27,
+      "deletions": 12
+    },
+    {
+      "path": "src-tauri/src/lib.rs",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 2
+    },
+    {
+      "path": "src-tauri/src/services/agents.rs",
+      "status": "modified",
+      "insertions": 72,
+      "deletions": 16
+    },
+    {
+      "path": "src-tauri/src/services/cloud_sync.rs",
+      "status": "modified",
+      "insertions": 91,
+      "deletions": 51
+    },
+    {
+      "path": "src-tauri/src/services/folder_native.rs",
+      "status": "modified",
+      "insertions": 18,
+      "deletions": 1
+    },
+    {
+      "path": "src-tauri/src/services/folder_store.rs",
+      "status": "modified",
+      "insertions": 198,
+      "deletions": 20
+    },
+    {
+      "path": "src-tauri/src/services/github_runtime.rs",
+      "status": "modified",
+      "insertions": 20,
+      "deletions": 31
+    },
+    {
+      "path": "src-tauri/src/services/installer.rs",
+      "status": "modified",
+      "insertions": 55,
+      "deletions": 13
+    },
+    {
+      "path": "src-tauri/src/services/library.rs",
+      "status": "modified",
+      "insertions": 13,
+      "deletions": 8
+    },
+    {
+      "path": "src-tauri/src/services/linked_sources.rs",
+      "status": "modified",
+      "insertions": 15,
+      "deletions": 10
+    },
+    {
+      "path": "src-tauri/src/services/marketplace.rs",
+      "status": "modified",
+      "insertions": 9,
+      "deletions": 9
+    },
+    {
+      "path": "src-tauri/src/services/mod.rs",
+      "status": "modified",
+      "insertions": 5,
+      "deletions": 2
+    },
+    {
+      "path": "src-tauri/src/services/scan_cache.rs",
+      "status": "modified",
+      "insertions": 18,
+      "deletions": 4
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "status": "modified",
+      "insertions": 45,
+      "deletions": 6
+    },
+    {
+      "path": "src-tauri/src/services/source_policy.rs",
+      "status": "modified",
+      "insertions": 168,
+      "deletions": 12
+    },
+    {
+      "path": "src-tauri/src/services/source_registry.rs",
+      "status": "modified",
+      "insertions": 98,
+      "deletions": 42
+    },
+    {
+      "path": "src-tauri/src/services/transfer.rs",
+      "status": "modified",
+      "insertions": 87,
+      "deletions": 25
+    },
+    {
+      "path": "src/components/modals/CloudModals.tsx",
+      "status": "modified",
+      "insertions": 15,
+      "deletions": 8
+    },
+    {
+      "path": "src/components/modals/CoreModals.tsx",
+      "status": "modified",
+      "insertions": 24,
+      "deletions": 10
+    },
+    {
+      "path": "src/components/modals/MarketplaceModals.tsx",
+      "status": "modified",
+      "insertions": 7,
+      "deletions": 5
+    },
+    {
+      "path": "src/components/modals/ScanModals.tsx",
+      "status": "modified",
+      "insertions": 6,
+      "deletions": 1
+    },
+    {
+      "path": "src/services/agentCapabilities.ts",
+      "status": "modified",
+      "insertions": 8,
+      "deletions": 3
+    },
+    {
+      "path": "src/services/mock/cloudService.ts",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 2
+    },
+    {
+      "path": "src/state/AppContext.tsx",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 8
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/changed-source-sha256.json",
+      "status": "added",
+      "insertions": 35,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/scope-integrity.json",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/changed-source-sha256.json",
+      "status": "added",
+      "insertions": 35,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/matrix.json",
+      "status": "added",
+      "insertions": 105,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/native-identity.json",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/scope-integrity.json",
+      "status": "added",
+      "insertions": 18,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/SHA256SUMS",
+      "status": "added",
+      "insertions": 48,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/baseline-manifest.json",
+      "status": "added",
+      "insertions": 517,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/scope.json",
+      "status": "added",
+      "insertions": 84,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshot-verification.json",
+      "status": "added",
+      "insertions": 114,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-late-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-late.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-policy-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-policy.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-registry-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-registry.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-startup-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r1-startup.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-ancestor_package-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-ancestor_package-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-genesis-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-genesis-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-head-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-head-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-parent-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/r2-parent-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-false-late.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-false-policy.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-false-registry.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-false-startup.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-sync-orphan_error.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-sync-orphan_false.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-sync-orphan_none.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-sync-required_error.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-sync-required_false.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-sync-store_none.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-true-late.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-true-policy.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-true-registry.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/snapshots/residual-true-startup.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/source-manifest.json",
+      "status": "added",
+      "insertions": 517,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/baseline-sha256.json",
+      "status": "added",
+      "insertions": 484,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/scope-check.json",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshot-checks.json",
+      "status": "added",
+      "insertions": 110,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-late-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-late.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-policy-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-policy.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-registry-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-registry.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-startup-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r1-startup.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-ancestor_package-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-ancestor_package-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-genesis-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-genesis-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-head-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-head-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-parent-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/snapshots/r2-parent-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/source-manifest.json",
+      "status": "added",
+      "insertions": 104,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/SHA256SUMS",
+      "status": "added",
+      "insertions": 78,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/baseline-manifest.json",
+      "status": "added",
+      "insertions": 566,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/review-probes.rs",
+      "status": "added",
+      "insertions": 34,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/scope.json",
+      "status": "added",
+      "insertions": 34,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshot-verification.json",
+      "status": "added",
+      "insertions": 187,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-new_inode.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-no_capability.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-policy_empty.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-policy_future.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-policy_read_only.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-protected_current.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-registry_future.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-registry_malformed.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-registry_missing.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-registry_read_only.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-registry_unresolved.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-evidence-valid.json",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-history-counts.json",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-persisted-pending.json",
+      "status": "added",
+      "insertions": 93,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-final-retired-evidence.json",
+      "status": "added",
+      "insertions": 15,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-late-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-late.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-policy-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-policy.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-registry-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-registry.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-startup-recovered.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r1-startup.json",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-ancestor_package-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-ancestor_package-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-genesis-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-genesis-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-head-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-head-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-parent-after_flag.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/r2-parent-before_list.json",
+      "status": "added",
+      "insertions": 20,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-false-late.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-false-policy.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-false-registry.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-false-startup.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-sync-orphan_error.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-sync-orphan_false.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-sync-orphan_none.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-sync-required_error.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-sync-required_false.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-sync-store_none.json",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-true-late.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-true-policy.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-true-registry.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/snapshots/residual-true-startup.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/source-manifest.json",
+      "status": "added",
+      "insertions": 566,
+      "deletions": 0
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/verify-snapshots.py",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/antigravity_regressions.rs",
+      "status": "added",
+      "insertions": 619,
+      "deletions": 0
+    }
+  ],
+  "excluded_files": [
+    {
+      "path": "src-tauri/src/services/catalog_ready_tests.rs",
+      "status": "modified",
+      "insertions": 9,
+      "deletions": 1,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src-tauri/src/services/folder_tests.rs",
+      "status": "modified",
+      "insertions": 147,
+      "deletions": 4,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "src-tauri/src/services/system_consistency_tests.rs",
+      "status": "modified",
+      "insertions": 10,
+      "deletions": 3,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "tests/review-completion.test.tsx",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/REPORT.md",
+      "status": "added",
+      "insertions": 41,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/cargo-check.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/completion.log",
+      "status": "added",
+      "insertions": 47,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/frontend-build.log",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/frontend.log",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/partial-red.log",
+      "status": "added",
+      "insertions": 15,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/reader-before-optimization.log",
+      "status": "added",
+      "insertions": 50,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/reader-release.log",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/red-11.log",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/red-14.log",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/repair-retry.log",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/rust-final.log",
+      "status": "added",
+      "insertions": 286,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/rust-full.log",
+      "status": "added",
+      "insertions": 265,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-two-fixes/targeted.log",
+      "status": "added",
+      "insertions": 15,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/REPORT.md",
+      "status": "added",
+      "insertions": 60,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/baseline-core-red.log",
+      "status": "added",
+      "insertions": 61,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/build-final.log",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/cache-parallel-1.log",
+      "status": "added",
+      "insertions": 42,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/cache-parallel-2.log",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/cache-parallel-3.log",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/cargo-check-final.log",
+      "status": "added",
+      "insertions": 32,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/core-backup.log",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/frontend-final.log",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/journal-linked.log",
+      "status": "added",
+      "insertions": 32,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/legacy-restore.log",
+      "status": "added",
+      "insertions": 9,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/native-build.log",
+      "status": "added",
+      "insertions": 38,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/native-observations.md",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/native-runtime.log",
+      "status": "added",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/antigravity-v015-fixes/rust-focused-full.log",
+      "status": "added",
+      "insertions": 237,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/REPORT.md",
+      "status": "added",
+      "insertions": 68,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/cargo-check.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/first-green.log",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/focused-final.log",
+      "status": "added",
+      "insertions": 30,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/focused.log",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/frontend-build-final.log",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/frontend-final-verified.log",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/frontend-final.log",
+      "status": "added",
+      "insertions": 52,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/frontend-focused.log",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/implementation.diff",
+      "status": "added",
+      "insertions": 783,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/reader-after.log",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/reader-before.log",
+      "status": "added",
+      "insertions": 15,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/red.log",
+      "status": "added",
+      "insertions": 33,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-completion/rust-final.log",
+      "status": "added",
+      "insertions": 344,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/REPORT.md",
+      "status": "added",
+      "insertions": 46,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/cargo-check.log",
+      "status": "added",
+      "insertions": 3,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/category-red.log",
+      "status": "added",
+      "insertions": 21,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/context-final.log",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/focused.log",
+      "status": "added",
+      "insertions": 18,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/incremental.diff",
+      "status": "added",
+      "insertions": 561,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/matrix-final.log",
+      "status": "added",
+      "insertions": 18,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/reader-after.log",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/reader-before-category.log",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/reader-before.log",
+      "status": "added",
+      "insertions": 15,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/red.log",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/rust-before-category.log",
+      "status": "added",
+      "insertions": 331,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-r2-context-upload/rust-final.log",
+      "status": "added",
+      "insertions": 332,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/REPORT.md",
+      "status": "added",
+      "insertions": 91,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/approved-plan.md",
+      "status": "added",
+      "insertions": 198,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/cargo-check-accepted.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/cargo-check-complete.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/cargo-check.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/empty-policy-check.log",
+      "status": "added",
+      "insertions": 30,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/evidence-first.log",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/evidence-green-2.log",
+      "status": "added",
+      "insertions": 24,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/evidence-green.log",
+      "status": "added",
+      "insertions": 18,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/first-green.log",
+      "status": "added",
+      "insertions": 15,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/focused-complete.log",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/focused-final.log",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/focused-optimized.log",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/focused-phase-reuse.log",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/focused-verified.log",
+      "status": "added",
+      "insertions": 32,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/focused.log",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/frontend-final.log",
+      "status": "added",
+      "insertions": 23,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/implementation.diff",
+      "status": "added",
+      "insertions": 486,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/readers-final.log",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/readers-optimized.log",
+      "status": "added",
+      "insertions": 40,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/readers-phase-reuse.log",
+      "status": "added",
+      "insertions": 30,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/red.log",
+      "status": "added",
+      "insertions": 33,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/repair-recheck.log",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/rust-accepted.log",
+      "status": "added",
+      "insertions": 316,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/rust-complete.log",
+      "status": "added",
+      "insertions": 316,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/rust-final-verified.log",
+      "status": "added",
+      "insertions": 316,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "docs/qa/r1-rescan-history-completion/rust-final.log",
+      "status": "added",
+      "insertions": 311,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "tests/antigravity-regressions.test.tsx",
+      "status": "added",
+      "insertions": 44,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    }
+  ]
+}

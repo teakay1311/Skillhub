@@ -66,7 +66,7 @@ fn stale() -> AppError {
 pub fn preview(
     db: &Database,
     ops: &OperationManager,
-    request: SourceRequest,
+    mut request: SourceRequest,
 ) -> AppResult<SourcePreview> {
     if !matches!(request.action.as_str(), "adopt" | "update" | "unlink_alias") {
         return Err(AppError::validation("Thao tác nguồn không hợp lệ."));
@@ -111,6 +111,9 @@ pub fn preview(
             skill,
         )
     };
+    let context=super::source_policy::ContextIndex::with_history(&db.conn.lock().unwrap(),&roots,&sources)?;
+    let pending={let conn=db.conn.lock().unwrap();let requirements=super::scan_cache::current(&conn)?;
+        roots.iter().any(|r|sources.iter().any(|s|s.root()==super::source_policy::RootIdentity::from(r)) && super::scan_cache::root_pending(&requirements,r))};
     sources.sort_by_key(entry_id);
     sources.dedup_by_key(|s| entry_id(s));
     let identities = sources
@@ -128,11 +131,11 @@ pub fn preview(
         .iter()
         .filter(|s| s.live() && roots.iter().any(|r| s.matches(r)))
         .collect();
-    let direct = active.iter().any(|s| {
+    let direct = !pending && active.iter().any(|s| {
         !s.is_symlink
             && !s.read_only
             && s.entry_path.as_ref() == Some(&path)
-            && !agents::is_protected_path(&s.root_path, false).0
+            && !context.root_protected(&s.root()) && !agents::live_path_guard(&s.root_path).0
     });
     // Metadata-only aliases outside authorized direct roots must never cause a package read.
     let package = if direct {
@@ -160,13 +163,13 @@ pub fn preview(
             Some("Nguồn không hợp lệ hoặc có dữ liệu nhạy cảm. Hãy sửa nguồn và quét lại.".into());
     }
     let safe_context = direct
-        && !agents::is_protected_path(&path, false).0
+        && !context.namespace_protected(&path,&sources) && !agents::live_path_guard(&path).0
         && !unresolved.iter().any(|(_, p)| p == &path)
         && sources.iter().all(|s| {
             !s.live()
                 || (roots.iter().any(|r| s.matches(r))
                     && !s.read_only
-                    && !agents::is_protected_path(&s.root_path, false).0)
+                    && !context.root_protected(&s.root()) && !agents::live_path_guard(&s.root_path).0)
         });
     if !safe_context {
         reason=Some("Cần một nguồn cá nhân trực tiếp đã cấp quyền; nguồn hệ thống/chỉ đọc hoặc root chưa xác minh vẫn bị chặn.".into());
@@ -199,9 +202,9 @@ pub fn preview(
     let mut can_unlink = false;
     let mut still = false;
     if let Some(selected) = selected {
-        if selected.is_symlink
+        if !pending && selected.is_symlink
             && !selected.read_only
-            && !agents::is_protected_path(&selected.root_path, false).0
+            && !context.root_protected(&selected.root()) && !agents::live_path_guard(&selected.root_path).0
         {
             let remaining: Vec<_> = active
                 .iter()
@@ -263,6 +266,7 @@ pub fn preview(
             ])
         })
         .collect::<Vec<_>>();
+    if request.skill_uuid.is_none() { request.skill_uuid=owner.clone(); }
     let data = serde_json::to_vec(&(
         &request,
         ops.generation(),
@@ -418,11 +422,12 @@ pub fn unlink(
         .join(format!(".skillhub-unlink-{id}"));
     let metadata = fs::symlink_metadata(&path)?;
     let payload = serde_json::json!({"workspace_uuid":request.workspace_uuid,"target":path,"link":fs::read_link(&path)?,"dev":metadata.dev(),"ino":metadata.ino()});
-    db.conn.lock().unwrap().execute("INSERT INTO op_journal(operation_uuid,op_type,status,staging_path,payload_json,started_at) VALUES(?1,'unlink_alias_v1','running',?2,?3,?4)",params![id,stage.to_string_lossy(),payload.to_string(),chrono::Utc::now().to_rfc3339()])?;
     validate(db, ops, &request, plan_id)?;
+    db.conn.lock().unwrap().execute("INSERT INTO op_journal(operation_uuid,op_type,status,staging_path,payload_json,started_at) VALUES(?1,'unlink_alias_v1','running',?2,?3,?4)",params![id,stage.to_string_lossy(),payload.to_string(),chrono::Utc::now().to_rfc3339()])?;
+    let _journal=super::installer::JournalScope(db,id.clone());
     ops.mark_app_write(&path.to_string_lossy());
     ops.mark_app_write(&stage.to_string_lossy());
-    fs::rename(&path, &stage)?;
+    if let Err(error)=fs::rename(&path,&stage) {_journal.fail_settled()?;return Err(error.into());}
     fs::File::open(path.parent().ok_or_else(stale)?)?.sync_all()?;
     let result = (|| -> AppResult<()> {
         if !matches_alias(&stage, &payload) {
@@ -471,7 +476,7 @@ pub fn unlink(
     })();
     if let Err(e) = result {
         if fs::symlink_metadata(&path).is_err() && matches_alias(&stage, &payload) {
-            let _ = fs::rename(&stage, &path);
+            if fs::rename(&stage,&path).is_ok() {_journal.fail_settled()?;}
         }
         return Err(e);
     }

@@ -1,0 +1,18 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.97s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 7 tests
+nested root "/private/var/folders/wt/rwss5xtd2wn2zlcfvz_wk5wc0000gn/T/.tmpQL3U8h/.codex/worktrees/review/skills/.claude/plugins/opencode/skills": path_protected=true; observed_ownership=protected; state=readonly
+nested protected source: adopt ok=0 errors=0
+plugin uninstall after adoption: ok=0 skipped=1 source_still_exists=true
+test services::antigravity_regressions::r1r2_nested_worktree_skill_repo_keeps_actual_plugin_protected ... ok
+test services::folder_store::r1r2_readiness_regression::r1r2_missing_genesis_never_reports_uploaded ... ok
+test services::folder_store::r1r2_metadata_contract::r1r2_required_subset_flags_and_active_epoch_genesis ... ok
+test services::antigravity_regressions::r1r2_legacy_rescan_faults_rollback_all_linked_metadata ... ok
+test services::antigravity_regressions::r1r2_mixed_batches_keep_protected_and_process_personal ... ok
+test services::antigravity_regressions::r1r2_route_and_context_matrix ... ok
+test services::folder_tests::r1r2_full_sync_waits_for_missing_checkpoint_files_and_resumes ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 243 filtered out; finished in 4.49s
+

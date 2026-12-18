@@ -1,4 +1,4 @@
-import {canInstallAgent} from '../../services/agentCapabilities';
+import {canRestoreAgent} from '../../services/agentCapabilities';
 import React from 'react';
 import type { ModalType } from '../../types/models';
 import { useApp } from '../../state/AppContext';
@@ -33,6 +33,7 @@ import type { ModalContentResult } from './CoreModals';
 export function useCloudModalContent(m: ModalType): ModalContentResult | null {
   const {
     state: s,
+    getRawState,
     update,
     runBackend,
     nav,
@@ -50,6 +51,9 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
 
   const c = s.cloud;
   const d = s.draft;
+  const workspace=s.backendMeta?.workspaceUuid, root=s.library;
+  const pickerCurrent=()=>{const now=getRawState();return now.draft===d && now.modal===m && now.backendMeta?.workspaceUuid===workspace && now.library===root;};
+  const pickerError=(error:unknown)=>{if(pickerCurrent()) update(st=>{st.draft.err=error instanceof Error?error.message:'Không thể chọn tệp hoặc thư mục. Hãy thử lại.';});};
   const devices = cloudDevices(s);
   const currentDeviceId = s.productionMode ? c.deviceUuid || 'current' : 'current';
   const p = devices.find((x) => x.id === d.device);
@@ -445,7 +449,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                   st.draft.err = undefined;
                   st.draft.livePlan = undefined;
                   st.draft.agentMappings = {};
-                  st.draft.agents = st.agents.filter((a) => canInstallAgent(st,a)).map((a) => a.n);
+                  st.draft.agents = st.agents.filter((a) => canRestoreAgent(st,a,z.records)).map((a) => a.n);
                   st.draft.projects = {};
                   st.draft.keys = [...new Set(z.records.map((r) => r.key))];
                 });
@@ -529,7 +533,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
           (r.scope !== 'Project' || Boolean(d.projects?.[r.projectId || '']?.trim())) &&
           !agentMappings[r.adapterKey],
       );
-      const localAgentOptions = ['Chưa ánh xạ', ...s.agents.map((a) => a.n)];
+
 
       return {
         title: 'Khôi phục cài đặt Skill',
@@ -537,13 +541,15 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
           <>
             <Para>Kiểm tra Agent có sẵn trên máy này.</Para>
             {wanted.map((a) => {
-              const found = s.agents.find((x) => x.n === a && canInstallAgent(s,x));
+              const found = s.agents.find((x) => x.n === a && canRestoreAgent(s,x,selectedRecs.filter(r=>r.agent===a || Boolean(r.adapterKey && r.adapterKey===x.adapterKey))));
+              const availableLabel=s.productionMode ? 'Có thể xem trước đích cài' : 'Đã nhận diện';
+              const unavailableLabel=s.productionMode ? 'Cần cấu hình' : 'Chưa nhận diện';
               return (
                 <OptionRow
                   key={a}
                   label={a}
                   checked={selectedAgents.includes(a) && Boolean(found)}
-                  extra={found ? 'Đã nhận diện' : 'Chưa nhận diện'}
+                  extra={found ? availableLabel : unavailableLabel}
                   disabled={!found}
                   onChange={() =>
                     update((st) => {
@@ -570,7 +576,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                       label={`${remoteName} (cần ánh xạ)`}
                       fieldKey={`custommap${idx}`}
                       value={mappedName}
-                      options={localAgentOptions}
+                      options={['Chưa ánh xạ',...s.agents.filter(a=>canRestoreAgent(s,a,selectedRecs.filter(r=>r.adapterKey===adapterKey))).map(a=>a.n)]}
                       onChange={(chosenName) => {
                         const targetUuid =
                           s.agents.find((ag) => ag.n === chosenName)?.uuid || '';
@@ -615,6 +621,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                         icon="folder"
                         onClick={() => {
                           void tauriBackend.pickDirectory(`Chọn thư mục cho ${proj.name}`).then((picked) => {
+                  if (!pickerCurrent()) return;
                             if (typeof picked === 'string' && picked) {
                               update((st) => {
                                 if (!st.draft.projects) st.draft.projects = {};
@@ -622,7 +629,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                                 st.draft.err = '';
                               });
                             }
-                          });
+                          }).catch(pickerError);
                         }}
                       />
                     ) : null}
@@ -1163,7 +1170,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
       ),
       foot: (
         <>
-          <Button label="Quay lại" onClick={() => openModal('cloudData')} />
+          <Button label="Quay lại" onClick={() => s.cloud.connected ? openModal('cloudData') : (closeModal(), nav('settings'))} />
           {doneBtn}
         </>
       ),

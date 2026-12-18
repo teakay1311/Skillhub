@@ -1,0 +1,11 @@
+{
+  "production_and_prior_qa_manifest_files": 564,
+  "unchanged": 564,
+  "scoped_files_compared_to_review_copies": 4,
+  "scoped_coverage": 100.0,
+  "snapshots": 45,
+  "git_diff_check": "pass",
+  "main_clean": true,
+  "source_edits_during_review": false,
+  "new_reports_only": "/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/docs/qa/r1-rescan-history-review"
+}

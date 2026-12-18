@@ -1,0 +1,114 @@
+{
+  "verified": [
+    {
+      "file": "residual-false-late.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    },
+    {
+      "file": "residual-false-policy.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    },
+    {
+      "file": "residual-false-registry.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    },
+    {
+      "file": "residual-false-startup.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    },
+    {
+      "file": "residual-sync-orphan_error.json",
+      "checkpoint_state_and_receipt": true,
+      "resumes_without_duplicate_revision_or_backup": true,
+      "io": [
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "file": "residual-sync-orphan_false.json",
+      "checkpoint_state_and_receipt": true,
+      "resumes_without_duplicate_revision_or_backup": true,
+      "io": [
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "file": "residual-sync-orphan_none.json",
+      "checkpoint_state_and_receipt": true,
+      "resumes_without_duplicate_revision_or_backup": true,
+      "io": [
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "file": "residual-sync-required_error.json",
+      "checkpoint_state_and_receipt": true,
+      "resumes_without_duplicate_revision_or_backup": true,
+      "io": [
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "file": "residual-sync-required_false.json",
+      "checkpoint_state_and_receipt": true,
+      "resumes_without_duplicate_revision_or_backup": true,
+      "io": [
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "file": "residual-sync-store_none.json",
+      "checkpoint_state_and_receipt": true,
+      "resumes_without_duplicate_revision_or_backup": true,
+      "io": [
+        4,
+        2,
+        0
+      ]
+    },
+    {
+      "file": "residual-true-late.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    },
+    {
+      "file": "residual-true-policy.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    },
+    {
+      "file": "residual-true-registry.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    },
+    {
+      "file": "residual-true-startup.json",
+      "six_snapshot_arrays_rollback_exact": true,
+      "repeat_first_four_arrays_exact": true,
+      "repeat_permission_metadata_equal_excluding_scan_bookkeeping": true
+    }
+  ],
+  "earlier_regression_snapshots": 16,
+  "total_snapshots": 30
+}

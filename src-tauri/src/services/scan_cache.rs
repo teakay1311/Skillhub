@@ -179,10 +179,8 @@ pub(crate) fn current(conn: &Connection) -> AppResult<Requirements> {
 }
 
 fn current_without(conn: &Connection, excluded: Option<&str>) -> AppResult<Requirements> {
-    let roots = authorized_roots(conn, None, true)?
-        .iter()
-        .map(RootIdentity::from)
-        .collect::<Vec<_>>();
+    let root_specs=authorized_roots(conn,None,true)?;
+    let roots=root_specs.iter().map(RootIdentity::from).collect::<Vec<_>>();
     let raw: Option<String> = conn
         .query_row(
             "SELECT value FROM app_meta WHERE key=?1",
@@ -224,12 +222,17 @@ fn current_without(conn: &Connection, excluded: Option<&str>) -> AppResult<Requi
         })?
         .collect::<Result<Vec<_>, _>>()?;
     runs.retain(|r| excluded != Some(r.0.as_str()));
+    let mut permission_pending=BTreeSet::new();
     for (index, (id, status, counts, scope)) in runs.iter().enumerate() {
         if let Some(outcome) = root_outcome(id, status, counts, scope) {
             for root in outcome.successful {
                 state.dirty_roots.remove(&root);
+                permission_pending.remove(&root);
             }
             state.dirty_roots.extend(outcome.failed);
+        }
+        if status=="completed" {
+            permission_pending.extend(super::scanner::changed_permission_roots(id,counts,scope,&root_specs));
         }
         if status == "cancelled" {
             continue;
@@ -266,6 +269,8 @@ fn current_without(conn: &Connection, excluded: Option<&str>) -> AppResult<Requi
         state.pending.extend(affected);
         state.processed_invalidations.insert(id.clone());
     }
+    state.pending.extend(permission_pending);
+    state.pending.extend(super::source_policy::changed_permission_roots(conn,&root_specs)?);
     // Removed configuration does not authorize historical sources. Installation policy
     // retains their metadata independently until alias removal is actually proven.
     state.pending.retain(|r| roots.contains(r));
@@ -276,6 +281,15 @@ fn current_without(conn: &Connection, excluded: Option<&str>) -> AppResult<Requi
 fn save(conn: &Connection, state: &Requirements) -> AppResult<()> {
     conn.execute("INSERT INTO app_meta(key,value) VALUES (?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
         params![RESCAN_META, serde_json::to_string(state)?])?;
+    Ok(())
+}
+
+pub(crate) fn remember_permission_changes(conn:&Connection)->AppResult<()> {
+    let state=current(conn)?;
+    if state.pending.is_empty() {return Ok(());}
+    let before:Option<String>=conn.query_row("SELECT value FROM app_meta WHERE key=?1",[RESCAN_META],|r|r.get(0)).optional()?;
+    if before.as_deref()!=Some(serde_json::to_string(&state)?.as_str()) {save(conn,&state)?;}
+    conn.execute("INSERT INTO app_meta(key,value) VALUES('needs_rescan','1') ON CONFLICT(key) DO UPDATE SET value='1' WHERE value!='1'",[])?;
     Ok(())
 }
 

@@ -1,0 +1,561 @@
+--- a/src-tauri/src/services/agents.rs
++++ b/src-tauri/src/services/agents.rs
+@@ -950,17 +950,18 @@
+         }
+     }
+ 
++    for root in &mut specs {
++        let (protected,kind)=source_root_namespace(&root.path,root.read_only);
++        root.read_only=protected;
++        if protected {root.location_type=kind.into();}
++    }
++    // Derived categories inherit the declared source context; category names are payload.
+     // A categorized adapter authorizes direct parents only; existing entry.parent()==root guards remain intact.
+     let mut derived = Vec::new();
+     for spec in &specs {
+         if spec.adapter_key == "hermes" { expand_categories(spec, &mut derived); }
+     }
+     specs.extend(derived);
+-    for root in &mut specs {
+-        let (protected,kind)=source_namespace(&root.path,root.read_only);
+-        root.read_only=protected;
+-        if protected {root.location_type=kind.into();}
+-    }
+     Ok(specs)
+ }
+ 
+@@ -1014,26 +1015,47 @@
+     {
+         return (true, "system");
+     }
+-    let parts:Vec<_>=lower.split('/').filter(|s|!s.is_empty()).collect();
+-    // Only Agent namespaces establish a boundary. A bare project/category named
+-    // opencode does not; its standard namespace is .config/opencode.
+-    let boundary=parts.iter().enumerate().find_map(|(i,p)| {
+-        (matches!(*p,".claude"|".codex"|".agents"|".gemini"|".hermes")
+-            || (*p=="opencode" && i>0 && parts[i-1]==".config")).then_some(i)
+-    });
+-    if let Some(boundary)=boundary {
+-        for part in &parts[boundary+1..] {
+-            // Names below personal skills are package data, never new namespaces.
+-            if *part=="skills" {break;}
+-            match *part {
+-                "plugins"|"extensions"=>return (true,"plugin"),
+-                "enterprise"|"managed"=>return (true,"enterprise"),
+-                "bundled"|"builtin"=>return (true,"bundled"),
+-                _=>{}
+-            }
+-        }
+-    }
+-    (false, "personal")
++    namespace_routes(path).into_iter().next().unwrap_or((false,"personal"))
++}
++
++// Match adjacent route components. .codex/worktrees/.../skills is not .codex/skills.
++fn namespace_routes(path:&Path)->Vec<(bool,&'static str)> {
++    let lower=path.to_string_lossy().to_lowercase();
++    let parts:Vec<_>=lower.split('/').filter(|p|!p.is_empty()).collect();
++    let mut routes=Vec::new();
++    for (i,part) in parts.iter().enumerate() {
++        let namespace=matches!(*part,".claude"|".codex"|".agents"|".gemini"|".hermes")
++            || (*part=="opencode" && i>0 && parts[i-1]==".config");
++        let Some(branch)=parts.get(i+1).filter(|_|namespace) else{continue};
++        match *branch {
++            "skills"=>routes.push((false,"personal")),
++            "plugins"|"extensions"=>routes.push((true,"plugin")),
++            "enterprise"|"managed"=>routes.push((true,"enterprise")),
++            "bundled"|"builtin"=>routes.push((true,"bundled")),
++            _=>{}
++        }
++    }
++    routes
++}
++
++/// A declared root is a source context of its own. Ancestor protected routes win;
++/// unlike a payload path, the declared root may establish a nested Agent source.
++pub(crate) fn source_root_namespace(root:&Path,explicit_read_only:bool)->(bool,&'static str) {
++    let base=source_namespace(root,explicit_read_only);
++    if base.0 {return base;}
++    namespace_routes(root).into_iter().find(|r|r.0).unwrap_or(base)
++}
++
++impl AgentRootSpec {
++    pub(crate) fn namespace_for(&self,entry:&Path)->Option<(bool,&'static str)> {
++        if !entry.starts_with(&self.path) {return None;}
++        if self.scope=="Project" && (self.project_path.is_empty()
++            || self.path==Path::new(&self.project_path)
++            || !self.path.starts_with(Path::new(&self.project_path))) {return None;}
++        // authorized_roots resolves namespace once, before any binding/payload loop.
++        let kind=match self.location_type.as_str(){"plugin"=>"plugin","enterprise"=>"enterprise","bundled"=>"bundled",_=>if self.read_only{"system"}else{"personal"}};
++        Some((self.read_only,kind))
++    }
+ }
+ 
+ /// OS permissions remain a live guard, not a persisted source-namespace change.
+--- a/src-tauri/src/services/antigravity_regressions.rs
++++ b/src-tauri/src/services/antigravity_regressions.rs
+@@ -247,3 +247,155 @@
+     let second=scan_start(&db,&ops,options(),None).unwrap();assert_eq!(second.total_locations,fresh.total_locations);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());
+     assert_integrity(&db);
+ }
++
++#[test]
++fn r1r2_nested_worktree_skill_repo_keeps_actual_plugin_protected() {
++ let (t,db)=fixture();db.conn.lock().unwrap().execute("DELETE FROM agents",[]).unwrap();
++ let base=t.path().canonicalize().unwrap();let root=base.join(".codex/worktrees/review/skills/.claude/plugins/opencode/skills");
++ package(&root.join("demo"),"demo");
++ let agent=agent_save(&db,AgentSaveInput{agent_uuid:None,display_name:"QA nested plugin".into(),global_root:root.to_string_lossy().into_owned(),supports_project:false,project_subdir:None}).unwrap();
++ let ops=OperationManager::new();let options=ScanStartOptions{agent_uuids:Some(vec![agent.agent_uuid]),include_projects:false,codex_config_override:Some(base.join("none"))};
++ let result=scan_start(&db,&ops,options,None).unwrap();let obs=&result.observations[0];
++ eprintln!("nested root {:?}: path_protected={}; observed_ownership={}; state={}",root,is_protected_path(&root.join("demo"),false).0,obs.locations[0].ownership,obs.state_code);
++ let adopted=scan_adopt(&db,&ops,ScanAdoptRequest{run_uuid:result.run_uuid.clone(),group_uuid:None,items:vec![ScanAdoptItemInput{candidate_id:obs.candidate_id.clone(),action:"import".into(),allow_sensitive:false}]}).unwrap();
++ eprintln!("nested protected source: adopt ok={} errors={}",adopted.ok_count,adopted.error_count);
++ let removed=super::installer::uninstall_apply(&db,&ops,vec![super::installer::UninstallTargetInput{physical_key:obs.locations[0].physical_key.clone(),confirm_unmanaged:false}]).unwrap();
++ eprintln!("plugin uninstall after adoption: ok={} skipped={} source_still_exists={}",removed.ok_count,removed.skipped_count,root.join("demo/SKILL.md").exists());
++ assert_eq!(adopted.ok_count,0,"actual plugin root in a repository named skills must retain namespace protection");
++ assert_eq!(obs.locations[0].ownership,"protected");assert!(!obs.has_writable);
++ assert_eq!((removed.ok_count,removed.skipped_count),(0,1));assert!(root.join("demo/SKILL.md").is_file());
++}
++
++#[test]
++fn r1r2_route_and_context_matrix() {
++    let t=tempfile::tempdir().unwrap();let base=t.path().canonicalize().unwrap();
++    for (root,entry,protected) in [
++        (".codex/worktrees/x/skills/.claude/plugins/opencode/skills","demo",true),
++        (".claude/plugins/opencode/skills","demo",true),
++        (".claude/skills","opencode/plugins",false),
++        (".claude/skills","tool/.claude/plugins/payload",false),
++        (".claude/skills/tool/.claude/plugins/skills","demo",true),
++        (".agents/skills","plugins",false),(".codex/skills","extensions",false),
++        (".config/opencode/skills","managed",false),("project/.opencode/skills","plugins",false),
++        (".gemini/skills","bundled",false),(".hermes/skills/web/plugins","tool",false),
++        ("project/plugins","tool",false),(".claude/extensions/cache/skills","tool",true),
++        (".gemini/enterprise/skills","tool",true),(".hermes/builtin/skills","tool",true),
++    ] {
++        let path=base.join(root);let role=source_root_namespace(&path,false);
++        assert_eq!(role.0,protected,"{root}");
++        let spec=AgentRootSpec {agent_uuid:"qa".into(),adapter_key:"custom".into(),agent_name:"QA".into(),path:path.clone(),scope:"Global".into(),project_uuid:None,project_path:String::new(),location_type:role.1.into(),read_only:role.0,root_uuid:Some("qa-root".into())};
++        assert_eq!(spec.namespace_for(&path.join(entry)).unwrap().0,protected,"{root}/{entry}");
++        assert!(spec.namespace_for(&base.join("unrelated")).is_none());
++        let invalid=AgentRootSpec{scope:"Project".into(),project_path:base.join("other-project").to_string_lossy().into(),..spec};
++        assert!(invalid.namespace_for(&path.join(entry)).is_none());
++        // Exercise the same route table through discovery, cached projection and both planners.
++        let (_qa,db)=fixture();db.conn.lock().unwrap().execute("DELETE FROM agents",[]).unwrap();
++        let slug=entry.split('/').next().unwrap();let target=path.join(slug);package(&target,slug);
++        if entry.contains('/') {fs::create_dir_all(path.join(entry)).unwrap();}
++        let agent=r1r2_agent(&db,&path,"Matrix");let ops=OperationManager::new();
++        let scan=r1r2_scan(&db,&ops,&[agent.agent_uuid.clone()],&base);
++        let observed=scan.observations.iter().find(|o|o.slug==slug).unwrap();
++        assert_eq!(observed.locations[0].ownership=="protected",protected,"discovery {root}");
++        let projected=scan_last_result(&db).unwrap().unwrap();let cached=projected.observations.iter().find(|o|o.slug==slug).unwrap();
++        assert_eq!(cached.locations[0].ownership=="protected",protected,"projection {root}");
++        let preview=super::linked_sources::preview(&db,&ops,super::linked_sources::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:observed.locations[0].physical_key.clone(),action:"adopt".into(),source_entry_id:None,skill_uuid:None}).unwrap();
++        assert_eq!(preview.can_adopt,!protected,"source preview {root}");
++        let library=skill(&db,_qa.path());let plan=super::installer::install_plan(&db,&super::installer::InstallPlanRequest{skill_uuids:vec![library.skill_uuid],targets:vec![super::installer::InstallTargetSpec{agent_uuid:agent.agent_uuid,scope:"Global".into(),project_path:None}]}).unwrap();
++        assert_eq!(plan.rows[0].action=="blocked_protected",protected,"install plan {root}");assert_integrity(&db);
++        fs::remove_dir_all(&target).unwrap();
++    }
++    for path in ["/Library/Agent/skills","/etc/codex/skills","/private/etc/codex/skills"] {assert!(source_root_namespace(Path::new(path),false).0);}
++    assert!(source_root_namespace(&base.join("custom"),true).0);
++}
++
++fn r1r2_scan(db:&Database,ops:&OperationManager,ids:&[String],base:&Path)->crate::core::models::ScanRunResultDto {
++    scan_start(db,ops,ScanStartOptions{agent_uuids:Some(ids.to_vec()),include_projects:false,codex_config_override:Some(base.join("none"))},None).unwrap()
++}
++fn r1r2_agent(db:&Database,path:&Path,name:&str)->crate::core::models::AgentDto {
++    agent_save(db,AgentSaveInput{agent_uuid:None,display_name:name.into(),global_root:path.to_string_lossy().into(),supports_project:false,project_subdir:None}).unwrap()
++}
++fn r1r2_evidence(name:&str,value:serde_json::Value) {
++    if let Some(dir)=std::env::var_os("SKILLHUB_R1R2_EVIDENCE") {let dir=std::path::PathBuf::from(dir);fs::create_dir_all(&dir).unwrap();fs::write(dir.join(name),serde_json::to_vec_pretty(&value).unwrap()).unwrap();}
++}
++fn r1r2_snapshot(db:&Database)->Vec<String> {
++    let c=db.conn.lock().unwrap();[
++        "SELECT json_group_array(json_array(skill_uuid,group_uuid,package_hash,revision,state)) FROM (SELECT * FROM skills ORDER BY skill_uuid)",
++        "SELECT json_group_array(json_array(skill_uuid,display_name,description,skill_md)) FROM (SELECT * FROM skills_fts ORDER BY skill_uuid)",
++        "SELECT json_group_array(json_array(physical_key,canonical_path,owner_skill_uuid,observed_hash,ownership,presence)) FROM (SELECT * FROM physical_installations ORDER BY physical_key)",
++        "SELECT json_group_array(json_array(physical_key,agent_uuid,scope,project_uuid,availability)) FROM (SELECT * FROM agent_consumers ORDER BY physical_key,agent_uuid,scope,project_uuid)",
++        "SELECT json_group_array(json_array(key,value)) FROM (SELECT * FROM app_meta ORDER BY key)",
++        "SELECT json_group_array(json_array(scan_run_uuid,physical_key,source_json)) FROM (SELECT * FROM observations ORDER BY scan_run_uuid,physical_key)",
++    ].into_iter().map(|sql|c.query_row(sql,[],|r|r.get::<_,String>(0)).unwrap()).collect()
++}
++
++#[test]
++fn r1r2_legacy_rescan_faults_rollback_all_linked_metadata() {
++    use super::{scan_cache,source_registry,source_policy};use rusqlite::params;use serde_json::Value;use std::os::unix::fs::MetadataExt;
++    for fault in ["startup","policy","registry","late"] {
++        let (t,db)=fixture();db.conn.lock().unwrap().execute("DELETE FROM agents",[]).unwrap();let base=t.path().canonicalize().unwrap();let owner=skill(&db,t.path());
++        let root=base.join(".codex/worktrees/x/skills/.claude/plugins/opencode/skills");let target=root.join("demo");package(&target,"demo");let a=r1r2_agent(&db,&root,"Protected");
++        let other=base.join("ordinary");package(&other.join("ordinary"),"ordinary");let b=r1r2_agent(&db,&other,"Unchanged");let ids=vec![a.agent_uuid,b.agent_uuid];let ops=OperationManager::new();let scan=r1r2_scan(&db,&ops,&ids,&base);
++        let key=scan.observations.iter().find(|o|o.slug=="demo").unwrap().locations[0].physical_key.clone();
++        {let c=db.conn.lock().unwrap();c.execute("UPDATE physical_installations SET owner_skill_uuid=?1,ownership='adopted' WHERE physical_key=?2",params![owner.skill_uuid,key]).unwrap();
++            let rows=c.prepare("SELECT key,value FROM app_meta WHERE key GLOB 'installation_policy_v1:*' OR key GLOB 'source_entries_v1:*'").unwrap().query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
++            for (name,raw) in rows {let mut v:Value=serde_json::from_str(&raw).unwrap();if name==format!("{}{}",source_policy::PREFIX,key){v["base_ownership"]="adopted".into();}
++                for field in ["sources","entries"] {if let Some(values)=v[field].as_array_mut(){for source in values {if source["physical_key"]==key {source["read_only"]=false.into();}}}}
++                c.execute("UPDATE app_meta SET value=?1 WHERE key=?2",params![v.to_string(),name]).unwrap();
++            }
++            let raw:String=c.query_row("SELECT scope_json FROM scan_runs WHERE run_uuid=?1",[&scan.run_uuid],|r|r.get(0)).unwrap();let mut v:Value=serde_json::from_str(&raw).unwrap();for source in v["source_bindings"].as_array_mut().unwrap(){if source["physical_key"]==key{source["read_only"]=false.into();}}
++            c.execute("UPDATE scan_runs SET scope_json=?1 WHERE run_uuid=?2",params![v.to_string(),scan.run_uuid]).unwrap();source_registry::ensure(&c).unwrap();
++        }
++        assert_eq!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.len(),1);
++        if fault!="startup" {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();scan_cache::remember_permission_changes(&tx).unwrap();tx.commit().unwrap();}
++        let before=r1r2_snapshot(&db);let bytes=fs::read(target.join("SKILL.md")).unwrap();let inode=fs::metadata(&target).unwrap().ino();
++        let filter=match fault {"startup"=>"NEW.key='needs_rescan'","policy"=>"NEW.key GLOB 'installation_policy_v1:*'","registry"=>"NEW.key GLOB 'source_entries_v1:*'",_=>"NEW.key='scan_rescan_requirements_v1'"};
++        db.conn.lock().unwrap().execute_batch(&format!("CREATE TEMP TRIGGER r1r2_fault BEFORE INSERT ON app_meta WHEN {filter} BEGIN SELECT RAISE(ABORT,'QA metadata failure'); END;")).unwrap();
++        if fault=="startup" {let mut c=db.conn.lock().unwrap();let tx=c.transaction().unwrap();assert!(scan_cache::remember_permission_changes(&tx).is_err());}
++        else {assert!(scan_start(&db,&ops,ScanStartOptions{agent_uuids:Some(ids.clone()),include_projects:false,codex_config_override:Some(base.join("none"))},None).is_err(),"{fault}");}
++        let failed=r1r2_snapshot(&db);
++        r1r2_evidence(&format!("r1-{fault}.json"),serde_json::json!({"fault":fault,"before":before,"after_failed_transaction":failed,"agent_inode_before":inode,"agent_inode_after":fs::metadata(&target).unwrap().ino(),"agent_bytes_unchanged":fs::read(target.join("SKILL.md")).unwrap()==bytes}));
++        assert_eq!(failed,before,"{fault}");assert_eq!(fs::read(target.join("SKILL.md")).unwrap(),bytes);assert_eq!(fs::metadata(&target).unwrap().ino(),inode);
++        {let c=db.conn.lock().unwrap();assert!(source_policy::mutation_protected(&c,&key,&target,"adopted").unwrap());assert_eq!(scan_cache::current(&c).unwrap().pending.len(),1);c.execute_batch("DROP TRIGGER r1r2_fault").unwrap();}
++        r1r2_scan(&db,&ops,&ids,&base);assert!(scan_cache::current(&db.conn.lock().unwrap()).unwrap().pending.is_empty());
++        let c=db.conn.lock().unwrap();let actual:(Option<String>,String)=c.query_row("SELECT owner_skill_uuid,ownership FROM physical_installations WHERE physical_key=?1",[&key],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();assert_eq!(actual,(Some(owner.skill_uuid.clone()),"protected".into()));drop(c);
++        let first=r1r2_snapshot(&db);r1r2_scan(&db,&ops,&ids,&base);let second=r1r2_snapshot(&db);
++        r1r2_evidence(&format!("r1-{fault}-recovered.json"),serde_json::json!({"after_success":first,"after_repeat":second,"owner_uuid":owner.skill_uuid,"library_group":owner.group_uuid,"library_hash":owner.package_hash,"pending_empty":true}));
++        assert_eq!(&first[..4],&second[..4]);assert_integrity(&db);
++    }
++}
++
++#[test]
++fn r1r2_mixed_batches_keep_protected_and_process_personal() {
++    use super::installer::*;
++    for action in ["adopt","install","update","uninstall"] {for reverse in [false,true] {
++        let (t,db)=fixture();db.conn.lock().unwrap().execute("DELETE FROM agents",[]).unwrap();let base=t.path().canonicalize().unwrap();let ops=OperationManager::new();
++        let locked=base.join(".codex/worktrees/x/skills/.claude/plugins/opencode/skills");let personal=base.join("personal");package(&locked.join("locked"),"locked");package(&personal.join("personal"),"personal");
++        let a=r1r2_agent(&db,&locked,"Protected");let b=r1r2_agent(&db,&personal,"Personal");let ids=vec![a.agent_uuid.clone(),b.agent_uuid.clone()];let scan=r1r2_scan(&db,&ops,&ids,&base);
++        let protected=scan.observations.iter().find(|o|o.slug=="locked").unwrap();let open=scan.observations.iter().find(|o|o.slug=="personal").unwrap();let protected_key=protected.locations[0].physical_key.clone();let open_key=open.locations[0].physical_key.clone();let bytes=fs::read(locked.join("locked/SKILL.md")).unwrap();
++        let out=if action=="adopt" {
++            let mut items=vec![protected,open].into_iter().map(|o|ScanAdoptItemInput{candidate_id:o.candidate_id.clone(),action:"import".into(),allow_sensitive:false}).collect::<Vec<_>>();if reverse{items.reverse();}
++            scan_adopt(&db,&ops,ScanAdoptRequest{run_uuid:scan.run_uuid.clone(),group_uuid:None,items}).unwrap()
++        } else if action=="install" {
++            let s=skill(&db,t.path());let mut targets=ids.iter().map(|id|InstallTargetSpec{agent_uuid:id.clone(),scope:"Global".into(),project_path:None}).collect::<Vec<_>>();if reverse{targets.reverse();}
++            let out=install_apply(&db,&ops,InstallApplyRequest{skill_uuids:vec![s.skill_uuid],targets,plan_id:None},None).unwrap();assert!(personal.join("qa-skill/SKILL.md").is_file());assert!(!locked.join("qa-skill").exists());out
++        } else {
++            scan_adopt(&db,&ops,ScanAdoptRequest{run_uuid:scan.run_uuid.clone(),group_uuid:None,items:vec![ScanAdoptItemInput{candidate_id:open.candidate_id.clone(),action:"import".into(),allow_sensitive:false}]}).unwrap();
++            if action=="uninstall" {let mut targets=vec![protected_key.clone(),open_key.clone()].into_iter().map(|key|UninstallTargetInput{physical_key:key,confirm_unmanaged:false}).collect::<Vec<_>>();if reverse{targets.reverse();}let out=uninstall_apply(&db,&ops,targets).unwrap();assert!(!personal.join("personal").exists());out}
++            else {let owner=fetch_skills_by_state(&db,"active").unwrap().remove(0);let draft=editor_open(&db,&owner.skill_uuid).unwrap();editor_commit(&db,&owner.skill_uuid,"---\nname: personal\ndescription: QA\n---\nupdated body\n",&draft.base_hash,false).unwrap();let mut targets=vec![protected_key.clone(),open_key.clone()].into_iter().map(|key|UpdateConflictTargetInput{physical_key:key,skill_uuid:owner.skill_uuid.clone(),confirm_unmanaged_overwrite:false}).collect::<Vec<_>>();if reverse{targets.reverse();}let out=update_conflict_apply(&db,&ops,UpdateConflictApplyRequest{targets}).unwrap();assert!(fs::read_to_string(personal.join("personal/SKILL.md")).unwrap().contains("updated body"));out}
++        };
++        assert_eq!(out.ok_count,1,"{action} reverse={reverse}");assert_eq!(out.skipped_count,1,"{action}");assert_eq!(fs::read(locked.join("locked/SKILL.md")).unwrap(),bytes);assert_integrity(&db);
++    }}
++}
++
++#[test]
++fn r1r2_hermes_categories_keep_parent_context() {
++    let (t,db)=fixture();db.conn.lock().unwrap().execute("DELETE FROM agents",[]).unwrap();let base=t.path().canonicalize().unwrap();
++    let root=base.join(".hermes/skills");let target=root.join("web/.claude/plugins/demo");package(&target,"demo");
++    let agent=r1r2_agent(&db,&root,"QA Hermes");db.conn.lock().unwrap().execute("UPDATE agents SET adapter_key='hermes' WHERE agent_uuid=?1",[&agent.agent_uuid]).unwrap();
++    let ops=OperationManager::new();let scan=r1r2_scan(&db,&ops,&[agent.agent_uuid],&base);let observed=scan.observations.iter().find(|o|o.slug=="demo").unwrap();
++    assert_eq!(observed.locations[0].ownership,"unmanaged");assert!(observed.has_writable);
++    let key=observed.locations[0].physical_key.clone();
++    let preview=super::linked_sources::preview(&db,&ops,super::linked_sources::SourceRequest{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),physical_key:key.clone(),action:"adopt".into(),source_entry_id:None,skill_uuid:None}).unwrap();assert!(preview.can_adopt);
++    let adopted=scan_adopt(&db,&ops,ScanAdoptRequest{run_uuid:scan.run_uuid,group_uuid:None,items:vec![ScanAdoptItemInput{candidate_id:observed.candidate_id.clone(),action:"import".into(),allow_sensitive:false}]}).unwrap();assert_eq!(adopted.ok_count,1);
++    let c=db.conn.lock().unwrap();assert!(!super::source_policy::mutation_protected(&c,&key,&target,"adopted").unwrap());drop(c);assert_integrity(&db);
++}
+--- a/src-tauri/src/services/cloud_sync.rs
++++ b/src-tauri/src/services/cloud_sync.rs
+@@ -934,8 +934,8 @@
+     Ok((epoch,files,revs))
+ }
+ 
+-async fn remote_checkpoint(db: &Database, drive: &FolderClient, number: i64, epoch_id: &str, before: &[CloudRevisionDoc], own_op: Option<&str>) -> AppResult<()> {
+-    let (epoch,_,current) = verified_remote(db,drive).await?;
++async fn remote_checkpoint(db: &Database, drive: &FolderClient, number: i64, epoch_id: &str, before: &[CloudRevisionDoc], own_op: Option<&str>) -> AppResult<Vec<String>> {
++    let (epoch,files,current) = verified_remote(db,drive).await?;
+     if epoch.number != number || epoch.uuid != epoch_id {
+         return Err(AppError::revision_mismatch("Kho đã được đặt lại. Hãy đối chiếu lại."));
+     }
+@@ -956,7 +956,15 @@
+             return Err(AppError::revision_mismatch("Không áp dụng revision lùi hơn phiên bản đã xác nhận."));
+         }
+     }
+-    Ok(())
++    let mut required:HashSet<String>=current.iter().map(|r|format!("rev-{}.json",r.op_uuid)).collect();
++    for rev in &current {
++        for hash in rev.manifest.skills.values().filter(|s|s.state!="purged").filter_map(|s|s.package_hash.as_deref()) {
++            required.insert(format!("pkg-{hash}.zip"));
++        }
++    }
++    if epoch.number>1 {required.insert(format!("reset-{}.json",epoch.number));}
++    // Reuse this verified checkpoint; unreferenced packages are not publication prerequisites.
++    Ok(files.into_iter().filter(|f|required.contains(&f.name)).map(|f|f.id).collect())
+ }
+ 
+ fn includes_acknowledged(db:&Database,store:&str,number:i64,epoch_id:&str,op:&str,revs:&[CloudRevisionDoc])->AppResult<bool> {
+@@ -1993,7 +2001,7 @@
+             "Phiên bản hoặc dấu đặt lại kho đồng bộ đã thay đổi.",
+         ));
+     }
+-    remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,Some(&op_uuid)).await?;
++    let required=remote_checkpoint(db,&drive,highest_remote_epoch,&epoch_uuid,&remote_revs,Some(&op_uuid)).await?;
+     finish_publication(
+         db,
+         &sub,
+@@ -2016,7 +2024,7 @@
+         )?;
+     }
+     drop(_publication);
+-    let upload_result=drive.all_uploaded_in_epoch(highest_remote_epoch,&epoch_uuid).await;
++    let upload_result=drive.all_uploaded_in_epoch(highest_remote_epoch,&epoch_uuid,&required).await;
+     #[cfg(test)] run_upload_hook(db,ops);
+     if upload_result.as_ref().is_err_and(|e|e.code=="CANCELLED") {return Err(AppError::cancelled());}
+     let uploaded=upload_result.unwrap_or(false);
+--- a/src-tauri/src/services/folder_store.rs
++++ b/src-tauri/src/services/folder_store.rs
+@@ -128,6 +128,21 @@
+         }
+     }
+     Ok(path)
++}
++
++fn upload_epoch_error(error:AppError)->AppError {if error.code=="REVISION_MISMATCH"{AppError::cancelled()}else{error}}
++
++#[cfg(test)]
++pub(super) mod upload_test_hooks {
++    use std::{collections::HashMap,path::{Path,PathBuf},sync::{Arc,Mutex,OnceLock}};
++    type Hook=Arc<dyn Fn(&str,&Path)+Send+Sync>;
++    static HOOKS:OnceLock<Mutex<HashMap<PathBuf,Hook>>>=OnceLock::new();
++    pub struct Guard(PathBuf);
++    impl Drop for Guard {fn drop(&mut self){HOOKS.get_or_init(Default::default).lock().unwrap().remove(&self.0);}}
++    pub fn install(root:&Path,hook:impl Fn(&str,&Path)+Send+Sync+'static)->Guard {
++        HOOKS.get_or_init(Default::default).lock().unwrap().insert(root.to_owned(),Arc::new(hook));Guard(root.to_owned())
++    }
++    pub fn run(root:&Path,phase:&str,path:&Path) {let hook=HOOKS.get_or_init(Default::default).lock().unwrap().get(root).cloned();if let Some(hook)=hook{hook(phase,path);}}
+ }
+ 
+ #[cfg(test)]
+@@ -569,30 +584,44 @@
+         .await
+     }
+ 
+-    // Metadata enumeration only. Revision integrity is verified by the sync checkpoint.
+-    fn all_uploaded_with(&self, expected:Option<(i64,&str)>, uploaded:impl Fn(&Path)->AppResult<Option<bool>>)->AppResult<bool> {
+-        let before=self.active_epoch().map_err(|e|if e.code=="REVISION_MISMATCH"{AppError::cancelled()}else{e})?;
++    // Metadata only. The sync checkpoint supplies history/package prerequisites;
++    // the standalone public probe can require only the active genesis/reset marker.
++    fn all_uploaded_with(&self, expected:Option<(i64,&str)>, required:&[String], uploaded:impl Fn(&Path)->AppResult<Option<bool>>)->AppResult<bool> {
++        let before=self.active_epoch().map_err(upload_epoch_error)?;
+         if expected.is_some_and(|e|e!=(before.number,before.uuid.as_str())) {return Err(AppError::cancelled());}
++        let mut required:std::collections::HashSet<_>=required.iter().cloned().collect();
++        required.insert(format!("epochs/{}/revisions/rev-{}.json",before.uuid,before.initial_revision_uuid));
++        if before.number>1 {required.insert(format!("resets/{}.json",before.uuid));}
++        let complete_listing=|files:&[RemoteFileItem]|->AppResult<()> {
++            let present:std::collections::HashSet<_>=files.iter().map(|f|f.id.as_str()).collect();
++            if required.iter().any(|id|!present.contains(id.as_str())) {return Err(native::waiting("Chưa tải đủ tệp của phiên đồng bộ đã xác minh."));}
++            Ok(())
++        };
+         let result=(|| {
++            #[cfg(test)] upload_test_hooks::run(&self.root,"before_list",&self.root);
+             let files=self.list_sync_mode(false)?;
++            complete_listing(&files)?;
+             let mut complete=uploaded(&self.root.join("store.json"))?==Some(true);
+             for item in files {
+-                if uploaded(&owned_path(&self.root,&item.id)?)?!=Some(true) {complete=false;}
+-            }
++                let path=owned_path(&self.root,&item.id)?;
++                if uploaded(&path)?!=Some(true) {complete=false;}
++                #[cfg(test)] upload_test_hooks::run(&self.root,"after_flag",&path);
++            }
++            if complete {complete_listing(&self.list_sync_mode(false)?)?;}
+             Ok(complete)
+         })();
+-        let after=self.active_epoch().map_err(|e|if e.code=="REVISION_MISMATCH"{AppError::cancelled()}else{e})?;
++        let after=self.active_epoch().map_err(upload_epoch_error)?;
+         if (before.number,&before.uuid)!=(after.number,&after.uuid) {return Err(AppError::cancelled());}
+         result
+     }
+ 
+     pub async fn all_uploaded(&self) -> AppResult<bool> {
+-        self.io(|c,_|c.all_uploaded_with(None,native::uploaded)).await
+-    }
+-
+-    pub(super) async fn all_uploaded_in_epoch(&self, epoch:i64, epoch_uuid:&str) -> AppResult<bool> {
+-        let epoch_uuid=epoch_uuid.to_owned();
+-        self.io(move|c,_|c.all_uploaded_with(Some((epoch,&epoch_uuid)),native::uploaded)).await
++        self.io(|c,_|c.all_uploaded_with(None,&[],native::uploaded)).await
++    }
++
++    pub(super) async fn all_uploaded_in_epoch(&self, epoch:i64, epoch_uuid:&str, required:&[String]) -> AppResult<bool> {
++        let epoch_uuid=epoch_uuid.to_owned();let required=required.to_vec();
++        self.io(move|c,_|c.all_uploaded_with(Some((epoch,&epoch_uuid)),&required,native::uploaded)).await
+     }
+ 
+     pub async fn publish_reset(&self, marker: CloudResetMarker) -> AppResult<()> {
+@@ -880,16 +909,54 @@
+         let epoch=client.active_epoch().unwrap();fs::write(client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid)),b"not JSON").unwrap();
+         for mode in ["true","false","error"] {
+             payload_metrics::reset(&client.root);
+-            let result=client.all_uploaded_with(None,|_|match mode {"true"=>Ok(Some(true)),"false"=>Ok(Some(false)),_=>Err(native::waiting("QA upload flag unavailable"))});
++            let result=client.all_uploaded_with(None,&[],|_|match mode {"true"=>Ok(Some(true)),"false"=>Ok(Some(false)),_=>Err(native::waiting("QA upload flag unavailable"))});
+             match mode {"true"=>assert_eq!(result.unwrap(),true),"false"=>assert_eq!(result.unwrap(),false),_=>assert!(result.is_err())}
+             assert_eq!(payload_metrics::take(&client.root),(0,0,0),"{mode}");
+         }
+-        let result=client.all_uploaded_with(None,|_| {db.set_meta("qa-hook","called")?;Ok(Some(true))});assert!(result.unwrap());
+-        assert!(client.all_uploaded_with(Some((epoch.number+1,&epoch.uuid)),|_|Ok(Some(true))).is_err());
+-        let result=client.all_uploaded_with(None,|_| {
++        let result=client.all_uploaded_with(None,&[],|_| {db.set_meta("qa-hook","called")?;Ok(Some(true))});assert!(result.unwrap());
++        assert!(client.all_uploaded_with(Some((epoch.number+1,&epoch.uuid)),&[],|_|Ok(Some(true))).is_err());
++        let result=client.all_uploaded_with(None,&[],|_| {
+             let mut descriptor=client.descriptor.clone();descriptor.store_uuid=Uuid::new_v4().to_string();
+             fs::write(client.root.join("store.json"),serde_json::to_vec(&descriptor)?)?;
+             Err(native::waiting("QA flag read failed during replacement"))
+         });assert_eq!(result.unwrap_err().code,"CANCELLED");
+     }
+ }
++
++#[cfg(test)]
++mod r1r2_readiness_regression {
++    use super::*;
++    #[tokio::test]
++    async fn r1r2_missing_genesis_never_reports_uploaded() {
++        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let client=FolderClient::new(&db,&id).unwrap();let epoch=client.active_epoch().unwrap();
++        fs::remove_file(client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid))).unwrap();
++        assert!(!matches!(client.all_uploaded().await,Ok(true)),"missing genesis must stay waiting");
++    }
++}
++
++#[cfg(test)]
++mod r1r2_metadata_contract {
++    use super::*;
++    #[tokio::test]
++    async fn r1r2_required_subset_flags_and_active_epoch_genesis() {
++        let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();let id=create(&db,parent.to_str().unwrap()).unwrap();let client=FolderClient::new(&db,&id).unwrap();let epoch=client.active_epoch().unwrap();
++        let required=vec![format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid)];
++        let orphan=client.root.join(format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,"e".repeat(64)));fs::write(&orphan,b"unreferenced").unwrap();
++        for mode in ["true","false","none","error"] {
++            payload_metrics::reset(&client.root);
++            let result=client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|match mode{"true"=>Ok(Some(true)),"false"=>Ok(Some(false)),"none"=>Ok(None),_=>Err(native::waiting("QA flag error"))});
++            match mode{"true"=>assert!(result.unwrap()),"false"|"none"=>assert!(!result.unwrap()),_=>assert!(result.is_err())};assert_eq!(payload_metrics::take(&client.root),(0,0,0));
++        }
++        fs::remove_file(orphan).unwrap();assert!(client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|Ok(Some(true))).unwrap());
++        // Additional files are allowed, but cannot substitute for a missing required ID.
++        let extra=client.root.join(format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,Uuid::new_v4()));fs::write(&extra,b"not parsed during transport confirmation").unwrap();
++        assert!(client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|Ok(Some(true))).unwrap());
++        fs::remove_file(client.root.join(&required[0])).unwrap();assert!(client.all_uploaded_with(Some((epoch.number,&epoch.uuid)),&required,|_|Ok(Some(true))).is_err());fs::remove_file(extra).unwrap();
++        // Reset uses the new epoch's genesis, not the descriptor's original genesis.
++        let marker=CloudResetMarker{schema_version:1,dataset_uuid:id,new_epoch:2,epoch_uuid:Uuid::new_v4().to_string(),initial_revision_uuid:Uuid::new_v4().to_string(),reset_at:chrono::Utc::now().to_rfc3339(),device_uuid:Uuid::new_v4().to_string()};
++        // Restore old genesis before publishing reset.
++        let genesis=epoch_genesis(&client.descriptor.store_uuid,1,&epoch.uuid,&epoch.initial_revision_uuid,&marker.device_uuid).unwrap();fs::write(client.root.join(&required[0]),serde_json::to_vec(&genesis).unwrap()).unwrap();
++        client.publish_reset(marker.clone()).await.unwrap();assert!(client.all_uploaded().await.unwrap());
++        fs::remove_file(client.root.join(format!("epochs/{}/revisions/rev-{}.json",marker.epoch_uuid,marker.initial_revision_uuid))).unwrap();assert!(client.all_uploaded().await.is_err());
++    }
++}
+--- a/src-tauri/src/services/folder_tests.rs
++++ b/src-tauri/src/services/folder_tests.rs
+@@ -434,3 +434,30 @@
+         assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+     }
+ }
++
++#[tokio::test]
++async fn r1r2_full_sync_waits_for_missing_checkpoint_files_and_resumes() {
++    use super::folder_store::{payload_metrics as metrics,upload_test_hooks};use std::sync::{Arc,atomic::Ordering};
++    for kind in ["genesis","parent","head","ancestor_package"] {for phase in ["before_list","after_flag"] {
++        let t=tempfile::tempdir().unwrap();let (db,_,client,_,ops,_)=pair(t.path());let s=skill(&db,t.path(),"readiness");sync_first_setup(&db,&ops,"upload_local").await.unwrap();edit(&db,&s.skill_uuid,"second generation");sync_now(&db,&ops).await.unwrap();
++        let epoch=client.active_epoch().unwrap();let (base_revision,local_commit):(String,String)=db.conn.lock().unwrap().query_row("SELECT base_revision_id,last_local_commit_at FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?))).unwrap();
++        let files=client.list_metadata().await.unwrap();let relative=match kind {
++            "genesis"=>format!("epochs/{}/revisions/rev-{}.json",epoch.uuid,epoch.initial_revision_uuid),
++            "head"=>format!("epochs/{}/revisions/rev-{base_revision}.json",epoch.uuid),
++            "parent"=>files.iter().find(|f|f.name.starts_with("rev-") && f.name!=format!("rev-{}.json",epoch.initial_revision_uuid) && f.name!=format!("rev-{base_revision}.json")).unwrap().id.clone(),
++            _=>format!("epochs/{}/packages/pkg-{}.zip",epoch.uuid,s.package_hash),
++        };
++        let missing=client.root.join(relative);let bytes=fs::read(&missing).unwrap();let fired=Arc::new(AtomicBool::new(false));let called=fired.clone();let removed=missing.clone();
++        let hook=upload_test_hooks::install(&client.root,move|at,path| {if at==phase && (phase=="before_list" || path==removed) && !called.swap(true,Ordering::SeqCst) {fs::remove_file(&removed).unwrap();}});
++        metrics::reset(&client.root);let out=sync_now(&db,&ops).await.unwrap();assert_eq!(out.status,"synced");assert!(fired.load(Ordering::SeqCst));
++        assert_eq!(metrics::take(&client.root),(6,3,0),"{kind}/{phase}: upload check must not reread payload");
++        let (state,stamp,ack,commit):(String,Option<String>,String,String)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id,last_local_commit_at FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
++        assert_eq!(state,"waiting_icloud","{kind}/{phase}");assert!(stamp.is_none());assert_eq!(ack,base_revision);assert!(!commit.is_empty());assert!(!local_commit.is_empty());
++        let waiting_evidence=serde_json::json!({"state":state,"uploaded_at":stamp,"revision":ack,"local_commit":commit,"original_revision":base_revision});
++        drop(hook);fs::write(&missing,&bytes).unwrap();metrics::reset(&client.root);sync_now(&db,&ops).await.unwrap();assert_eq!(metrics::take(&client.root),(6,3,0));
++        let (state,stamp,ack):(String,Option<String>,String)=db.conn.lock().unwrap().query_row("SELECT state,last_icloud_upload_at,base_revision_id FROM sync_stores",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();assert_eq!(state,"up_to_date");assert!(stamp.is_some());assert_eq!(ack,base_revision);
++        assert_eq!(client.list_metadata().await.unwrap().iter().filter(|f|f.name.starts_with("rev-")).count(),3);
++        if let Some(dir)=std::env::var_os("SKILLHUB_R1R2_EVIDENCE") {let dir=std::path::PathBuf::from(dir);fs::create_dir_all(&dir).unwrap();fs::write(dir.join(format!("r2-{kind}-{phase}.json")),serde_json::to_vec_pretty(&serde_json::json!({"missing":kind,"phase":phase,"waiting":waiting_evidence,"resumed":{"state":state,"uploaded_at":stamp,"revision":ack},"revision_reads":6,"revision_parses":3,"zip_downloads":0,"revision_count":3})).unwrap()).unwrap();}
++        let c=db.conn.lock().unwrap();assert_eq!(c.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
++    }}
++}
+--- a/src-tauri/src/services/installer.rs
++++ b/src-tauri/src/services/installer.rs
+@@ -334,7 +334,7 @@
+             ("blocked_conflict".to_string(), format!("Nhiều gói khác nội dung cùng dùng thư mục '{}'.", sk.slug))
+         } else {
+             // LIVE DISK PREFLIGHT (Invariant #5, AC105)
+-            let live = evaluate_live_target(&target_dir, &sk.package_hash);
++            let live = evaluate_live_target(&target_dir, &sk.package_hash, root_dir);
+             if live.0 == "install" {
+                 match missing_install(db, &target_dir, &sk.skill_uuid) {
+                     Ok(_) => live,
+@@ -422,9 +422,9 @@
+     })
+ }
+ 
+-fn evaluate_live_target(target_dir: &Path, expected_hash: &str) -> (String, String) {
++fn evaluate_live_target(target_dir: &Path, expected_hash: &str, authorized_root:&Path) -> (String, String) {
+     let (is_protected, _) = is_protected_path(target_dir, false);
+-    if is_protected {
++    if is_protected || super::agents::source_root_namespace(authorized_root,false).0 {
+         return (
+             "blocked_protected".into(),
+             "Thư mục đích là hệ thống hoặc chỉ đọc (protected).".into(),
+@@ -606,7 +606,7 @@
+             if primary.action == "blocked_conflict" {
+                 (primary.action.clone(), primary.reason.clone())
+             } else {
+-                evaluate_live_target(&target_dir, &primary.package_hash)
++                evaluate_live_target(&target_dir, &primary.package_hash, target_dir.parent().unwrap_or_else(||Path::new("/")))
+             };
+ 
+         match live_action.as_str() {
+--- a/src-tauri/src/services/scanner.rs
++++ b/src-tauri/src/services/scanner.rs
+@@ -938,7 +938,9 @@
+             project_uuid: root.project_uuid.clone(), read_only: root.read_only,
+             entry_path: Some(child_path.clone()), target_path: resolved.clone(), is_symlink,
+         };
+-        let (is_protected, loc_type_detected) = is_protected_path(&canonical_target, root.read_only);
++        let namespace=root.namespace_for(&child_path).unwrap_or((true,"system"));
++        let live=is_protected_path(&canonical_target,false);
++        let (is_protected,loc_type_detected)=if namespace.0 {namespace}else{live};
+         let is_protected = is_protected || is_symlink;
+         let location_type = if is_symlink {
+             "symlink".to_string()
+@@ -1178,7 +1180,7 @@
+         let mismatch=binding.read_only!=root.read_only || locations.get(&(binding.candidate_id.as_str(),binding.physical_key.as_str())).is_some_and(|loc| {
+             if loc.location_type=="symlink" || root.read_only {return false;}
+             let old=matches!(loc.location_type.as_str(),"plugin"|"enterprise"|"bundled");
+-            old!=super::agents::source_namespace(Path::new(&loc.path),false).0
++            old!=root.namespace_for(Path::new(&loc.path)).map(|r|r.0).unwrap_or_else(||super::agents::source_namespace(Path::new(&loc.path),false).0)
+         });
+         if mismatch {changed.insert(identity);}
+     }
+--- a/src-tauri/src/services/source_registry.rs
++++ b/src-tauri/src/services/source_registry.rs
+@@ -250,8 +250,8 @@
+     Ok(())
+ }
+ 
+-fn entry_protects(source: &SourceBinding, target: &Path) -> bool {
+-    if !source.is_symlink && !source.read_only {
++fn entry_protects(source: &SourceBinding, target: &Path, root_protected:bool) -> bool {
++    if !source.is_symlink && !source.read_only && !root_protected {
+         return false;
+     }
+     let Some(entry) = &source.entry_path else {
+@@ -309,6 +309,7 @@
+ }
+ 
+ pub(crate) fn protection_reason(conn: &Connection, target: &Path) -> AppResult<Option<String>> {
++    let roots=authorized_roots(conn,None,true)?;
+     for record in view(conn)?.into_values() {
+         if record.version != 1
+             && (target.parent() == Some(record.root.root_path.as_path())
+@@ -320,7 +321,11 @@
+         {
+             return Ok(Some(format!("Metadata nguồn tại '{}' chưa hợp lệ. Hãy quét lại root này trước khi thay đổi bản cài.",record.root.root_path.display())));
+         }
+-        if let Some(source) = record.entries.iter().find(|s| entry_protects(s, target)) {
++        // Prefer the actual resolved context, including inherited category roots.
++        // A removed root retains namespace protection from its historical identity.
++        let root_protected=roots.iter().find(|r|RootIdentity::from(*r)==record.root)
++            .map(|r|r.read_only).unwrap_or_else(||super::agents::source_root_namespace(&record.root.root_path,false).0);
++        if let Some(source) = record.entries.iter().find(|s| entry_protects(s, target,root_protected)) {
+             return Ok(Some(format!("Bản cài được bảo vệ bởi nguồn chỉ đọc/liên kết '{}'. Hãy kiểm tra nguồn và quét lại root '{}'.",
+                 source.entry_path.as_deref().unwrap_or(&source.root_path).display(),source.root_path.display())));
+         }

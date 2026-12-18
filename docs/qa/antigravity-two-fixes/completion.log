@@ -1,0 +1,47 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.20s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 39 tests
+test services::completion_tests::completion_cache_v1_legacy_and_bad_payload ... ok
+test services::completion_tests::completion_external_symlink_is_visible_without_content ... ok
+test services::completion_tests::completion_delete_autolinked_orphan_and_reject_unsupported_project ... ok
+test services::completion_tests::completion_late_library_edit_and_failed_draft_keep_existing_data ... ok
+test services::completion_tests::completion_sensitive_batch_and_late_secret_never_publish ... ok
+test services::completion_tests::completion_replace_preserves_metadata_and_rolls_back_fts_failure ... ok
+test services::completion_tests::followup_late_scan_cannot_replace_newer_registry_or_clear_error ... ok
+test services::completion_tests::followup_missing_direct_install_retains_reinstall_relationships ... ok
+test services::completion_tests::completion_symlink_aliases_cache_revoke_and_inspection_boundary ... ok
+test services::completion_tests::followup_failed_root_warning_survives_other_agent_scan ... ok
+test services::completion_tests::followup_multiple_bindings_and_removed_root_keep_correct_consumer_state ... ok
+test services::completion_tests::followup_scan_reconciliation_failure_rolls_back_linked_data ... ok
+test services::completion_tests::followup_corrupt_registry_is_local_and_explicit_rescan_recovers ... ok
+test services::completion_tests::followup_cancelled_root_and_legacy_error_replay_remain_local ... ok
+test services::completion_tests::followup_unreadable_child_keeps_failure_local_to_its_physical_target ... ok
+test services::completion_tests::followup_removed_alias_reconciles_consumers_without_poisoning_direct_target ... ok
+test services::completion_tests::postreview_empty_or_legacy_checkpoint_cannot_clear_global_warning ... ok
+test services::completion_tests::postreview_unscoped_warning_write_is_atomic ... ok
+test services::completion_tests::completion_stale_trash_and_purge_cannot_be_adopted ... ok
+test services::completion_tests::followup_registry_survives_uninstalling_old_target_and_deleting_alias_agent ... ok
+test services::completion_tests::review_fix_acl_denial_and_swapped_skill_md_hide_cached_content ... ok
+test services::completion_tests::followup_retargeted_alias_blocks_update_and_uninstall_of_new_target ... ok
+test services::completion_tests::postreview_historical_direct_and_ambiguous_consumers_keep_unknown_intent ... ok
+test services::completion_tests::postreview_consumer_reconciliation_preserves_other_projects_and_failed_roots ... ok
+test services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery ... ok
+test services::completion_tests::review_fix_invalidated_latest_never_falls_back ... ok
+test services::completion_tests::review_fix_corrupt_policy_blocks_only_its_installation ... ok
+test services::completion_tests::postreview_removed_root_does_not_keep_phantom_consumer ... ok
+test services::completion_tests::review_fix_effective_read_permission_for_v1_and_v2_cache ... ok
+test services::completion_tests::review_fix_alias_agent_deletion_update_and_policy_migration ... ok
+test services::completion_tests::review_fix_historical_invalidation_and_empty_roots_have_precise_scope ... ok
+test services::completion_tests::review_fix_policy_write_failure_rolls_back_swap_and_relationships ... ok
+test services::completion_tests::review_fix_legacy_missing_bindings_keep_consumer_source_context ... ok
+test services::completion_tests::review_fix_v1_source_history_can_be_rescanned_and_preserves_grant ... ok
+test services::completion_tests::review_fix_partial_scan_retains_alias_protection_and_grant ... ok
+test services::completion_tests::review_fix_legacy_lost_grant_is_not_inferred_from_owner ... ok
+test services::completion_tests::review_fix_scoped_rescan_preserves_independent_import_and_watcher_warning ... ok
+test services::completion_tests::postreview_rescan_checkpoint_preserves_new_causes_and_configuration_changes ... ok
+test services::completion_tests::completion_long_draft_roundtrip ... ok
+
+test result: ok. 39 passed; 0 failed; 0 ignored; 0 measured; 204 filtered out; finished in 3.76s
+

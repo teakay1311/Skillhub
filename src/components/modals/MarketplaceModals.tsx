@@ -30,6 +30,7 @@ import type { ModalContentResult } from './CoreModals';
 export function useMarketplaceModalContent(m: ModalType): ModalContentResult | null {
   const {
     state: s,
+    getRawState,
     update,
     runBackend,
     nav,
@@ -279,11 +280,15 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
           if (added) openModal('mpRepos');
         } else {
           if (s.productionMode) {
-            void runBackend(() => tauriBackend.marketplaceInspectUrl(d.url || ''), {
+            const submittedUrl=d.url || '', workspace=s.backendMeta?.workspaceUuid, root=s.library;
+            let progress:typeof d | undefined;
+            const owns=()=>{const now=getRawState();return now.modal==='progress' && now.draft===progress && now.backendMeta?.workspaceUuid===workspace && now.library===root;};
+            void runBackend(() => {progress=getRawState().draft;return tauriBackend.marketplaceInspectUrl(submittedUrl);}, {
               progressTitle: 'Đang kiểm tra URL GitHub',
               progressMsg: 'Xác định nhánh, commit và tệp SKILL.md từ GitHub.',
               refresh: false,
               onSuccess: (entry) => {
+                if(!owns()) return;
                 update((st) => {
                   const mapped = {
                     key: entry.key,
@@ -316,10 +321,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
                 });
               },
               onError: (err) => {
-                update((st) => {
-                  st.modal = 'mpUrl';
-                  st.draft.err = err.message;
-                });
+                if(owns()) openModal('mpUrl',{url:submittedUrl,err:err.message});
               },
             });
             return;

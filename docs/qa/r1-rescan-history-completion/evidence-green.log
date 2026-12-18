@@ -1,0 +1,18 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+error: unexpected closing delimiter: `}`
+   --> src/services/source_registry.rs:389:5
+    |
+379 |             match root_aliases(&record.root.root_path, target) {
+    |                                                                - the nearest open delimiter
+380 |                 Some(true) => return Some(format!("Root '{}' còn liên kết tới bản cài. Hãy kiểm tra nguồn và quét lại root này.",record.root.root_path.display()))),
+    |                                                                                                                                                                   - missing open `(` for this delimiter
+...
+383 |                 {
+    |                 - the nearest open delimiter
+384 |                     return Some(format!("Chưa xác minh được nguồn tại '{}'. Hãy kiểm tra quyền đọc và quét lại root này.",record.root.root_path.display())))
+    |                                                                                                                                                            - missing open `(` for this delimiter
+...
+389 |     }
+    |     ^ unexpected closing delimiter
+
+error: could not compile `skill-manager` (lib test) due to 1 previous error

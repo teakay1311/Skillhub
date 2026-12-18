@@ -1,0 +1,27 @@
+{
+  "before": [
+    "eaca5733-43cf-896e-9407-481e5bd6629f",
+    0
+  ],
+  "mode": "orphan_false",
+  "orphan_reader_calls_during_internal": 0,
+  "reads_parses_zip": [
+    4,
+    2,
+    0
+  ],
+  "resumed": [
+    "up_to_date",
+    "2026-12-18T10:07:08.998838+00:00",
+    "eaca5733-43cf-896e-9407-481e5bd6629f",
+    0
+  ],
+  "revision_count": 2,
+  "state": [
+    "up_to_date",
+    "2026-12-18T10:07:08.921206+00:00",
+    "eaca5733-43cf-896e-9407-481e5bd6629f",
+    "2026-12-18T10:07:08.902405+00:00",
+    0
+  ]
+}

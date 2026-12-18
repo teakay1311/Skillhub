@@ -39,6 +39,7 @@ export interface ModalContentResult {
 export function useCoreModalContent(m: ModalType): ModalContentResult | null {
   const {
     state: s,
+    getRawState,
     update,
     runBackend,
     inspectImport,
@@ -61,6 +62,9 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
   const pickDirRef = useRef<HTMLInputElement>(null);
 
   const d = s.draft;
+  const workspace=s.backendMeta?.workspaceUuid, root=s.library;
+  const pickerCurrent=()=>{const now=getRawState();return now.draft===d && now.modal===m && now.backendMeta?.workspaceUuid===workspace && now.library===root;};
+  const pickerError=(error:unknown)=>{if(pickerCurrent()) update(st=>{st.draft.err=error instanceof Error?error.message:'Không thể chọn tệp hoặc thư mục. Hãy thử lại.';});};
   const groupId = (name: string) => groupUuidForName(s.backendMeta, name);
   const sameWorkspace = Boolean(d.workspaceUuid && d.workspaceUuid === s.backendMeta?.workspaceUuid);
   const original = s.backendMeta?.groupsByUuid?.[d.originalGroupUuid];
@@ -842,13 +846,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
                     ? tauriBackend.saveZipDialog('skills-export.zip', 'Lưu gói xuất Skill')
                     : tauriBackend.pickDirectory('Chọn thư mục xuất Skill');
                 void picker.then((picked) => {
+                  if (!pickerCurrent()) return;
                   if (typeof picked === 'string' && picked) {
                     update((st) => {
                       st.draft.location = picked;
                       st.draft.err = '';
                     });
                   }
-                });
+                }).catch(pickerError);
               }}
             />
           ) : null}
@@ -894,6 +899,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
 
   if (m === 'install') {
     const targets: string[] = d.targets || [];
+    const readinessLabel=s.productionMode && d.scope==='Project' ? 'Kiểm tra đích khi xem trước' : 'Sẵn sàng';
     if (d.stage === 'review') {
       if (s.productionMode && d.livePlan) {
         const livePlan = d.livePlan as InstallPlanDto;
@@ -1068,8 +1074,8 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               key={a.n}
               label={a.n}
               checked={targets.includes(a.n)}
-              extra={canInstallAgent(s,a) ? 'Sẵn sàng' : 'Cần cấu hình'}
-              disabled={!canInstallAgent(s,a)}
+              extra={canInstallAgent(s,a,d.scope || 'Global') ? readinessLabel : 'Cần cấu hình'}
+              disabled={!canInstallAgent(s,a,d.scope || 'Global')}
               onChange={() =>
                 update((st) => {
                   const cur: string[] = st.draft.targets || [];
@@ -1090,6 +1096,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               onClick={() =>
                 update((st) => {
                   st.draft.scope = 'Global';
+                  st.draft.targets=(st.draft.targets || []).filter((name:string)=>st.agents.some(a=>a.n===name && canInstallAgent(st,a,'Global')));
                 })
               }
             />
@@ -1099,6 +1106,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               onClick={() =>
                 update((st) => {
                   st.draft.scope = 'Project';
+                  st.draft.targets=(st.draft.targets || []).filter((name:string)=>st.agents.some(a=>a.n===name && canInstallAgent(st,a,'Project')));
                 })
               }
             />
@@ -1122,13 +1130,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
                   icon="folder"
                   onClick={() => {
                     void tauriBackend.pickDirectory('Chọn thư mục Project').then((picked) => {
+                  if (!pickerCurrent()) return;
                       if (typeof picked === 'string' && picked) {
                         update((st) => {
                           st.draft.project = picked;
                           st.draft.err = '';
                         });
                       }
-                    });
+                    }).catch(pickerError);
                   }}
                 />
               ) : null}
@@ -1147,7 +1156,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
       foot: footer(
         'Tiếp tục',
         () => {
-          if (!targets.length) {
+          if (!targets.length || targets.some((name:string)=>!s.agents.some(a=>a.n===name && canInstallAgent(s,a,d.scope || 'Global')))) {
             update((st) => {
               st.draft.err = 'Chọn ít nhất một Agent sẵn sàng.';
             });
@@ -1542,13 +1551,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               icon="folder"
               onClick={() => {
                 void tauriBackend.pickDirectory('Chọn thư mục Global của AI Agent').then((picked) => {
+                  if (!pickerCurrent()) return;
                   if (typeof picked === 'string' && picked) {
                     update((st) => {
                       st.draft.path = picked;
                       st.draft.err = '';
                     });
                   }
-                });
+                }).catch(pickerError);
               }}
             />
           ) : null}
@@ -1686,13 +1696,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               icon="folder"
               onClick={() => {
                 void tauriBackend.pickDirectory('Chọn thư mục lưu trữ thư viện').then((picked) => {
+                  if (!pickerCurrent()) return;
                   if (typeof picked === 'string' && picked) {
                     update((st) => {
                       st.draft.path = picked;
                       st.draft.err = '';
                     });
                   }
-                });
+                }).catch(pickerError);
               }}
             />
           ) : null}
@@ -1776,13 +1787,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               icon="folder"
               onClick={() => {
                 void tauriBackend.pickDirectory('Chọn thư mục lưu bản sao lưu').then((picked) => {
+                  if (!pickerCurrent()) return;
                   if (typeof picked === 'string' && picked) {
                     update((st) => {
                       st.draft.location = picked;
                       st.draft.err = '';
                     });
                   }
-                });
+                }).catch(pickerError);
               }}
             />
           ) : null}
@@ -1845,13 +1857,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
               onClick={() => {
                 if (s.productionMode) {
                   void tauriBackend.pickBackupFile().then((picked) => {
+                  if (!pickerCurrent()) return;
                     if (typeof picked === 'string' && picked) {
                       update((st) => {
                         st.draft.file = picked;
                         st.draft.stage = 'review';
                       });
                     }
-                  });
+                  }).catch(pickerError);
                 } else {
                   update((st) => {
                     st.draft.file = 'skill-manager-backup.zip';
@@ -2062,13 +2075,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
             label="Xuất nhật ký"
             onClick={() => {
               void tauriBackend.saveLogDialog().then((dest) => {
+                if (!pickerCurrent()) return;
                 if (dest) {
                   void runBackend(() => tauriBackend.logsExport(dest), {
                     refresh: false,
                     toast: `Đã xuất nhật ký tại ${dest}.`,
                   });
                 }
-              });
+              }).catch(pickerError);
             }}
           />
           {doneBtn}

@@ -1,0 +1,22 @@
+
+> skill-manager@0.1.5 test
+> vitest run
+
+
+ RUN  v3.2.7 /Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub
+
+ ✓ tests/discovery-links.test.ts (4 tests) 9ms
+ ✓ tests/catalog-refresh.test.tsx (9 tests) 14ms
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 22ms
+ ✓ tests/review-completion.test.tsx (5 tests) 29ms
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 28ms
+ ✓ tests/state-bridge.test.ts (28 tests) 28ms
+ ✓ tests/fixes-regressions.test.tsx (2 tests) 68ms
+ ✓ tests/domain.test.ts (12 tests) 72ms
+ ✓ tests/parity-175.test.tsx (3 tests) 404ms
+
+ Test Files  9 passed (9)
+      Tests  92 passed (92)
+   Start at  16:14:32
+   Duration  1.21s (transform 853ms, setup 0ms, collect 2.91s, tests 674ms, environment 1ms, prepare 565ms)
+

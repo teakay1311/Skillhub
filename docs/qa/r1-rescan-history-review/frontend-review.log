@@ -1,0 +1,14 @@
+
+> skill-manager@0.1.5 test
+> vitest run --reporter=dot
+
+
+ RUN  v3.2.7 /Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub
+
+····························································································
+
+ Test Files  9 passed (9)
+      Tests  92 passed (92)
+   Start at  17:13:23
+   Duration  1.27s (transform 809ms, setup 0ms, collect 2.76s, tests 724ms, environment 1ms, prepare 892ms)
+

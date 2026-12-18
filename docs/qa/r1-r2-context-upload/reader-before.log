@@ -1,0 +1,15 @@
+    Finished `release` profile [optimized] target(s) in 0.62s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/release/deps/skill_manager_lib-e7ee41d80c7fc8d3)
+
+running 1 test
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+READER_429_448_2109 samples_ms=[224.952709, 229.715917, 229.839291, 231.600708, 234.208959] p95_ms=234.208959
+test services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 242 filtered out; finished in 2.30s
+

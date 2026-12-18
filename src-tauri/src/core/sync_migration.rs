@@ -7,6 +7,9 @@ use std::path::{Path, PathBuf};
 use uuid::Uuid;
 use walkdir::WalkDir;
 
+#[cfg(test)]
+thread_local! {static BEFORE_ROOT_GATE:std::cell::RefCell<Option<Box<dyn FnOnce(&Path)>>> = std::cell::RefCell::new(None);}
+
 fn recovery_copy(root: &Path) -> AppResult<PathBuf> {
     let parent = root
         .parent()
@@ -76,32 +79,36 @@ pub fn migrate_if_needed(root: &Path) -> AppResult<()> {
     if !db_path.is_file() {
         return Ok(());
     }
-    let mut conn = Connection::open(&db_path)?;
+    let conn = Connection::open(&db_path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     let exists: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta')",
         [],
         |r| r.get(0),
     )?;
-    if !exists {
-        return Ok(());
-    }
-    let version: Option<String> = conn
-        .query_row(
-            "SELECT value FROM app_meta WHERE key='schema_version'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
+    let version:Option<String>=if exists {conn.query_row("SELECT value FROM app_meta WHERE key='schema_version'",[],|r|r.get(0)).optional()?}else{None};
     match version.as_deref() {
         Some("2") => return Ok(()),
-        Some("1") => {}
+        Some("1") | None => {}
         _ => {
             return Err(AppError::validation(
                 "Phiên bản kho không được hỗ trợ; chưa thay đổi dữ liệu.",
             ))
         }
     }
+    drop(conn);
+    #[cfg(test)] BEFORE_ROOT_GATE.with(|slot|{let hook=slot.borrow_mut().take();if let Some(hook)=hook{hook(root);}});
     let _root_lock = super::db::storage_gate(root, true)?;
+    let mut conn = Connection::open(&db_path)?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let exists=conn.query_row("SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_meta')",[],|r|r.get::<_,bool>(0))?;
+    let version:Option<String>=if exists {conn.query_row("SELECT value FROM app_meta WHERE key='schema_version'",[],|r|r.get(0)).optional()?}else{None};
+    match version.as_deref() {
+        Some("2")=>return Ok(()),
+        Some("1")=>{},
+        None if super::db::empty_v2_initialization(&conn)?=>return super::db::Database::initialize_connection(&mut conn,root),
+        _=>return Err(AppError::validation("Kho khởi tạo dở chưa thể xác minh. Giữ nguyên dữ liệu.")),
+    }
     let _lifetime_lock = if root.join("staging").is_dir() {
         Some(super::db::storage_gate(&root.join("staging"), true)?)
     } else {
@@ -214,6 +221,14 @@ mod tests {
         )
         .unwrap();
         conn
+    }
+    #[test]
+    fn ag_21_second_migrator_rechecks_version_after_other_process_finishes() {
+        let t=tempfile::tempdir().unwrap();let root=t.path().join("library");drop(v1(&root));
+        BEFORE_ROOT_GATE.with(|slot|*slot.borrow_mut()=Some(Box::new(|root|migrate_if_needed(root).unwrap())));
+        crate::core::db::retry_storage_busy(||migrate_if_needed(&root)).unwrap();
+        let c=Connection::open(root.join("skill_manager.db")).unwrap();assert_eq!(c.query_row("SELECT value FROM app_meta WHERE key='schema_version'",[],|r|r.get::<_,String>(0)).unwrap(),"2");
+        assert_eq!(fs::read_dir(t.path()).unwrap().filter_map(Result::ok).filter(|e|e.file_name().to_string_lossy().starts_with("Skillhub-pre-icloud-")).count(),1);
     }
     #[test]
     fn migration_preserves_linked_rows_and_is_idempotent() {

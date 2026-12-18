@@ -1,0 +1,28 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `release` profile [optimized] target(s) in 28.21s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/release/deps/skill_manager_lib-e7ee41d80c7fc8d3)
+
+running 2 tests
+test services::antigravity_regressions::r1_final_history_reader_12_skills_2_categories_8_scans ... HISTORY_READER_12_2_8 samples_ms=[11.267209000000001, 11.645666, 11.787749999999999, 12.176584, 12.253333] p95_ms=12.253333 bytes=26105
+ok
+test services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings ... SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+READER_429_448_2109 samples_ms=[253.90137499999997, 254.89245799999998, 255.740042, 259.24629100000004, 259.656416] p95_ms=259.656416
+
+thread 'services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings' (3999696) panicked at src/services/system_consistency_tests.rs:404:5:
+assertion failed: samples[4] <= 250.0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 266 filtered out; finished in 2.57s
+
+error: test failed, to rerun pass `--lib`

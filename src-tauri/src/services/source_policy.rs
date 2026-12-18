@@ -1,5 +1,5 @@
 //! Local installation grants outlive scan snapshots; source protection never grants ownership.
-use super::agents::{authorized_roots, is_protected_path, AgentRootSpec};
+use super::agents::{authorized_roots, AgentRootSpec};
 use crate::core::{
     error::{AppError, AppResult},
     fs_atomic::{physical_key_for, readable_skill_source},
@@ -113,6 +113,105 @@ impl SourceBinding {
     }
 }
 
+#[cfg(test)]
+pub(crate) mod history_metrics {
+    use rusqlite::Connection;
+    use std::{collections::HashMap,sync::{Mutex,OnceLock}};
+    #[derive(Clone,Copy,Default,Debug,serde::Serialize)]
+    pub struct Counts {pub calls:usize,pub missing:usize,pub walks:usize,pub rows:usize}
+    static COUNTS:OnceLock<Mutex<HashMap<String,Counts>>>=OnceLock::new();
+    pub struct Guard(String);
+    pub fn start(conn:&Connection)->Guard {
+        let key=conn.path().unwrap().to_owned();assert!(COUNTS.get_or_init(Default::default).lock().unwrap().insert(key.clone(),Counts::default()).is_none());Guard(key)
+    }
+    impl Guard {
+        pub fn counts(&self)->Counts {*COUNTS.get_or_init(Default::default).lock().unwrap().get(&self.0).unwrap()}
+        pub fn reset(&self) {*COUNTS.get_or_init(Default::default).lock().unwrap().get_mut(&self.0).unwrap()=Counts::default();}
+    }
+    impl Drop for Guard {fn drop(&mut self){COUNTS.get_or_init(Default::default).lock().unwrap().remove(&self.0);}}
+    pub(super) fn add(conn:&Connection,event:&str,n:usize) {
+        let Some(key)=conn.path() else{return};let mut map=COUNTS.get_or_init(Default::default).lock().unwrap();let Some(c)=map.get_mut(key) else{return};
+        match event {"calls"=>c.calls+=n,"missing"=>c.missing+=n,"walks"=>c.walks+=n,"rows"=>c.rows+=n,_=>unreachable!()}
+    }
+}
+
+/// Namespace evidence for one decision phase. Classification never resolves the DB.
+/// Stored read-only/alias protection and grants remain separate from this index.
+pub(crate) struct ContextIndex {
+    roots: std::collections::BTreeMap<RootIdentity, bool>,
+    paths: std::collections::BTreeMap<PathBuf, bool>,
+}
+impl ContextIndex {
+    pub(crate) fn from_roots(roots:&[AgentRootSpec])->Self {
+        let mut index=Self{roots:Default::default(),paths:Default::default()};
+        for root in roots {index.insert(RootIdentity::from(root),root.read_only);}
+        index
+    }
+    fn insert(&mut self,root:RootIdentity,protected:bool) {
+        self.paths.entry(root.root_path.clone()).and_modify(|p|*p|=protected).or_insert(protected);
+        self.roots.insert(root,protected);
+    }
+    pub(crate) fn root_protected(&self,root:&RootIdentity)->bool {
+        self.paths.get(&root.root_path).copied().unwrap_or(false)
+            || self.roots.get(root).copied().unwrap_or_else(||super::agents::source_root_namespace(&root.root_path,false).0)
+    }
+    pub(crate) fn namespace_protected<'a>(&self,path:&Path,sources:impl IntoIterator<Item=&'a SourceBinding>)->bool {
+        let declared=path.parent().and_then(|p|self.paths.get(p)).copied();
+        if declared==Some(true){return true;}
+        let mut personal=declared==Some(false);
+        for source in sources {
+            if !source.is_symlink && source.entry_path.as_deref()==Some(path) {
+                if source.entry_path.as_deref().and_then(Path::parent)!=Some(source.root_path.as_path()) || self.root_protected(&source.root()) {return true;}
+                personal=true;
+            }
+        }
+        !personal && super::agents::source_namespace(path,false).0
+    }
+    /// History is consulted only for missing contexts, outside the pure classifier.
+    /// No adapter/parent marker exists in v1 bindings: ambiguous history stays blocked.
+    pub(crate) fn with_history(conn:&Connection,roots:&[AgentRootSpec],sources:&[SourceBinding])->AppResult<Self> {
+        #[cfg(test)] history_metrics::add(conn,"calls",1);
+        let mut index=Self::from_roots(roots);
+        let mut missing=sources.iter().map(SourceBinding::root).filter(|r|!index.roots.contains_key(r) && super::agents::source_root_namespace(&r.root_path,false).0)
+            .collect::<std::collections::BTreeSet<_>>();
+        #[cfg(test)] history_metrics::add(conn,"missing",missing.len());
+        if missing.is_empty(){return Ok(index);}
+        #[cfg(test)] history_metrics::add(conn,"walks",1);
+        let mut q=conn.prepare("SELECT agent_uuid FROM agents WHERE adapter_key='hermes' AND json_valid(capabilities_json) AND json_extract(capabilities_json,'$.layout')='categorized'")?;
+        let hermes=q.query_map([],|r|r.get::<_,String>(0))?.collect::<Result<std::collections::HashSet<_>,_>>()?;
+        let mut q=conn.prepare("SELECT run_uuid,counts_json,scope_json FROM scan_runs WHERE status='completed' ORDER BY started_at DESC,rowid DESC")?;
+        for row in q.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))? {
+            let (id,counts,raw)=row?;
+            #[cfg(test)] history_metrics::add(conn,"rows",1);
+            if super::scanner::validated_scan_cache_version(&id,&counts,&raw)!=Some(2){continue;}
+            let scope:serde_json::Value=serde_json::from_str(&raw)?;
+            let Ok(success)=serde_json::from_value::<Vec<RootIdentity>>(scope["successful_roots"].clone()) else{continue};
+            let Ok(recorded)=serde_json::from_value::<Vec<RootIdentity>>(scope["source_roots"].clone()) else{continue};
+            let Ok(bindings)=serde_json::from_value::<Vec<SourceBinding>>(scope["source_bindings"].clone()) else{continue};
+            for root in success.iter().filter(|r|missing.contains(*r)).cloned().collect::<Vec<_>>() {
+                // Only the most recent successful evidence for this identity can establish provenance.
+                missing.remove(&root);
+                if !hermes.contains(&root.agent_uuid) || !root.root_path.is_absolute(){continue;}
+                let mut parents=recorded.iter().filter(|p|p.agent_uuid==root.agent_uuid && p.root_uuid==root.root_uuid
+                    && p.scope==root.scope && p.project_uuid==root.project_uuid && root.root_path!=p.root_path
+                    && root.root_path.starts_with(&p.root_path) && success.contains(p)).collect::<Vec<_>>();
+                parents.sort_by_key(|p|p.root_path.components().count());
+                let Some(parent)=parents.first() else{continue};
+                if parents.iter().any(|p|!p.root_path.starts_with(&parent.root_path)) || super::agents::source_root_namespace(&parent.root_path,false).0 {continue;}
+                let independent=roots.iter().any(|r|r.agent_uuid==root.agent_uuid && r.path==root.root_path)
+                    || conn.query_row("SELECT EXISTS(SELECT 1 FROM scan_roots WHERE canonical_path=?1 AND enabled=1)",[root.root_path.to_string_lossy()],|r|r.get::<_,bool>(0))?;
+                if independent {continue;}
+                let evidence=bindings.iter().filter(|b|b.root()==root).collect::<Vec<_>>();
+                if evidence.is_empty() || evidence.iter().any(|b|b.read_only || b.is_symlink || !b.live()) {continue;}
+                if sources.iter().filter(|b|b.root()==root).any(|b|!evidence.iter().any(|e|e.physical_key==b.physical_key && e.entry_path==b.entry_path && e.target_path==b.target_path)){continue;}
+                index.insert(root,false);
+            }
+            if missing.is_empty(){break;}
+        }
+        Ok(index)
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct InstallationPolicy {
     version: u8,
@@ -130,6 +229,9 @@ fn load(conn: &Connection, key: &str, ownership: &str) -> AppResult<Installation
             |r| r.get(0),
         )
         .optional()?;
+    load_raw(conn,key,ownership,raw)
+}
+fn load_raw(conn:&Connection,key:&str,ownership:&str,raw:Option<String>)->AppResult<InstallationPolicy> {
     if let Some(raw) = raw {
         if let Ok(mut p) = serde_json::from_str::<InstallationPolicy>(&raw) {
             if p.version == 1
@@ -210,9 +312,10 @@ fn save(conn: &Connection, key: &str, policy: &InstallationPolicy) -> AppResult<
     Ok(())
 }
 
-fn role(policy: &InstallationPolicy, path: &Path) -> String {
+fn role(policy: &InstallationPolicy, path: &Path,context:&ContextIndex) -> String {
     if policy.version != 1
-        || is_protected_path(path, false).0
+        || super::agents::live_path_guard(path).0
+        || context.namespace_protected(path,&policy.sources)
         || policy.sources.iter().any(|s| s.protects(path))
         || policy
             .unverified_roots
@@ -235,6 +338,7 @@ pub(crate) fn reconcile(
     previous: &str,
     sources: &[SourceBinding],
     completed_roots: &[RootIdentity],
+    context:&ContextIndex,
 ) -> AppResult<String> {
     let mut policy = load(conn, key, previous)?;
     if policy.version != 1 {
@@ -254,7 +358,7 @@ pub(crate) fn reconcile(
         source.physical_key = key.into();
         policy.sources.push(source);
     }
-    let ownership = role(&policy, path);
+    let ownership = role(&policy, path,context);
     save(conn, key, &policy)?;
     Ok(ownership)
 }
@@ -332,6 +436,7 @@ pub(crate) fn refresh_removed_sources(
     conn: &Connection,
     completed: &[RootIdentity],
     current: &[SourceBinding],
+    context:&ContextIndex,
 ) -> AppResult<()> {
     let mut stmt = conn.prepare("SELECT physical_key,canonical_path,ownership FROM physical_installations WHERE presence!='uninstalled'")?;
     let rows = stmt
@@ -359,7 +464,7 @@ pub(crate) fn refresh_removed_sources(
         if (p.sources.len(), p.unverified_roots.len()) != before {
             conn.execute(
                 "UPDATE physical_installations SET ownership=?1 WHERE physical_key=?2",
-                params![role(&p, Path::new(&path)), key],
+                params![role(&p, Path::new(&path),context), key],
             )?;
             save(conn, &key, &p)?;
         }
@@ -378,8 +483,15 @@ pub(crate) fn mutation_protected(
 }
 
 pub(crate) fn protection_reason(conn: &Connection,key: &str,path: &Path,ownership: &str) -> AppResult<Option<String>> {
-    if let Some(reason)=super::source_registry::protection_reason(conn,path)? {return Ok(Some(reason));}
-    if role(&load(conn, key, ownership)?, path) == "protected" {
+    let roots=authorized_roots(conn,None,true)?;
+    let context=super::source_registry::context_index(conn,&roots)?;
+    // Old classifications cannot loosen a grant until this root is verified again.
+    let requirements=super::scan_cache::current(conn)?;
+    if consumer_roots(conn,key)?.iter().any(|r|super::scan_cache::root_pending(&requirements,r)) {
+        return Ok(Some("Quyền nguồn đã thay đổi. Cần quét lại root trước khi chỉnh sửa.".into()));
+    }
+    if let Some(reason)=super::source_registry::protection_reason_with_context(conn,path,&context)? {return Ok(Some(reason));}
+    if role(&load(conn, key, ownership)?, path,&context) == "protected" {
         return Ok(Some("Bản cài có nguồn chỉ đọc/liên kết hoặc metadata quyền chưa xác minh. Hãy kiểm tra nguồn và quét lại.".into()));
     }
     for root in consumer_roots(conn, key)? {
@@ -473,11 +585,30 @@ pub(crate) fn preserve_context(conn: &Connection, key: &str) -> AppResult<()> {
 
 /// Only source metadata is exported here; grants remain private to each installation.
 pub(crate) fn known_contexts(conn: &Connection) -> AppResult<(Vec<SourceBinding>, Vec<(RootIdentity, PathBuf)>)> {
-    let mut stmt = conn.prepare("SELECT physical_key,canonical_path,ownership FROM physical_installations WHERE presence!='uninstalled'")?;
-    let rows = stmt.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?)))?.collect::<Result<Vec<_>,_>>()?;
+    Ok(context_evidence(conn,false)?.0)
+}
+#[derive(Default)]
+pub(crate) struct SourceProtection {
+    pub paths:std::collections::BTreeSet<PathBuf>,
+    pub entries:std::collections::BTreeMap<PathBuf,(SourceBinding,PathBuf)>,
+}
+/// Reuse the same policy read; projection also needs real blockers, not every empty policy.
+pub(crate) fn context_evidence(conn:&Connection,collect_protection:bool)->AppResult<((Vec<SourceBinding>,Vec<(RootIdentity,PathBuf)>),SourceProtection)> {
+    let mut protected=SourceProtection::default();
+    // Read each policy once with its installation instead of preparing one query per target.
+    let mut stmt=conn.prepare("SELECT p.physical_key,p.canonical_path,p.ownership,m.value FROM physical_installations p
+        LEFT JOIN app_meta m ON m.key='installation_policy_v1:'||p.physical_key WHERE p.presence!='uninstalled'")?;
+    let rows=stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,Option<String>>(3)?)))?.collect::<Result<Vec<_>,_>>()?;
     let mut sources = Vec::new(); let mut unresolved = Vec::new();
-    for (key,path,ownership) in rows {
-        let policy = load(conn, &key, &ownership)?;
+    for (key,path,ownership,raw) in rows {
+        let policy = load_raw(conn,&key,&ownership,raw)?;
+        if collect_protection {
+            if policy.version!=1 {protected.paths.insert(PathBuf::from(&path));}
+            else if let Some(source)=policy.sources.iter().find(|s|s.protects(Path::new(&path))) {
+                protected.paths.insert(PathBuf::from(&path));
+                if let Some(entry)=&source.entry_path {protected.entries.insert(entry.clone(),(source.clone(),PathBuf::from(&path)));}
+            } else if policy.unverified_roots.iter().any(|r|root_aliases_target(&r.root_path,Path::new(&path))) {protected.paths.insert(PathBuf::from(&path));}
+        }
         let unknown = policy.version != 1 || policy.sources.is_empty();
         sources.extend(policy.sources);
         for root in policy.unverified_roots { unresolved.push((root, PathBuf::from(&path))); }
@@ -489,7 +620,7 @@ pub(crate) fn known_contexts(conn: &Connection) -> AppResult<(Vec<SourceBinding>
             }
         }
     }
-    Ok((sources,unresolved))
+    Ok(((sources,unresolved),protected))
 }
 
 pub(crate) fn preserve_agent_scope(conn: &Connection, agent: &str, scope: &str) -> AppResult<()> {
@@ -562,4 +693,29 @@ pub(crate) fn remove_entry(conn:&Connection,key:&str,path:&Path)->AppResult<()> 
     let ownership:String=conn.query_row("SELECT ownership FROM physical_installations WHERE physical_key=?1",[key],|r|r.get(0))?;
     let mut policy=load(conn,key,&ownership)?;
     policy.sources.retain(|s|s.entry_path.as_deref()!=Some(path));save(conn,key,&policy)
+}
+
+/// Detect stored permissions even if the display scan has already been removed.
+pub(crate) fn changed_permission_roots(conn:&Connection,roots:&[AgentRootSpec])->AppResult<std::collections::BTreeSet<RootIdentity>> {
+    let configured:std::collections::BTreeMap<_,_>=roots.iter().map(|r|(RootIdentity::from(r),r)).collect();
+    let context=ContextIndex::from_roots(roots);
+    let mut changed=super::source_registry::changed_permission_roots(conn,roots)?;
+    let mut stmt=conn.prepare("SELECT pi.physical_key,pi.canonical_path,pi.ownership,m.value
+        FROM physical_installations pi JOIN app_meta m ON m.key='installation_policy_v1:'||pi.physical_key
+        WHERE pi.presence!='uninstalled'")?;
+    for row in stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?)))? {
+        let (key,path,ownership,raw)=row?;
+        let Ok(policy)=serde_json::from_str::<InstallationPolicy>(&raw) else{continue};
+        if policy.version!=1 {continue;}
+        // Shared aliases/unknown provenance remain protected by their existing guards.
+        // Only a direct, formerly protected namespace can loosen in this migration.
+        let loosened=ownership=="protected" && policy.unverified_roots.is_empty()
+            && !policy.sources.is_empty() && policy.sources.iter().all(|s|s.physical_key==key && !s.is_symlink && !s.read_only)
+            && !super::agents::live_path_guard(Path::new(&path)).0
+            && !context.namespace_protected(Path::new(&path),&policy.sources);
+        for source in &policy.sources {
+            if configured.get(&source.root()).is_some_and(|r|loosened || r.read_only!=source.read_only) {changed.insert(source.root());}
+        }
+    }
+    Ok(changed)
 }

@@ -1,0 +1,26 @@
+{
+  "categories": 2,
+  "completed_runs": 8,
+  "fast": {
+    "calls": 1,
+    "missing": 0,
+    "rows": 0,
+    "walks": 0
+  },
+  "phases": [
+    {
+      "calls": 1,
+      "missing": 2,
+      "rows": 1,
+      "walks": 1
+    },
+    {
+      "calls": 1,
+      "missing": 2,
+      "rows": 1,
+      "walks": 1
+    }
+  ],
+  "skills": 12,
+  "zero_writes": true
+}

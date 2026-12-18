@@ -400,7 +400,7 @@ async fn server() -> Server {
                     }
                     (
                         200,
-                        serde_json::json!({"sha":"f".repeat(40),"truncated":false,"tree":files})
+                        serde_json::json!({"sha":"f".repeat(40),"truncated":phase==6 && path.contains("recursive=1"),"tree":files})
                             .to_string(),
                     )
                 } else if path.starts_with("/raw/qa/catalog/") && path.ends_with("/SKILL.md") {
@@ -1145,4 +1145,12 @@ async fn system_consistency_all_candidates_replace_filtered_snapshot_at_same_com
     let entries=marketplace_list_entries(&db,"",None,Some("qa/catalog")).unwrap();assert_eq!(entries.len(),566);
     assert_eq!(server.paths.lock().unwrap().iter().filter(|p|p.starts_with("/raw/")).count(),435);
     assert!(!marketplace_list_repos(&db).unwrap().iter().find(|r|r.repo_id==repo.repo_id).unwrap().needs_live_index);integrity(&db);
+}
+
+#[tokio::test]
+async fn ag_16_inspect_truncated_tree_uses_pinned_non_recursive_fallback() {
+    let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let server=server().await;server.phase.store(6,Ordering::SeqCst);
+    let entry=marketplace_inspect_url(&db,"https://github.com/qa/catalog/tree/main/skills/catalog-qa",Some(server.config.clone())).await.unwrap();
+    assert_eq!(entry.commit_sha,"6".repeat(40));assert!(entry.files.contains(&"SKILL.md".into()));
+    let paths=server.paths.lock().unwrap();assert!(paths.iter().any(|p|p==&format!("/repos/qa/catalog/git/trees/{}","6".repeat(40))));
 }

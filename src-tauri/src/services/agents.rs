@@ -235,7 +235,8 @@ pub fn agents_list(db: &Database, probe_cli: bool) -> AppResult<Vec<AgentDto>> {
     drop(stmt);
     drop(conn);
 
-    let readable_agents=authorized_roots(&db.conn.lock().unwrap(),None,true)?.into_iter().filter(|r|fs::read_dir(&r.path).is_ok()).map(|r|r.agent_uuid).collect::<HashSet<_>>();
+    let resolved_roots=authorized_roots(&db.conn.lock().unwrap(),None,true)?;
+    let readable_agents=resolved_roots.iter().filter(|r|fs::read_dir(&r.path).is_ok()).map(|r|r.agent_uuid.clone()).collect::<HashSet<_>>();
     let probes=if probe_cli{cached_cli_probes(false)}else{cli_probe_snapshot()};
     let mut out = Vec::with_capacity(raw_rows.len());
     for (agent_uuid, adapter_key, display_name, global_root, is_custom, _detected, mut version, _ready, caps_json) in raw_rows {
@@ -252,8 +253,10 @@ pub fn agents_list(db: &Database, probe_cli: bool) -> AppResult<Vec<AgentDto>> {
         let skills_readable = readable_agents.contains(&agent_uuid);
         let detected = app_detected || cli_detected;
         // Existing writable directories and creatable parents are independent of installed-app evidence.
-        let install_ready = !is_protected_path(&expanded, false).0
-            && (expanded.is_dir() || expanded.parent().is_some_and(|p| p.is_dir() && !is_protected_path(p, false).0));
+        let primary=canonicalize_best_effort(&expanded);
+        let protected=resolved_roots.iter().filter(|r|r.agent_uuid==agent_uuid && r.scope=="Global" && r.path==primary).any(|r|r.read_only);
+        let install_ready = !protected && !live_path_guard(&primary).0
+            && (primary.is_dir() || primary.parent().is_some_and(|p|p.is_dir() && !live_path_guard(p).0));
         let ready = install_ready;
         let mut evidence: Vec<String> = apps.iter().map(|a|a.path.clone()).collect();
         if cli_detected { evidence.push(format!("CLI: {}", binaries_for_adapter(&adapter_key).join(", "))); }
@@ -602,13 +605,17 @@ pub fn agent_delete(
 pub fn scan_roots_list(db: &Database) -> AppResult<Vec<ScanRootDto>> {
     let conn = db.conn.lock().unwrap();
     let mut stmt = conn.prepare(
-        "SELECT sr.root_uuid, sr.agent_uuid, a.display_name, sr.scope, sr.project_uuid, sr.canonical_path, sr.enabled, sr.permission_state
+        "SELECT sr.root_uuid, sr.agent_uuid, a.display_name, sr.scope, sr.project_uuid, sr.canonical_path, sr.enabled, sr.permission_state, COALESCE(p.canonical_path,'')
          FROM scan_roots sr
          JOIN agents a ON a.agent_uuid = sr.agent_uuid
+         LEFT JOIN projects p ON p.project_uuid=sr.project_uuid
          ORDER BY sr.scope ASC, a.display_name ASC, sr.canonical_path ASC",
     )?;
     let rows = stmt
         .query_map([], |r| {
+            let scope:String=r.get(3)?;let path:String=r.get(5)?;let project:String=r.get(8)?;
+            let canonical=canonicalize_best_effort(Path::new(&path));
+            let denied=scope=="Project" && (project.is_empty() || canonical==Path::new(&project) || !canonical.starts_with(Path::new(&project)));
             Ok(ScanRootDto {
                 root_uuid: r.get(0)?,
                 agent_uuid: r.get(1)?,
@@ -617,7 +624,7 @@ pub fn scan_roots_list(db: &Database) -> AppResult<Vec<ScanRootDto>> {
                 project_uuid: r.get(4)?,
                 canonical_path: r.get(5)?,
                 enabled: r.get::<_, i64>(6)? != 0,
-                permission_state: r.get(7)?,
+                permission_state: if denied {"denied".into()} else {r.get(7)?},
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -928,9 +935,7 @@ pub(crate) fn authorized_roots(
                 || !p.starts_with(Path::new(&proj_path))
                 || p == Path::new(&proj_path))
         {
-            return Err(AppError::validation(
-                "Thư mục quét nằm ngoài Project đã chọn.",
-            ));
+            continue; // Deny this root without revoking independent authorized roots.
         }
         if seen_key.insert((aid.clone(), p.to_string_lossy().to_string())) {
             specs.push(AgentRootSpec {
@@ -948,6 +953,12 @@ pub(crate) fn authorized_roots(
         }
     }
 
+    for root in &mut specs {
+        let (protected,kind)=source_root_namespace(&root.path,root.read_only);
+        root.read_only=protected;
+        if protected {root.location_type=kind.into();}
+    }
+    // Derived categories inherit the declared source context; category names are payload.
     // A categorized adapter authorizes direct parents only; existing entry.parent()==root guards remain intact.
     let mut derived = Vec::new();
     for spec in &specs {
@@ -996,7 +1007,7 @@ pub fn read_codex_disabled_skills(codex_config_override: Option<&Path>) -> HashS
 }
 
 /// Checks if a directory path is considered protected/read-only per §16.2 & §16.3.
-pub fn is_protected_path(path: &Path, explicit_read_only: bool) -> (bool, &'static str) {
+pub(crate) fn source_namespace(path: &Path, explicit_read_only: bool) -> (bool, &'static str) {
     if explicit_read_only {
         return (true, "system");
     }
@@ -1007,15 +1018,60 @@ pub fn is_protected_path(path: &Path, explicit_read_only: bool) -> (bool, &'stat
     {
         return (true, "system");
     }
-    if lower.contains("/plugins/") || lower.contains("/extensions/") {
-        return (true, "plugin");
+    namespace_routes(path).into_iter().next().unwrap_or((false,"personal"))
+}
+
+// Match adjacent route components. .codex/worktrees/.../skills is not .codex/skills.
+fn namespace_routes(path:&Path)->Vec<(bool,&'static str)> {
+    let lower=path.to_string_lossy().to_lowercase();
+    let parts:Vec<_>=lower.split('/').filter(|p|!p.is_empty()).collect();
+    let mut routes=Vec::new();
+    for (i,part) in parts.iter().enumerate() {
+        let namespace=matches!(*part,".claude"|".codex"|".agents"|".gemini"|".hermes")
+            || (*part=="opencode" && i>0 && parts[i-1]==".config");
+        let Some(branch)=parts.get(i+1).filter(|_|namespace) else{continue};
+        match *branch {
+            "skills"=>routes.push((false,"personal")),
+            "plugins"|"extensions"=>routes.push((true,"plugin")),
+            "enterprise"|"managed"=>routes.push((true,"enterprise")),
+            "bundled"|"builtin"=>routes.push((true,"bundled")),
+            _=>{}
+        }
     }
-    if lower.contains("/enterprise/") || lower.contains("/managed/") {
-        return (true, "enterprise");
+    routes
+}
+
+/// A declared root is a source context of its own. Ancestor protected routes win;
+/// unlike a payload path, the declared root may establish a nested Agent source.
+pub(crate) fn source_root_namespace(root:&Path,explicit_read_only:bool)->(bool,&'static str) {
+    let base=source_namespace(root,explicit_read_only);
+    if base.0 {return base;}
+    namespace_routes(root).into_iter().find(|r|r.0).unwrap_or(base)
+}
+
+impl AgentRootSpec {
+    pub(crate) fn namespace_for(&self,entry:&Path)->Option<(bool,&'static str)> {
+        if !entry.starts_with(&self.path) {return None;}
+        if self.scope=="Project" && (self.project_path.is_empty()
+            || self.path==Path::new(&self.project_path)
+            || !self.path.starts_with(Path::new(&self.project_path))) {return None;}
+        // authorized_roots resolves namespace once, before any binding/payload loop.
+        let kind=match self.location_type.as_str(){"plugin"=>"plugin","enterprise"=>"enterprise","bundled"=>"bundled",_=>if self.read_only{"system"}else{"personal"}};
+        Some((self.read_only,kind))
     }
-    if lower.contains("/bundled/") || lower.contains("/builtin/") {
-        return (true, "bundled");
-    }
+}
+
+/// OS permissions remain a live guard, not a persisted source-namespace change.
+pub fn is_protected_path(path:&Path,explicit_read_only:bool)->(bool,&'static str) {
+    let namespace=source_namespace(path,explicit_read_only);
+    if namespace.0 {return namespace;}
+    live_path_guard(path)
+}
+
+/// Live system/OS protection is independent of namespace names inside payloads.
+pub(crate) fn live_path_guard(path:&Path)->(bool,&'static str) {
+    let lower=format!("{}/",path.to_string_lossy().to_lowercase());
+    if lower.starts_with("/library/") || lower.starts_with("/etc/codex/") || lower.starts_with("/private/etc/codex/") {return (true,"system");}
     // Check OS read-only permission on the directory or its parent
     if let Ok(meta) = fs::metadata(path) {
         if meta.permissions().readonly() {

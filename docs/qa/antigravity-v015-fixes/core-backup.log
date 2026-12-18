@@ -1,0 +1,37 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+warning: variable does not need to be mutable
+  --> src/core/sync_migration.rs:79:9
+   |
+79 |     let mut conn = Connection::open(&db_path)?;
+   |         ----^^^^
+   |         |
+   |         help: remove this `mut`
+   |
+   = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `skill-manager` (lib test) generated 1 warning (run `cargo fix --lib -p skill-manager --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.76s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 8 tests
+
+thread 'services::antigravity_regressions::ag_14_personal_names_are_not_protected_roots' (3459853) panicked at src/services/antigravity_regressions.rs:79:9:
+personal path "/private/var/folders/wt/rwss5xtd2wn2zlcfvz_wk5wc0000gn/T/.tmpLOp04v/managed/project/.claude/skills/managed"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::antigravity_regressions::ag_14_personal_names_are_not_protected_roots ... FAILED
+test services::antigravity_regressions::ag_10_failed_initialization_can_reopen_without_deleting_database ... ok
+test services::antigravity_regressions::ag_21_missing_empty_backup_directory_is_recreated_safely ... ok
+test services::antigravity_regressions::ag_06_preview_rejects_leaf_and_parent_symlinks ... ok
+test services::antigravity_regressions::ag_19_metadata_failure_rolls_back_skill_and_search_together ... ok
+test services::antigravity_regressions::ag_15_conflict_restore_limits_unicode_name ... ok
+test services::antigravity_regressions::ag_13_duplicate_scan_candidate_never_creates_two_owners ... ok
+test services::antigravity_regressions::ag_12_restore_preserves_dates_and_monotonic_revision ... ok
+
+failures:
+
+failures:
+    services::antigravity_regressions::ag_14_personal_names_are_not_protected_roots
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 213 filtered out; finished in 1.08s
+
+error: test failed, to rerun pass `--lib`

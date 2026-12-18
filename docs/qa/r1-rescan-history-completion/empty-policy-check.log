@@ -1,0 +1,30 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.45s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 1 test
+R1_EVIDENCE mode=valid projected_protected=false
+R1_EVIDENCE mode=registry_missing projected_protected=false
+R1_EVIDENCE mode=registry_malformed projected_protected=true
+R1_EVIDENCE mode=registry_future projected_protected=true
+R1_EVIDENCE mode=registry_unresolved projected_protected=true
+R1_EVIDENCE mode=registry_read_only projected_protected=true
+R1_EVIDENCE mode=policy_read_only projected_protected=true
+R1_EVIDENCE mode=policy_future projected_protected=true
+R1_EVIDENCE mode=policy_empty projected_protected=true
+
+thread 'services::antigravity_regressions::r1_final_history_projection_preserves_registry_policy_and_unknown_guards' (3988336) panicked at src/services/antigravity_regressions.rs:547:78:
+assertion `left == right` failed: policy_empty
+  left: true
+ right: false
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::antigravity_regressions::r1_final_history_projection_preserves_registry_policy_and_unknown_guards ... FAILED
+
+failures:
+
+failures:
+    services::antigravity_regressions::r1_final_history_projection_preserves_registry_policy_and_unknown_guards
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 267 filtered out; finished in 0.36s
+
+error: test failed, to rerun pass `--lib`

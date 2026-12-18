@@ -1,0 +1,27 @@
+{
+  "before": [
+    "95b9d438-2d12-8c2d-a61b-1009c76b7051",
+    0
+  ],
+  "mode": "orphan_error",
+  "orphan_reader_calls_during_internal": 0,
+  "reads_parses_zip": [
+    4,
+    2,
+    0
+  ],
+  "resumed": [
+    "up_to_date",
+    "2026-12-18T10:07:10.831243+00:00",
+    "95b9d438-2d12-8c2d-a61b-1009c76b7051",
+    0
+  ],
+  "revision_count": 2,
+  "state": [
+    "up_to_date",
+    "2026-12-18T10:07:10.726018+00:00",
+    "95b9d438-2d12-8c2d-a61b-1009c76b7051",
+    "2026-12-18T10:07:10.716885+00:00",
+    0
+  ]
+}

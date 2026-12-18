@@ -1,0 +1,40 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `release` profile [optimized] target(s) in 27.81s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/release/deps/skill_manager_lib-e7ee41d80c7fc8d3)
+
+running 2 tests
+test services::antigravity_regressions::r1_final_history_reader_12_skills_2_categories_8_scans ... R1_PHASE view_ms=0.063917 total_ms=1.4308750000000001 bindings=12
+R1_PHASE view_ms=0.07025 total_ms=1.364458 bindings=12
+R1_PHASE view_ms=0.07212500000000001 total_ms=1.517458 bindings=12
+R1_PHASE view_ms=0.06724999999999999 total_ms=1.3671250000000001 bindings=12
+R1_PHASE view_ms=0.067375 total_ms=1.3327090000000001 bindings=12
+R1_PHASE view_ms=0.07166600000000001 total_ms=1.421 bindings=12
+HISTORY_READER_12_2_8 samples_ms=[10.666749999999999, 10.692791999999999, 10.964958000000001, 11.146291, 11.410667] p95_ms=11.410667 bytes=26105
+ok
+test services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings ... R1_PHASE view_ms=12.388917 total_ms=20.483125 bindings=2109
+SUMMARY bytes=1823890
+R1_PHASE view_ms=12.438625 total_ms=20.469875 bindings=2109
+SUMMARY bytes=1823887
+R1_PHASE view_ms=12.266582999999999 total_ms=20.143125 bindings=2109
+SUMMARY bytes=1823890
+R1_PHASE view_ms=12.124042 total_ms=19.876875 bindings=2109
+SUMMARY bytes=1823890
+R1_PHASE view_ms=12.00475 total_ms=20.156417 bindings=2109
+SUMMARY bytes=1823890
+R1_PHASE view_ms=12.261125 total_ms=19.906167 bindings=2109
+SUMMARY bytes=1823890
+READER_429_448_2109 samples_ms=[245.157959, 246.058583, 246.7425, 246.82725, 251.72424999999998] p95_ms=251.72424999999998
+
+thread 'services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings' (4004993) panicked at src/services/system_consistency_tests.rs:404:5:
+assertion failed: samples[4] <= 250.0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 266 filtered out; finished in 2.50s
+
+error: test failed, to rerun pass `--lib`

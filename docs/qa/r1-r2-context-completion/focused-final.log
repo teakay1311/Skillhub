@@ -1,0 +1,30 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.08s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 8 tests
+REVIEW_READY root_read_only=true agent_install_ready=false
+REVIEW_CUSTOM_ROOT location=.hermes/skills roots_personal=true observed=unmanaged has_writable=true
+test services::antigravity_regressions::residual_agent_readiness_agrees_with_protected_declared_root ... ok
+test services::antigravity_regressions::residual_history_requires_unique_categorized_parent_evidence ... ok
+
+thread 'services::antigravity_regressions::residual_scope_install_restore_keeps_global_blocked_and_project_exact' (3892667) panicked at src/services/antigravity_regressions.rs:491:225:
+called `Result::unwrap()` on an `Err` value: AppError { kind: Validation, code: "VALIDATION_ERROR", title: "Dữ liệu không hợp lệ", message: "Đường dẫn không được để trống.", field: None, retry_after_secs: None, data: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+REVIEW_CUSTOM_ROOT location=custom-personal-skills roots_personal=true observed=unmanaged has_writable=true
+test services::antigravity_regressions::residual_scope_install_restore_keeps_global_blocked_and_project_exact ... FAILED
+REVIEW_ORPHAN required_flags_all_true=true orphan_flag=false result=true
+test services::antigravity_regressions::residual_custom_hermes_context_is_not_replaced_by_payload ... ok
+test services::folder_store::residual_upload_probes::residual_orphan_package_does_not_become_upload_prerequisite ... ok
+test services::antigravity_regressions::residual_custom_source_preview_adopt_edit_update_and_protected_context ... ok
+test services::antigravity_regressions::residual_legacy_context_pending_without_cache_and_transaction_faults ... ok
+test services::folder_tests::residual_full_sync_upload_flags_keep_checkpoint_receipt_and_public_contract ... ok
+
+failures:
+
+failures:
+    services::antigravity_regressions::residual_scope_install_restore_keeps_global_blocked_and_project_exact
+
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 251 filtered out; finished in 2.94s
+
+error: test failed, to rerun pass `--lib`

@@ -1,0 +1,50 @@
+   Compiling objc2-foundation v0.3.2
+   Compiling objc2 v0.6.5
+   Compiling getrandom v0.2.17
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+   Compiling ring v0.17.14
+   Compiling wry v0.58.2
+   Compiling rustls-webpki v0.103.17
+   Compiling rustls v0.23.49
+   Compiling objc2-quartz-core v0.3.2
+   Compiling objc2-uniform-type-identifiers v0.3.2
+   Compiling objc2-app-kit v0.3.2
+   Compiling tokio-rustls v0.26.6
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.12.28
+   Compiling objc2-web-kit v0.3.2
+   Compiling tao v0.38.0
+   Compiling muda v0.22.2
+   Compiling window-vibrancy v0.8.1
+   Compiling rfd v0.18.0
+   Compiling tauri-runtime v2.13.1
+   Compiling tauri-runtime-wry v2.14.0
+   Compiling tauri v2.13.1
+   Compiling tauri-plugin-fs v2.8.0
+   Compiling tauri-plugin-opener v2.7.3
+   Compiling tauri-plugin-dialog v2.9.0
+    Finished `release` profile [optimized] target(s) in 44.59s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/release/deps/skill_manager_lib-e7ee41d80c7fc8d3)
+
+running 1 test
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+SUMMARY bytes=1823890
+READER_429_448_2109 samples_ms=[256.793458, 257.68162500000005, 263.635541, 267.393291, 268.208084] p95_ms=268.208084
+
+thread 'services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings' (3679764) panicked at src/services/system_consistency_tests.rs:404:5:
+assertion failed: samples[4] <= 250.0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings ... FAILED
+
+failures:
+
+failures:
+    services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 242 filtered out; finished in 2.47s
+
+error: test failed, to rerun pass `--lib`

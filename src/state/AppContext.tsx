@@ -1,5 +1,5 @@
 import {qaStart,qaNativeStartup} from '../services/qaPerformance';
-import {canInstallAgent} from '../services/agentCapabilities';
+import {canRestoreAgent} from '../services/agentCapabilities';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type {
@@ -659,7 +659,7 @@ export const AppProvider: React.FC<{
       openModalInternal(s, 'cloudRestore', {
         device: p.id,
         keys: [...new Set(p.records.map((r) => r.key))],
-        agents: s.agents.filter((a) => canInstallAgent(s,a)).map((a) => a.n),
+        agents: s.agents.filter((a) => canRestoreAgent(s,a,p.records)).map((a) => a.n),
         agentMappings: {},
         projects: {},
         stage: 'choose',
@@ -1572,12 +1572,7 @@ export const AppProvider: React.FC<{
       if (e.key === 'Escape') {
         e.preventDefault();
         if (s.modal) {
-          if (s.productionMode && s.modal === 'progress') {
-            actionsRef.current?.closeModal();
-            return;
-          }
-          closeModalInternal(s);
-          rerender();
+          actionsRef.current?.closeModal();
         } else if (s.editor) {
           actionsRef.current?.guard(() => {
             s.editor = null;

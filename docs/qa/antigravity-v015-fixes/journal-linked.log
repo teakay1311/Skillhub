@@ -1,0 +1,32 @@
+   Compiling skill-manager v0.1.5 (/Users/teakay/.codex/worktrees/antigravity-v015-fixes/Skillhub/src-tauri)
+warning: variable does not need to be mutable
+   --> src/services/system_consistency_tests.rs:176:9
+    |
+176 |     let mut r = request(&db, &target, "update");
+    |         ----^
+    |         |
+    |         help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: `skill-manager` (lib test) generated 1 warning (run `cargo fix --lib -p skill-manager --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 7.83s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-5343d8f1d4ab3abb)
+
+running 13 tests
+test services::system_consistency_tests::live_marketplace_catalog_contract ... ignored, Explicit anonymous live GitHub contract probe; isolated temporary database only
+test services::system_consistency_tests::discovers_future_app_candidates_from_bundle_metadata_without_launching ... ok
+test services::system_consistency_tests::unlink_recovery_restores_only_original_alias_and_refuses_replaced_entry ... ok
+test services::system_consistency_tests::warm_reader_429_skills_448_targets_2109_bindings ... ignored, Controlled release-mode reader benchmark; run explicitly
+test services::system_consistency_tests::pending_alias_journal_blocks_restore_and_move_until_resolved ... ok
+test services::system_consistency_tests::read_view_is_read_only_and_pins_a_consistent_wal_snapshot ... ok
+test services::system_consistency_tests::alias_only_root_does_not_read_external_target ... ok
+test services::system_consistency_tests::stale_preview_and_sensitive_source_never_gain_write_permission ... ok
+test services::system_consistency_tests::unlink_blocks_loss_of_another_agents_only_shared_alias ... ok
+test services::system_consistency_tests::adopting_a_second_source_reuses_uuid_and_preserves_library_name_and_group ... ok
+test services::system_consistency_tests::categorized_roots_stop_at_packages_and_never_follow_directory_escapes ... ok
+test services::system_consistency_tests::unlink_only_selected_alias_and_report_remaining_route ... ok
+test services::system_consistency_tests::linked_management_requires_review_and_updates_one_target_preserving_consumers ... ok
+
+test result: ok. 11 passed; 0 failed; 2 ignored; 0 measured; 216 filtered out; finished in 0.34s
+

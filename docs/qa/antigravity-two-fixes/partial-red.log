@@ -1,0 +1,15 @@
+
+running 1 test
+
+thread 'services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery' (3669121) panicked at src/services/completion_tests.rs:256:5:
+partial recovery must not acknowledge the pre-existing unknown cause
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery ... FAILED
+
+failures:
+
+failures:
+    services::completion_tests::postreview_unknown_warning_survives_failure_and_partial_recovery
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 242 filtered out; finished in 0.32s
+

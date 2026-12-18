@@ -173,10 +173,10 @@ fn linked_management_requires_review_and_updates_one_target_preserving_consumers
         .unwrap(),
         EditorCommitResult::Saved { .. }
     ));
-    let mut r = request(&db, &target, "update");
-    r.skill_uuid = Some(uuid.clone());
+    let r = request(&db, &target, "update");
     let p = preview(&db, &ops, r.clone()).unwrap();
-    assert!(p.can_update);
+    assert!(p.can_update);assert_eq!(p.request.skill_uuid.as_deref(),Some(uuid.as_str()));
+    let mut explicit=r.clone();explicit.skill_uuid=Some(uuid.clone());assert_eq!(preview(&db,&ops,explicit).unwrap().plan_id,p.plan_id);
     let targets = vec![super::installer::UpdateConflictTargetInput {
         physical_key: r.physical_key.clone(),
         skill_uuid: uuid.clone(),
@@ -275,6 +275,13 @@ fn unlink_only_selected_alias_and_report_remaining_route() {
     );
     let p = preview(&db, &ops, r.clone()).unwrap();
     assert!(p.can_unlink && p.selected_agent_still_available);
+    assert!(unlink(&db,&ops,r.clone(),"stale-plan").is_err());
+    assert!(!db.conn.lock().unwrap().prepare("SELECT 1 FROM op_journal WHERE status='running'").unwrap().exists([]).unwrap());
+    db.conn.lock().unwrap().execute_batch("CREATE TRIGGER fail_unlink BEFORE INSERT ON app_meta WHEN NEW.key='needs_rescan' BEGIN SELECT RAISE(ABORT,'QA unlink rollback'); END;").unwrap();
+    assert!(unlink(&db,&ops,r.clone(),&p.plan_id).is_err());
+    assert!(b.join("shared-skill").is_symlink());assert!(target.join("SKILL.md").is_file());
+    super::linked_sources::require_settled_journal(&db).unwrap();
+    db.conn.lock().unwrap().execute_batch("DROP TRIGGER fail_unlink").unwrap();
     unlink(&db, &ops, r, &p.plan_id).unwrap();
     assert!(fs::symlink_metadata(b.join("shared-skill")).is_err());
     assert!(target.join("SKILL.md").is_file());
