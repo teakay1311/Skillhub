@@ -557,3 +557,9 @@ pub(crate) fn can_prune(conn: &Connection, key: &str) -> AppResult<bool> {
             .any(|r| root_aliases_target(&r.root_path, Path::new(&path)))
         && !super::source_registry::mutation_protected(conn,Path::new(&path))?)
 }
+
+pub(crate) fn remove_entry(conn:&Connection,key:&str,path:&Path)->AppResult<()> {
+    let ownership:String=conn.query_row("SELECT ownership FROM physical_installations WHERE physical_key=?1",[key],|r|r.get(0))?;
+    let mut policy=load(conn,key,&ownership)?;
+    policy.sources.retain(|s|s.entry_path.as_deref()!=Some(path));save(conn,key,&policy)
+}

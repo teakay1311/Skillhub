@@ -1,0 +1,48 @@
+   Compiling skill-manager v0.1.4 (/Users/teakay/.codex/worktrees/system-consistency/Skillhub/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.04s
+     Running unittests src/lib.rs (/Users/teakay/.codex/worktrees/release-v0.1.3/Skillhub/src-tauri/target/debug/deps/skill_manager_lib-4a4ad87ea6c060fe)
+
+running 4 tests
+test services::discovery_repair_tests::review_repro_eviction_loses_verified_results ... FIRST checked=3 entries=3 paused=true
+FINAL checked=6 entries=5 paused=false
+
+thread 'services::discovery_repair_tests::review_repro_eviction_loses_verified_results' (3136219) panicked at src/services/discovery_repair_tests.rs:22:63:
+assertion `left == right` failed: Completed results must retain all six verified skills
+  left: 5
+ right: 6
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test services::discovery_repair_tests::review_repro_readding_default_loses_offline_catalog ... OFFLINE READD before=17 new_reader=0 legacy_seed=17
+
+thread 'services::discovery_repair_tests::review_repro_readding_default_loses_offline_catalog' (3136238) panicked at src/services/discovery_repair_tests.rs:52:2:
+assertion `left == right` failed: Re-adding an enabled default should retain its offline bundled catalog as the old bootstrap did
+  left: 0
+ right: 17
+FAILED
+test services::discovery_repair_tests::review_repro_slow_cli_hides_healthy_hermes ... CONTROL hermes: hermes 1.0.0
+CONTROL codex: codex 1.0.0
+HEALTHY CLI PROBES hermes=false codex=false expected hermes=true codex=true
+
+thread 'services::discovery_repair_tests::review_repro_slow_cli_hides_healthy_hermes' (3136306) panicked at src/services/discovery_repair_tests.rs:42:2:
+A slow unrelated CLI must not hide a working Hermes binary
+FAILED
+test services::discovery_repair_tests::review_repro_transient_503_cannot_resume ... FAILED checked=1 entries=0 paused=false errors=["review/r0: Không thể kết nối GitHub"] requests=2
+RETRY checked=1 entries=0 paused=false errors=[] requests=2
+
+thread 'services::discovery_repair_tests::review_repro_transient_503_cannot_resume' (3136336) panicked at src/services/discovery_repair_tests.rs:29:2:
+assertion `left == right` failed: Recovered repository must be verified on retry instead of permanently skipped
+  left: 0
+ right: 1
+FAILED
+
+failures:
+
+failures:
+    services::discovery_repair_tests::review_repro_eviction_loses_verified_results
+    services::discovery_repair_tests::review_repro_readding_default_loses_offline_catalog
+    services::discovery_repair_tests::review_repro_slow_cli_hides_healthy_hermes
+    services::discovery_repair_tests::review_repro_transient_503_cannot_resume
+
+test result: FAILED. 0 passed; 4 failed; 0 ignored; 0 measured; 200 filtered out; finished in 6.79s
+
+error: test failed, to rerun pass `--lib`

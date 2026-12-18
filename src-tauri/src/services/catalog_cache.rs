@@ -70,6 +70,7 @@ pub(crate) struct CatalogState {
     pub next_refresh_at: Option<String>,
     pub last_error_code: Option<String>,
     pub complete: bool,
+    pub live_index_complete: bool,
     pub commit_etag: Option<String>,
     pub reference: Option<String>,
     pub md_blobs: BTreeMap<String, String>,
@@ -123,6 +124,7 @@ pub(crate) struct CacheRepresentation {
     pub stored_count: i64,
     pub actual_count: i64,
     complete: bool,
+    live_index_complete: bool,
     origin: String,
     snapshot_version: Option<String>,
     snapshot_built_at: Option<String>,
@@ -150,6 +152,7 @@ pub(crate) fn representation(
         stored_count,
         actual_count,
         complete: meta.complete,
+        live_index_complete:meta.live_index_complete,
         origin: meta.origin.clone(),
         snapshot_version: meta.snapshot_version.clone(),
         snapshot_built_at: meta.snapshot_built_at.clone(),
@@ -364,7 +367,7 @@ pub(crate) fn snapshot_version() -> &'static str {
 
 /// Publish one complete source without changing library records or source configuration.
 pub(crate) fn write_entries(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     id: &str,
     repo: &str,
     commit: &str,
@@ -401,7 +404,7 @@ pub(crate) fn write_entries(
 }
 
 fn publish_bundle(
-    tx: &Transaction<'_>,
+    tx: &Connection,
     id: &str,
     canonical: &str,
     source: &BundledRepo,
@@ -422,6 +425,7 @@ fn publish_bundle(
     meta.snapshot_version = Some(snapshot_version().into());
     meta.snapshot_built_at = Some(catalog.built_at.clone());
     meta.complete = true;
+    meta.live_index_complete = false;
     // A HEAD ETag for a newer live cache cannot validate this older bundled representation.
     meta.reset_verification(Utc::now());
     meta.md_blobs = source
@@ -448,6 +452,33 @@ pub(crate) fn seed_catalog(db: &Database, catalog: &BundledCatalog) -> AppResult
     }
     tx.commit()?;
     Ok(())
+}
+
+pub const SEED_WARNING:&str="Đã lưu cấu hình, chưa nạp được danh mục.";
+
+/// Called by source mutations under their transaction. Cache failure never undoes restored data.
+pub(crate) fn ensure_default_repo(conn:&Connection,id:&str){
+    let eligible=conn.query_row("SELECT canonical_repo FROM catalog_repos WHERE repo_id=?1 AND enabled=1 AND deleted_at IS NULL AND indexed_commit IS NULL AND entry_count=0 AND NOT EXISTS(SELECT 1 FROM catalog_entries WHERE repo_id=?1)",[id],|r|r.get::<_,String>(0)).optional();
+    let Ok(Some(repo))=eligible else{return};
+    if !CURATED_REPOS.iter().any(|r|r.eq_ignore_ascii_case(&repo)){return;}
+    let result=(||->AppResult<()>{
+        conn.execute_batch("SAVEPOINT catalog_default_seed")?;
+        let catalog=bundled()?;
+        let source=catalog.repos.iter().find(|r|r.repo.eq_ignore_ascii_case(&repo)).ok_or_else(||AppError::validation("Snapshot thiếu nguồn mặc định."))?;
+        publish_bundle(conn,id,&repo,source,catalog)?;
+        conn.execute_batch("RELEASE catalog_default_seed")?;Ok(())
+    })();
+    if let Err(error)=result{
+        let _=conn.execute_batch("ROLLBACK TO catalog_default_seed; RELEASE catalog_default_seed");
+        let _=conn.execute("UPDATE catalog_repos SET index_state=?2 WHERE repo_id=?1",params![id,SEED_WARNING]);
+        let _=conn.execute("INSERT INTO logs(timestamp,op_type,title,message) VALUES(?1,'catalog_seed',?2,?3)",params![Utc::now().to_rfc3339(),SEED_WARNING,format!("{repo}: {}",error.title)]);
+    }
+}
+
+pub(crate) fn seed_warnings(conn:&Connection)->AppResult<Vec<String>>{
+    let mut stmt=conn.prepare("SELECT canonical_repo FROM catalog_repos WHERE enabled=1 AND deleted_at IS NULL AND index_state=?1")?;
+    let rows=stmt.query_map([SEED_WARNING],|r|r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;
+    Ok(rows.into_iter().map(|repo|format!("{repo}: {SEED_WARNING}")).collect())
 }
 
 /// Evict entire expired sources, retaining a bounded bundled floor for enabled defaults.
@@ -499,6 +530,7 @@ pub(crate) fn prune_with(db: &Database, catalog: &BundledCatalog, limit: i64) ->
             tx.execute("UPDATE catalog_repos SET etag=NULL,indexed_commit=NULL,entry_count=0,index_state='Cần làm mới' WHERE repo_id=?1",[&id])?;
             let mut meta = meta;
             meta.complete = false;
+            meta.live_index_complete = false;
             meta.origin = "pruned".into();
             meta.snapshot_version = None;
             meta.snapshot_built_at = None;

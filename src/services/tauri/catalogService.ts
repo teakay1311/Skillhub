@@ -28,9 +28,10 @@ export function refreshMarketplaceCatalog(
   const now = Date.now();
   const signature = `${origin}:${enabled.map(r => r.repoId || r.repo).sort().join('|')}`;
   if (!manual) {
-    if (!enabled.some(repo => !repo.nextRefreshAt || !Number.isFinite(Date.parse(repo.nextRefreshAt)) || Date.parse(repo.nextRefreshAt) <= now)) return Promise.resolve('skipped');
+    if (!enabled.some(repo => (repo.needsLiveIndex && repo.lastErrorCode!=='RATE_LIMITED') || !repo.nextRefreshAt || !Number.isFinite(Date.parse(repo.nextRefreshAt)) || Date.parse(repo.nextRefreshAt) <= now)) return Promise.resolve('skipped');
     const last = attempts.get(ref);
-    if (last?.signature === signature && now - last.at < 5 * 60_000) return Promise.resolve('skipped');
+    const rateExpired=enabled.some(r=>r.lastErrorCode==='RATE_LIMITED'&&r.nextRefreshAt&&Date.parse(r.nextRefreshAt)<=now);
+    if (!rateExpired && last?.signature === signature && now - last.at < 5 * 60_000) return Promise.resolve('skipped');
   }
   attempts.set(ref, { signature, at: now });
   state.mp.refreshing = true;

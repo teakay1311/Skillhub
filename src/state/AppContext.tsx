@@ -1,3 +1,5 @@
+import {qaStart,qaNativeStartup} from '../services/qaPerformance';
+import {canInstallAgent} from '../services/agentCapabilities';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type {
@@ -16,7 +18,7 @@ import {
   isEditorDirty,
   syncInstallStatus,
 } from '../services/mock/libraryService';
-import { mpAdd, mpLocal, mpStatus, mpTrash } from '../services/mock/marketplaceService';
+import { mpAdd, mpGet, mpLocal, mpStatus, mpTrash } from '../services/mock/marketplaceService';
 import {
   cloudCommit,
   cloudConflictDraft,
@@ -46,8 +48,9 @@ import {
   extractErrorMessage,
   isTauriProductionMode,
   tauriBackend,
+  type AppBootstrapDto,
 } from '../services/tauri/tauriBackend';
-import { bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
+import { applyMarketplaceDetail, mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
 import { detachCatalogRefresh, refreshMarketplaceCatalog } from '../services/tauri/catalogService';
 
 export interface RunBackendOptions<T> {
@@ -145,6 +148,9 @@ export const AppProvider: React.FC<{
   const deferredRefresh = useRef(false);
   const signingIn = useRef(false);
   const catalogRevision = useRef(0);
+  const readSequence = useRef(0);
+  const queuedReadSections = useRef<string[]>([]);
+  const backendSnapshot = useRef<AppBootstrapDto|undefined>(undefined);
   const refreshQueuedRef = useRef<boolean>(false);
 
   const rerender = useCallback(() => {
@@ -166,6 +172,7 @@ export const AppProvider: React.FC<{
     }
     s.modal = type;
     s.draft = { ...d };
+    if(d.snapshot)s.draft.snapshot={...d.snapshot,files:[...d.snapshot.files]};
     if (s.productionMode && (type === 'group' || type === 'move' ||
         (type === 'import' && d.stage === 'source' && d.caller !== 'editor'))) {
       bindGroupDraft(s, type, s.draft);
@@ -179,7 +186,7 @@ export const AppProvider: React.FC<{
       s.draft.expectedRevision = original?.revision;
     }
     if (s.productionMode && type.startsWith('mp') && d.key && !d.snapshot) {
-      s.draft.snapshot = s.mp.catalog.find(item => item.key === d.key);
+      const item=mpGet(s,d.key);s.draft.snapshot=item?{...item,files:[...item.files]}:undefined;
     }
     s.toast = '';
     if (s.productionMode && type === 'cloudFirst') {
@@ -290,6 +297,7 @@ export const AppProvider: React.FC<{
   }, [cancelPreview, notifyInternal]);
 
   const navInternal = useCallback((s: AppState, p: PageId, g = 'Tất cả') => {
+    qaStart('navigation_paint');
     Object.assign(s, {
       page: p,
       group: g,
@@ -352,22 +360,31 @@ export const AppProvider: React.FC<{
     [openModalInternal],
   );
 
-  const refreshFromBackendInternal = useCallback(async (propagate = false) => {
+  const refreshFromBackendInternal = useCallback(async (propagate = false, sections:string[] = []) => {
     if (!stateRef.current.productionMode) return;
     if (refreshInFlightRef.current) {
+      queuedReadSections.current=mergeReadSections(queuedReadSections.current,sections);
       refreshQueuedRef.current = true;
     } else {
+      queuedReadSections.current=[...sections];
       refreshInFlightRef.current = (async () => {
         try {
           do {
             refreshQueuedRef.current = false;
             deferredRefresh.current = false;
             const revision = catalogRevision.current;
-            const dto = await tauriBackend.appBootstrap();
+            const id=++readSequence.current;
+            const requestedSections=backendSnapshot.current?queuedReadSections.current:[];
+            const envelope=await tauriBackend.appReadState(requestedSections,id);
+            if(envelope.request_id!==id || id!==readSequence.current)continue;
+            const same=backendSnapshot.current?.workspace_uuid===envelope.workspace_uuid && backendSnapshot.current?.storage_root===envelope.storage_root;
+            if(requestedSections.length && !same){backendSnapshot.current=undefined;refreshQueuedRef.current=true;continue;}
+            const dto={...(same?backendSnapshot.current:{}),...envelope.data,capabilities:{...(same?backendSnapshot.current?.capabilities:{}),...envelope.data.capabilities}} as AppBootstrapDto;
             if (refreshQueuedRef.current || revision !== catalogRevision.current) {
               refreshQueuedRef.current = true;
               continue;
             }
+            backendSnapshot.current=dto;
             stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
             rerender();
           } while (refreshQueuedRef.current && stateRef.current.productionMode);
@@ -390,9 +407,11 @@ export const AppProvider: React.FC<{
     async <T,>(task: () => Promise<T>, opts: RunBackendOptions<T> = {}): Promise<T | null> => {
       const origin = stateRef.current.draft;
       const modal = stateRef.current.modal;
+      const seedWarning='Đã lưu cấu hình, chưa nạp được danh mục.';
+      const priorSeedWarnings=new Set(stateRef.current.mp.repos.filter(r=>r.state===seedWarning).map(r=>r.repo));
       if (pendingActions.current.has(origin) || (stateRef.current.modal === 'progress' && opts.progressTitle)) return null;
       pendingActions.current.add(origin);
-      if (opts.refresh !== false) writesInFlight.current++;
+      if (opts.refresh !== false) { writesInFlight.current++; catalogRevision.current++; }
       if (opts.progressTitle) {
         openModalInternal(stateRef.current, 'progress', {
           title: opts.progressTitle,
@@ -411,6 +430,7 @@ export const AppProvider: React.FC<{
           }
         }
         const res = await task();
+        if (opts.refresh !== false) catalogRevision.current++;
         if (opts.refresh !== false && stateRef.current.productionMode) {
           await refreshFromBackendInternal(true);
         }
@@ -422,6 +442,7 @@ export const AppProvider: React.FC<{
         }
         pendingActions.current.delete(origin);
         opts.onSuccess?.(res);
+        if(stateRef.current.mp.repos.some(r=>r.state===seedWarning&&!priorSeedWarnings.has(r.repo)))notifyInternal(stateRef.current,seedWarning);
         if (progress && stateRef.current.modal === 'progress' && stateRef.current.draft === progress) {
           closeModalInternal(stateRef.current);
         }
@@ -638,7 +659,7 @@ export const AppProvider: React.FC<{
       openModalInternal(s, 'cloudRestore', {
         device: p.id,
         keys: [...new Set(p.records.map((r) => r.key))],
-        agents: s.agents.filter((a) => a.found).map((a) => a.n),
+        agents: s.agents.filter((a) => canInstallAgent(s,a)).map((a) => a.n),
         agentMappings: {},
         projects: {},
         stage: 'choose',
@@ -647,8 +668,30 @@ export const AppProvider: React.FC<{
     [openModalInternal],
   );
 
+  const catalogLoads = useRef(new Map<string, Promise<MarketplaceSkill>>());
+  const ensureCatalogContent = useCallback((p: MarketplaceSkill): Promise<MarketplaceSkill> => {
+    const state = stateRef.current;
+    if (!state.productionMode || p.contentLoaded !== false) return Promise.resolve(p);
+    const workspace = state.backendMeta?.workspaceUuid;
+    const root = state.library;
+    const discovery=p.entryId?.startsWith('discovery:')===true;
+    const session=discovery?state.mp.discoverySessionId:undefined;
+    const id = `${workspace}:${root}:${session||''}:${p.key}:${p.commitSha}`;
+    const running = catalogLoads.current.get(id);
+    if (running) return running;
+    const job = tauriBackend.marketplaceEntryDetail(p.key, p.commitSha || '',session).then(detail => {
+      const loaded=applyMarketplaceDetail(stateRef.current,p,detail,{workspace,root,session});
+      rerender();return loaded;
+    }).finally(() => catalogLoads.current.delete(id));
+    catalogLoads.current.set(id,job); return job;
+  }, [rerender]);
+
   const mpDownloadInternal = useCallback(
-    (p: MarketplaceSkill, isUpdate = false) => {
+    async (p: MarketplaceSkill, isUpdate = false) => {
+      if (stateRef.current.productionMode && p.contentLoaded === false) {
+        try { p = await ensureCatalogContent(p); }
+        catch (error) { notifyInternal(stateRef.current, extractErrorMessage(error).message); rerender(); return; }
+      }
       if (stateRef.current.productionMode) {
         const s = stateRef.current;
         const accepted = s.draft.key === p.key && s.draft.accepted === true;
@@ -756,7 +799,7 @@ export const AppProvider: React.FC<{
         },
       );
     },
-    [openModalInternal, runBackendInternal, runOperationInternal],
+    [ensureCatalogContent, openModalInternal, runBackendInternal, runOperationInternal],
   );
 
   const actionsRef = useRef<AppActions | null>(null);
@@ -851,6 +894,17 @@ export const AppProvider: React.FC<{
     },
     openModal: (type, d = {}) => {
       openModalInternal(stateRef.current, type, d);
+      if (stateRef.current.productionMode && (type === 'scanDetail' || type === 'scanCompare') && d.key) {
+        const origin = stateRef.current.draft;
+        const workspace = stateRef.current.backendMeta?.workspaceUuid;
+        const run = stateRef.current.backendMeta?.lastScanRunUuid || '';
+        void tauriBackend.scanObservationDetail(run, String(d.key)).then(detail => {
+          if (stateRef.current.draft !== origin || stateRef.current.backendMeta?.workspaceUuid !== workspace || stateRef.current.backendMeta?.lastScanRunUuid !== run) return;
+          const item = stateRef.current.scan.observed.find(o => o.key === d.key);
+          if (item) Object.assign(item, {md:detail.skill_md,files:detail.files,contentReadable:detail.content_readable,contentBlockReason:detail.content_block_reason,contentLoaded:true});
+          rerender();
+        }).catch(error => { if (stateRef.current.draft === origin) { notifyInternal(stateRef.current,extractErrorMessage(error).message); rerender(); } });
+      }
       rerender();
     },
     closeModal: () => {
@@ -1014,6 +1068,7 @@ export const AppProvider: React.FC<{
     mpOpen: (p) => {
       const s = stateRef.current;
       s.mp.selected = p.key;
+      void ensureCatalogContent(p).catch(error => { if (stateRef.current.mp.selected === p.key) { notifyInternal(stateRef.current, extractErrorMessage(error).message); rerender(); } });
       s.mp.section = 'info';
       s.mp.file = '';
       s.toast = '';
@@ -1021,6 +1076,7 @@ export const AppProvider: React.FC<{
     },
     mpClose: () => {
       const s = stateRef.current;
+      for(const entry of s.mp.discovery||[]){entry.md='';entry.files=[];entry.contentLoaded=false;}
       s.mp.selected = null;
       s.mp.file = '';
       rerender();
@@ -1075,7 +1131,7 @@ export const AppProvider: React.FC<{
         rerender();
         return;
       }
-      if (p.risk === 'review' || ['Chưa đối chiếu', 'Unspecified', ''].includes(p.license)) {
+      if (p.risk === 'review' || ['Chưa đối chiếu', 'Unspecified', 'NOASSERTION', ''].includes(p.license)) {
         openModalInternal(s, 'mpReview', { key: p.key, accepted: false });
         rerender();
         return;
@@ -1088,7 +1144,7 @@ export const AppProvider: React.FC<{
       if (s.productionMode) {
         const workspace = s.backendMeta?.workspaceUuid;
         const root = s.library;
-        void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true),
+        void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true,["catalog"]),
           () => { catalogRevision.current++; }, rerender, true).then(result => {
           if (result === 'updated' && stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === root) {
             notifyInternal(stateRef.current, 'Đã kiểm tra danh mục Marketplace từ GitHub.');
@@ -1113,7 +1169,7 @@ export const AppProvider: React.FC<{
       );
     },
     mpEnsureCatalog: () => {
-      void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true),
+      void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true,["catalog"]),
         () => { catalogRevision.current++; }, rerender);
     },
     mpFilter: () => {
@@ -1363,8 +1419,12 @@ export const AppProvider: React.FC<{
     if (isTauriProductionMode()) {
       void (async () => {
         try {
-          const dto = await tauriBackend.appBootstrap();
-          if (cancelled) return;
+          const id=++readSequence.current;const revision=catalogRevision.current;
+          const envelope=await tauriBackend.appReadState([],id);const dto=envelope.data as AppBootstrapDto;
+          if (cancelled || envelope.request_id!==id || id!==readSequence.current) return;
+          if(revision!==catalogRevision.current){await refreshFromBackendInternal();return;}
+          qaNativeStartup(envelope.startup_elapsed_ms);
+          backendSnapshot.current=dto;
           stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
           // Crash-safe editor draft recovery banner/restore (§22.1)
           const pending = stateRef.current.backendMeta?.pendingDraft;
@@ -1395,11 +1455,13 @@ export const AppProvider: React.FC<{
           unlisteners = await tauriBackend.subscribeEvents({
             onLibraryChanged: () => {
               if (cancelled) return;
+              catalogRevision.current++;
               if (writesInFlight.current && !refreshInFlightRef.current) deferredRefresh.current = true;
               else void refreshFromBackendInternal();
             },
             onSyncChanged: (account) => {
               if (cancelled) return;
+              catalogRevision.current++;
               if (account.connected && account.store_uuid === stateRef.current.cloud.storeUuid &&
                   account.pending_conflict && !stateRef.current.cloud.conflict) {
                 notifyInternal(stateRef.current, 'Có xung đột cần xử lý. Mở Đồng bộ ngay để đối chiếu.');

@@ -13,7 +13,7 @@ use crate::core::models::{
 };
 use crate::core::ops::OperationManager;
 use crate::services::agents::{
-    agent_delete as svc_agent_delete, agent_save as svc_agent_save,
+    agent_delete as svc_agent_delete,
     agents_list as svc_agents_list, installations_list as svc_installations_list,
     scan_root_add as svc_scan_root_add, scan_root_remove as svc_scan_root_remove,
     scan_roots_list as svc_scan_roots_list, AgentSaveInput,
@@ -136,14 +136,7 @@ fn sync_error_status<T>(
 // 1. BOOTSTRAP & SETTINGS
 // ============================================================================
 
-#[tauri::command]
-pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstrapDto> {
-    let _dataset = state.dataset_read()?;
-    let db = &state.db;
-    // Restore/re-enable can make a default source eligible again without recreating app state.
-    if let Err(error)=crate::services::catalog_cache::seed_bundled_catalog(db) {
-        eprintln!("Catalog seed unavailable: {}",error.code);
-    }
+pub(crate) fn read_app_payload(db: &Database, watcher_active: bool, summaries: bool) -> AppResult<AppBootstrapDto> {
     let workspace_uuid = db.get_meta("workspace_uuid")?.unwrap_or_default();
     let storage_root = db.root_path().to_string_lossy().to_string();
     let lang = "Tiếng Việt".to_string();
@@ -155,8 +148,9 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
     let agents = svc_agents_list(db, false)?;
     let installations = svc_installations_list(db)?;
     let scan_roots = svc_scan_roots_list(db)?;
-    let last_scan = scan_last_result(db)?;
-    let (catalog_repos,catalog_entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;
+    let mut last_scan = scan_last_result(db)?;
+    let requires_rescan = crate::services::scanner::scan_cache_requires_rescan_with(db, last_scan.as_ref())?;
+    let (catalog_repos,mut catalog_entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;
     let sync_connection = svc_sync_status(db)?;
     let device_profiles = svc_device_profiles_list(db)?;
     let conflict_backups = svc_sync_list_conflict_backups(db)?;
@@ -165,14 +159,19 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
 
     let mut capabilities = BTreeMap::new();
     capabilities.insert("scan_cache_requires_rescan".into(),
-        crate::services::scanner::scan_cache_requires_rescan(db)?);
+        requires_rescan);
     capabilities.insert(
         "folder_sync_available".into(),
         true,
     );
     capabilities.insert("real_backend".into(), true);
-    capabilities.insert("watcher_active".into(), state.watcher.watched_count() > 0);
+    capabilities.insert("watcher_active".into(), watcher_active);
 
+    if summaries {
+        if let Some(scan) = &mut last_scan { for item in &mut scan.observations { item.skill_md.clear(); item.files.clear(); } }
+        for entry in &mut catalog_entries { entry.skill_md.clear(); entry.files.clear(); }
+        capabilities.insert("summary_payload".into(), true);
+    }
     Ok(AppBootstrapDto {
         workspace_uuid,
         storage_root,
@@ -194,6 +193,96 @@ pub fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstra
         logs,
         capabilities,
     })
+}
+
+fn read_selected_sections(db:&Database,watcher:bool,sections:&[String])->AppResult<serde_json::Value>{
+    let mut data=serde_json::json!({"workspace_uuid":db.get_meta("workspace_uuid")?.unwrap_or_default(),"storage_root":db.root_path().to_string_lossy(),"capabilities":{"summary_payload":true,"real_backend":true,"folder_sync_available":true,"watcher_active":watcher}});
+    for section in sections {
+        match section.as_str(){
+            "library"=>{data["groups"]=serde_json::to_value(svc_list_groups(db)?)?;data["skills"]=serde_json::to_value(fetch_skills_by_state(db,"active")?)?;data["trash"]=serde_json::to_value(fetch_skills_by_state(db,"trash")?)?;data["pending_draft"]=serde_json::to_value(get_pending_recovery_draft(db)?)?;},
+            "agents"=>{data["agents"]=serde_json::to_value(svc_agents_list(db,false)?)?;data["scan_roots"]=serde_json::to_value(svc_scan_roots_list(db)?)?;},
+            "installations"=>data["installations"]=serde_json::to_value(svc_installations_list(db)?)?,
+            "scan"=>{let mut scan=scan_last_result(db)?;let needs=crate::services::scanner::scan_cache_requires_rescan_with(db,scan.as_ref())?;if let Some(s)=&mut scan{for o in &mut s.observations{o.skill_md.clear();o.files.clear();}}data["last_scan"]=serde_json::to_value(scan)?;data["capabilities"]["scan_cache_requires_rescan"]=serde_json::json!(needs);},
+            "catalog"=>{let(repos,mut entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;for e in &mut entries{e.skill_md.clear();e.files.clear();}data["catalog_repos"]=serde_json::to_value(repos)?;data["catalog_entries"]=serde_json::to_value(entries)?;},
+            "settings_sync"=>{data["lang"]=serde_json::json!("Tiếng Việt");data["watch_enabled"]=serde_json::json!(db.get_meta("watch_enabled")?.as_deref()!=Some("0"));data["sync_connection"]=serde_json::to_value(svc_sync_status(db)?)?;data["device_profiles"]=serde_json::to_value(svc_device_profiles_list(db)?)?;data["conflict_backups"]=serde_json::to_value(svc_sync_list_conflict_backups(db)?)?;data["logs"]=serde_json::to_value(db.list_logs(100)?)?;},
+            _=>return Err(AppError::validation("Phần dữ liệu không hợp lệ."))
+        }
+    }Ok(data)
+}
+
+#[derive(serde::Deserialize, Default)]
+pub struct AppReadRequest {
+    #[serde(default)] pub sections: Vec<String>,
+    #[serde(default)] pub request_id: u64,
+}
+
+#[tauri::command]
+pub async fn app_read_state(state: State<'_, AppBackendState>, request: AppReadRequest) -> AppResult<serde_json::Value> {
+    let db = Arc::clone(&state.db); let ops = Arc::clone(&state.ops);
+    let watcher = Arc::clone(&state.watcher);
+    let generation = ops.generation();
+    tokio::task::spawn_blocking(move || {
+        let _dataset = ops.dataset_lock.try_read().map_err(|_| AppError::cancelled())?;
+        if ops.generation() != generation { return Err(AppError::cancelled()); }
+        let allowed = ["library", "agents", "installations", "scan", "catalog", "settings_sync"];
+        if request.sections.iter().any(|s| !allowed.contains(&s.as_str())) { return Err(AppError::validation("Phần dữ liệu không hợp lệ.")); }
+        let view = db.read_view()?;
+        let data = if request.sections.is_empty() {
+            serde_json::to_value(read_app_payload(&view,watcher.watched_count()>0,true)?)?
+        } else { read_selected_sections(&view,watcher.watched_count()>0,&request.sections)? };
+        let workspace=data["workspace_uuid"].clone();let root=data["storage_root"].clone();
+        Ok(serde_json::json!({"workspace_uuid":workspace,"storage_root":root,"dataset_generation":generation,"request_id":request.request_id,"startup_elapsed_ms":crate::STARTED.get().map(|at|at.elapsed().as_millis() as u64),"data":data}))
+    }).await.map_err(|e| AppError::internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn app_bootstrap(state: State<'_, AppBackendState>) -> AppResult<AppBootstrapDto> {
+    let db = Arc::clone(&state.db); let ops = Arc::clone(&state.ops); let watcher = Arc::clone(&state.watcher);
+    let generation = ops.generation();
+    tokio::task::spawn_blocking(move || {
+        let _dataset = ops.dataset_lock.try_read().map_err(|_| AppError::cancelled())?;
+        if ops.generation() != generation { return Err(AppError::cancelled()); }
+        let _=crate::services::catalog_cache::seed_bundled_catalog(&db);
+        read_app_payload(&db.read_view()?, watcher.watched_count() > 0, false)
+    }).await.map_err(|e| AppError::internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn scan_observation_detail(state: State<'_, AppBackendState>, run_uuid: String, candidate_id: String) -> AppResult<crate::core::models::ObservedSkillDto> {
+    let db = Arc::clone(&state.db); let ops = Arc::clone(&state.ops); let generation=ops.generation();
+    tokio::task::spawn_blocking(move || {
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation { return Err(AppError::cancelled()); }
+        let scan=scan_last_result(&db.read_view()?)?.filter(|s|s.run_uuid==run_uuid).ok_or_else(||AppError::revision_mismatch("Kết quả quét đã thay đổi."))?;
+        scan.observations.into_iter().find(|o|o.candidate_id==candidate_id).ok_or_else(||AppError::not_found("Nguồn không còn được theo dõi."))
+    }).await.map_err(|e|AppError::internal(e.to_string()))?
+}
+
+#[tauri::command]
+pub async fn marketplace_entry_detail(state: State<'_, AppBackendState>, key: String, commit: String,discovery_session_id:Option<String>) -> AppResult<crate::core::models::CatalogEntryDto> {
+    let db=Arc::clone(&state.db);let ops=Arc::clone(&state.ops);
+    ops.cloud_scope(async {
+        if let Some(session)=discovery_session_id.as_deref(){return crate::services::marketplace::marketplace_discovery_detail_session(&db,&key,&commit,Some(session),None).await;}
+        let reader=Arc::clone(&db);let guard=Arc::clone(&ops);let generation=ops.generation();let k=key.clone();let c=commit.clone();
+        let entry=tokio::task::spawn_blocking(move||->AppResult<Option<CatalogEntryDto>>{
+            let _dataset=guard.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+            if guard.generation()!=generation{return Err(AppError::cancelled());}
+            Ok(svc_marketplace_list_entries(&reader.read_view()?,"",None,None)?.into_iter().find(|e|e.key==k&&e.commit_sha==c))
+        }).await.map_err(|e|AppError::internal(e.to_string()))??;
+        if let Some(entry)=entry{return Ok(entry);}
+        Err(AppError::revision_mismatch("Phiên bản danh mục đã thay đổi."))
+    }).await
+}
+
+#[tauri::command]
+pub async fn marketplace_search_local(state: State<'_, AppBackendState>, query: String) -> AppResult<Vec<String>> {
+    let db=Arc::clone(&state.db);let ops=Arc::clone(&state.ops);let generation=ops.generation();
+    tokio::task::spawn_blocking(move || {
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        let q=crate::core::validation::normalize_key(&query);
+        Ok(svc_marketplace_list_entries(&db.read_view()?,"",None,None)?.into_iter().filter(|e| crate::core::validation::normalize_key(&format!("{} {} {} {}",e.name,e.description,e.repo,e.skill_md)).contains(&q)).map(|e|e.key).collect())
+    }).await.map_err(|e|AppError::internal(e.to_string()))?
 }
 
 #[tauri::command]
@@ -612,12 +701,13 @@ pub fn export_skills(
 // ============================================================================
 
 #[tauri::command]
-pub fn agents_list(
-    state: State<'_, AppBackendState>,
-    probe_cli: Option<bool>,
-) -> AppResult<Vec<AgentDto>> {
-    let _dataset = state.dataset_read()?;
-    svc_agents_list(&state.db, probe_cli.unwrap_or(false))
+pub async fn agents_list(state:State<'_,AppBackendState>,probe_cli:Option<bool>)->AppResult<Vec<AgentDto>> {
+    let db=Arc::clone(&state.db);let ops=Arc::clone(&state.ops);let generation=ops.generation();
+    tokio::task::spawn_blocking(move||{
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        svc_agents_list(&db,probe_cli.unwrap_or(false))
+    }).await.map_err(|e|AppError::internal(e.to_string()))?
 }
 
 #[tauri::command]
@@ -625,9 +715,11 @@ pub fn agent_save(
     app: AppHandle,
     state: State<'_, AppBackendState>,
     input: AgentSaveInput,
+    application_path:Option<String>,
 ) -> AppResult<AgentDto> {
     let _dataset = state.dataset_read()?;
-    let ag = svc_agent_save(&state.db, input)?;
+    let _configuration=state.ops.dataset_lock_sync.try_lock().map_err(|_|AppError::validation("Đang thay đổi nguồn Skill. Vui lòng thử lại."))?;
+    let ag = crate::services::agents::agent_save_with_application(&state.db,input,application_path.as_deref())?;
     let _ = state
         .watcher
         .reconfigure(Arc::clone(&state.db), Arc::clone(&state.ops));
@@ -670,6 +762,7 @@ pub fn scan_root_add(
     agent_uuid: Option<String>,
 ) -> AppResult<Vec<ScanRootDto>> {
     let _dataset = state.dataset_read()?;
+    let _configuration=state.ops.dataset_lock_sync.try_lock().map_err(|_|AppError::validation("Đang thay đổi nguồn Skill. Vui lòng thử lại."))?;
     let added = svc_scan_root_add(&state.db, &path, &scope, agent_uuid.as_deref())?;
     let _ = state
         .watcher
@@ -683,6 +776,7 @@ pub fn scan_root_remove(
     root_uuid: String,
 ) -> AppResult<()> {
     let _dataset = state.dataset_read()?;
+    let _configuration=state.ops.dataset_lock_sync.try_lock().map_err(|_|AppError::validation("Đang thay đổi nguồn Skill. Vui lòng thử lại."))?;
     svc_scan_root_remove(&state.db, &root_uuid)?;
     let _ = state
         .watcher
@@ -702,8 +796,13 @@ pub async fn scan_start(
     let cancel = state.ops.register_operation(&op_id);
     let db = Arc::clone(&state.db);
     let ops = Arc::clone(&state.ops);
+    let generation=ops.generation();
     let opts = options.unwrap_or_default();
-    let res = tokio::task::spawn_blocking(move || svc_scan_start(&db, &ops, opts, Some(&cancel)))
+    let res = tokio::task::spawn_blocking(move || {
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        svc_scan_start(&db, &ops, opts, Some(&cancel))
+    })
         .await
         .map_err(|e| AppError::internal(format!("Lỗi tác vụ quét: {}", e)))?;
     state.ops.finish_operation(&op_id);
@@ -769,7 +868,12 @@ pub async fn update_conflict_apply(
     let _dataset = state.dataset_read()?;
     let db = Arc::clone(&state.db);
     let ops = Arc::clone(&state.ops);
-    let res = tokio::task::spawn_blocking(move || svc_update_conflict_apply(&db, &ops, request))
+    let generation=ops.generation();
+    let res = tokio::task::spawn_blocking(move || {
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        svc_update_conflict_apply(&db, &ops, request)
+    })
         .await
         .map_err(|e| AppError::internal(format!("Lỗi tác vụ cập nhật bản cài: {}", e)))?;
     if res.is_ok() {
@@ -787,7 +891,12 @@ pub async fn uninstall_apply(
     let _dataset = state.dataset_read()?;
     let db = Arc::clone(&state.db);
     let ops = Arc::clone(&state.ops);
-    let res = tokio::task::spawn_blocking(move || svc_uninstall_apply(&db, &ops, targets))
+    let generation=ops.generation();
+    let res = tokio::task::spawn_blocking(move || {
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        svc_uninstall_apply(&db, &ops, targets)
+    })
         .await
         .map_err(|e| AppError::internal(format!("Lỗi tác vụ gỡ cài đặt: {}", e)))?;
     if res.is_ok() {
@@ -1208,4 +1317,46 @@ pub async fn cloud_restore_apply(
 #[tauri::command]
 pub fn operation_cancel(state: State<'_, AppBackendState>, op_id: Option<String>) -> AppResult<bool> {
     Ok(op_id.is_some_and(|id| state.ops.cancel_operation(&id)))
+}
+
+#[tauri::command]
+pub async fn agents_discover(state:State<'_,AppBackendState>)->AppResult<Vec<crate::services::agents::InstalledApplication>> {
+    let db=Arc::clone(&state.db);let ops=Arc::clone(&state.ops);let generation=ops.generation();
+    tokio::task::spawn_blocking(move||{
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        crate::services::agents::discover(&db)
+    }).await.map_err(|e|AppError::internal(e.to_string()))?
+}
+#[tauri::command]
+pub async fn source_preview(state:State<'_,AppBackendState>,request:crate::services::linked_sources::SourceRequest)->AppResult<crate::services::linked_sources::SourcePreview>{
+    let db=Arc::clone(&state.db);let ops=Arc::clone(&state.ops);let generation=ops.generation();
+    tokio::task::spawn_blocking(move||{
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        crate::services::linked_sources::preview(&db,&ops,request)
+    }).await.map_err(|e|AppError::internal(e.to_string()))?
+}
+#[tauri::command]
+pub async fn source_apply(app:AppHandle,state:State<'_,AppBackendState>,request:crate::services::linked_sources::SourceRequest,plan_id:String)->AppResult<serde_json::Value>{
+    let db=Arc::clone(&state.db);let ops=Arc::clone(&state.ops);let generation=ops.generation();
+    let result=tokio::task::spawn_blocking(move||{
+        let _dataset=ops.dataset_lock.try_read().map_err(|_|AppError::cancelled())?;
+        if ops.generation()!=generation{return Err(AppError::cancelled());}
+        match request.action.as_str(){
+            "adopt"=>Ok(serde_json::json!({"skill_uuid":crate::services::linked_sources::adopt(&db,&ops,request,&plan_id)?})),
+            "unlink_alias"=>Ok(serde_json::to_value(crate::services::linked_sources::unlink(&db,&ops,request,&plan_id)?)?),
+            "update"=>{
+                let skill=request.skill_uuid.clone().ok_or_else(||AppError::validation("Chưa chọn Skill nguồn."))?;
+                let targets=vec![crate::services::installer::UpdateConflictTargetInput{physical_key:request.physical_key.clone(),skill_uuid:skill,confirm_unmanaged_overwrite:false}];
+                Ok(serde_json::to_value(crate::services::installer::update_conflict_apply_reviewed(&db,&ops,UpdateConflictApplyRequest{targets},Some((request,plan_id)))?)?)
+            },_=>Err(AppError::validation("Thao tác không hợp lệ."))
+        }
+    }).await.map_err(|e|AppError::internal(e.to_string()))?;
+    if result.is_ok(){emit_library_changed(&app,&state.db);}result
+}
+
+#[tauri::command]
+pub async fn marketplace_discover(state:State<'_,AppBackendState>,query:String,page:usize,session_id:Option<String>)->AppResult<crate::services::marketplace::DiscoveryResult>{
+    state.ops.cloud_scope(crate::services::marketplace::marketplace_discover_session(&state.db,&query,page,session_id.as_deref(),None)).await
 }

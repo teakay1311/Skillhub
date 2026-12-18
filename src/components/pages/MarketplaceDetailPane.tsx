@@ -7,7 +7,7 @@ import { Button, IconButton, Muted, Spacer } from '../common/FormControls';
 export const MarketplaceDetailPane: React.FC<{ skill: MarketplaceSkill }> = ({ skill: p }) => {
   const { state: s, update, openModal, mpClose, mpAction } = useApp();
   const m = s.mp;
-  const status = s.productionMode && p.backendStatus ? p.backendStatus : mpStatus(s, p);
+  const status = mpStatus(s, p);
 
   const setSection = (sec: MarketplaceSection) =>
     update((st) => {
@@ -104,9 +104,10 @@ export const MarketplaceDetailPane: React.FC<{ skill: MarketplaceSkill }> = ({ s
             />
           </>
         ) : m.section === 'content' ? (
-          <pre className="markdown mp-code">{p.md}</pre>
+          <pre className="markdown mp-code">{p.contentLoaded === false ? 'Đang nạp nội dung…' : p.md}</pre>
         ) : (
           <>
+            {p.contentLoaded===false?<Muted>Đang nạp danh sách tệp…</Muted>:null}
             {p.files.map((f) => (
               <Button
                 key={f}

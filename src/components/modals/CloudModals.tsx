@@ -1,3 +1,4 @@
+import {canInstallAgent} from '../../services/agentCapabilities';
 import React from 'react';
 import type { ModalType } from '../../types/models';
 import { useApp } from '../../state/AppContext';
@@ -444,7 +445,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                   st.draft.err = undefined;
                   st.draft.livePlan = undefined;
                   st.draft.agentMappings = {};
-                  st.draft.agents = st.agents.filter((a) => a.found).map((a) => a.n);
+                  st.draft.agents = st.agents.filter((a) => canInstallAgent(st,a)).map((a) => a.n);
                   st.draft.projects = {};
                   st.draft.keys = [...new Set(z.records.map((r) => r.key))];
                 });
@@ -536,7 +537,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
           <>
             <Para>Kiểm tra Agent có sẵn trên máy này.</Para>
             {wanted.map((a) => {
-              const found = s.agents.find((x) => x.n === a && x.found);
+              const found = s.agents.find((x) => x.n === a && canInstallAgent(s,x));
               return (
                 <OptionRow
                   key={a}

@@ -9,13 +9,36 @@ use notify::Watcher;
 use crate::commands::AppBackendState;
 use crate::core::db::Database;
 
+fn validate_qa_storage(identifier:&str,configured:Option<&std::path::Path>,root:&std::path::Path)->Result<(),std::io::Error>{
+    if identifier!="com.skillhub.system-consistency.qa"{return Ok(());}
+    let valid=configured.is_some_and(|p|p.is_absolute()&&p==root&&p.canonicalize().ok().as_deref()==Some(p)&&p.parent().and_then(|p|p.file_name()).is_some_and(|n|n.to_string_lossy().starts_with("Skillhub-QA-system-")));
+    if valid{Ok(())}else{Err(std::io::Error::other("QA app requires an explicit isolated SKILL_MANAGER_DATA_DIR; default library is blocked"))}
+}
+
+#[cfg(test)]
+mod qa_isolation_tests {
+    #[test]
+    fn qa_relaunch_without_environment_cannot_open_default_library(){
+        use super::validate_qa_storage;use std::path::Path;
+        assert!(validate_qa_storage("com.skillhub.system-consistency.qa",None,Path::new("/Users/example/Library/Application Support/Skill Manager/library")).is_err());
+        let t=tempfile::Builder::new().prefix("Skillhub-QA-system-").tempdir().unwrap();let root=t.path().canonicalize().unwrap().join("library");std::fs::create_dir(&root).unwrap();
+        assert!(validate_qa_storage("com.skillhub.system-consistency.qa",Some(&root),&root).is_ok());
+        assert!(validate_qa_storage("com.skillhub.system-consistency.qa",Some(&root),Path::new("/Users/example/library")).is_err());
+        assert!(validate_qa_storage("com.skillhub.skillmanager",None,Path::new("/Users/example/library")).is_ok());
+    }
+}
+
+pub(crate) static STARTED:std::sync::OnceLock<std::time::Instant>=std::sync::OnceLock::new();
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    STARTED.get_or_init(std::time::Instant::now);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let root = crate::core::db::startup_root().map_err(|e| std::io::Error::other(e.to_string()))?;
+            validate_qa_storage(&app.config().identifier,std::env::var("SKILL_MANAGER_DATA_DIR").ok().as_deref().map(std::path::Path::new),&root)?;
             let db = Database::open(&root).map_err(|e| std::io::Error::other(e.to_string()))?;
             let state = AppBackendState::new(db);
 
@@ -152,6 +175,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // Bootstrap & Settings
             commands::app_bootstrap,
+            commands::app_read_state,
+            commands::agents_discover,
+            commands::source_preview,
+            commands::source_apply,
+            commands::marketplace_discover,
+            commands::scan_observation_detail,
+            commands::marketplace_entry_detail,
+            commands::marketplace_search_local,
             commands::settings_update,
             commands::settings_migrate_storage,
             commands::settings_create_backup,

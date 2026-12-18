@@ -1,4 +1,4 @@
-import React from 'react';
+import React,{useState,useEffect} from 'react';
 import { useApp } from '../../state/AppContext';
 import { getVisibleSkills } from '../../services/mock/libraryService';
 import { Icon } from '../icons/Icon';
@@ -15,6 +15,8 @@ export const LibraryPage: React.FC = () => {
     exportSkills,
   } = useApp();
 
+  const [limit,setLimit]=useState(100);
+  useEffect(()=>setLimit(100),[s.q,s.group,s.filter,s.sort]);
   const vs = getVisibleSkills(s);
   const allChecked = vs.length > 0 && vs.every((v) => s.selected.includes(v.id));
   const indeterminate = s.selected.length > 0 && !allChecked;
@@ -105,7 +107,7 @@ export const LibraryPage: React.FC = () => {
 
         <div className="scroll" data-scroll="library">
           {vs.length ? (
-            vs.map((v) => {
+            vs.slice(0,limit).map((v) => {
               const isSelected = s.selected.includes(v.id);
               const isRowHighlighted = isSelected || s.detail === v.id;
               return (
@@ -195,6 +197,7 @@ export const LibraryPage: React.FC = () => {
               />
             </div>
           )}
+          {vs.length>limit?<Button label={`Hiện thêm (${limit}/${vs.length})`} onClick={()=>setLimit(n=>n+100)}/>:null}
         </div>
       </section>
 

@@ -13,7 +13,7 @@ import type {
 } from '../../types/models';
 import { mpVisible } from '../mock/marketplaceService';
 import { createInitialAppState } from '../../data/fixtures';
-import type { AppBootstrapDto, SkillDto } from './tauriBackend';
+import type { AppBootstrapDto, CatalogEntryDto, SkillDto } from './tauriBackend';
 
 // JSON cloning restores Object.prototype. Only a group's own entry is a valid lookup.
 export function groupUuidForName(meta: BackendRuntimeMeta | undefined, name: string): string | undefined {
@@ -80,6 +80,7 @@ function mapSkillDto(dto: SkillDto, id: number): SkillItem {
           repo: dto.source.repo,
           path: dto.source.path,
           rev: dto.source.rev,
+          commitSha:dto.source.commit_sha,
           baseMD: dto.skill_md,
           locallyModified: !dto.source.upstream_base_hash || dto.package_hash !== dto.source.upstream_base_hash,
           key: dto.source.key,
@@ -102,6 +103,9 @@ export function bootstrapDtoToAppState(
   dto: AppBootstrapDto,
   prev?: AppState,
 ): AppState {
+  if (prev && (prev.backendMeta?.workspaceUuid !== dto.workspace_uuid || prev.library !== dto.storage_root)) {
+    prev = {...prev, mp: {...prev.mp, catalog: [], discovery:[], discoveryActive:false,discoveryQuery:undefined,discoverySessionId:undefined}, scan: {...prev.scan, observed: []}};
+  }
   const base = prev ? { ...prev } : createInitialAppState();
   const alloc = stableIdAllocator(prev?.backendMeta);
 
@@ -131,7 +135,8 @@ export function bootstrapDtoToAppState(
     return {
       n: a.display_name,
       path: a.global_root,
-      found: a.detected || a.ready,
+      found: a.detected,
+      cliProbeState:a.cli_probe_state,appDetected:a.app_detected,cliDetected:a.cli_detected,skillsReadable:a.skills_readable??a.detected,installReady:a.install_ready??a.ready,evidence:a.evidence,
       uuid: a.agent_uuid,
       adapterKey: a.adapter_key,
       isCustom: a.is_custom,
@@ -179,6 +184,7 @@ export function bootstrapDtoToAppState(
     snapshotBuiltAt: r.snapshot_built_at,
     lastCheckedAt: r.last_checked_at,
     nextRefreshAt: r.next_refresh_at,
+    needsLiveIndex:r.needs_live_index,
     lastErrorCode: r.last_error_code,
   }));
 
@@ -196,8 +202,9 @@ export function bootstrapDtoToAppState(
     license: e.license,
     req: e.requirements,
     rev: e.rev,
-    md: e.skill_md,
-    files: e.files,
+    md: dto.capabilities.summary_payload ? (prev?.mp.catalog.find(p => p.key === e.key && p.commitSha === e.commit_sha && p.contentLoaded)?.md ?? '') : e.skill_md,
+    files: dto.capabilities.summary_payload ? (prev?.mp.catalog.find(p => p.key === e.key && p.commitSha === e.commit_sha && p.contentLoaded)?.files ?? []) : e.files,
+    contentLoaded: !dto.capabilities.summary_payload || Boolean(prev?.mp.catalog.some(p => p.key === e.key && p.commitSha === e.commit_sha && p.contentLoaded)),
     risk: e.risk,
     backendStatus: e.status,
     statusNote: e.status_note ?? null,
@@ -212,8 +219,9 @@ export function bootstrapDtoToAppState(
     packageHash: o.content_hash,
     n: o.display_name,
     d: o.description,
-    md: o.content_readable === true ? o.skill_md : '',
-    files: o.content_readable === true ? o.files : [],
+    md: o.content_readable === true ? (dto.capabilities.summary_payload ? (prev?.scan.observed.find(p => p.key === o.candidate_id && p.packageHash === o.content_hash && p.contentLoaded)?.md ?? '') : o.skill_md) : '',
+    files: o.content_readable === true ? (dto.capabilities.summary_payload ? (prev?.scan.observed.find(p => p.key === o.candidate_id && p.packageHash === o.content_hash && p.contentLoaded)?.files ?? []) : o.files) : [],
+    contentLoaded: !dto.capabilities.summary_payload || Boolean(o.content_readable && prev?.scan.observed.some(p => p.key === o.candidate_id && p.packageHash === o.content_hash && p.contentLoaded)),
     invalid: o.state_code === 'invalid',
     sensitive: o.state_code === 'sensitive',
     backendStateCode: o.state_code as ObservedSkill['backendStateCode'],
@@ -222,6 +230,7 @@ export function bootstrapDtoToAppState(
     locations: o.locations.map((l) => ({
       path: l.path,
       sourcePaths: l.source_paths ?? [],
+      physicalKey:l.physical_key,
       agents: l.agents,
       scope: l.scope,
       project: l.project,
@@ -393,6 +402,7 @@ export function bootstrapDtoToAppState(
   if (next.mp.selected && !mpVisible(next).some((item) => item.key === next.mp.selected)) {
     next.mp.selected = null;
   }
+  if(mpRepos.some(r=>r.state==='Đã lưu cấu hình, chưa nạp được danh mục.'&&!prev?.mp.repos.some(old=>old.repo===r.repo&&old.state===r.state)))next.toast='Đã lưu cấu hình, chưa nạp được danh mục.';
   return next;
 }
 
@@ -431,4 +441,29 @@ export function buildCloudRestoreRequest(s: AppState, d: ModalDraft) {
     include_project_scope: Object.keys(projectMappings).length > 0,
     selected_agents: selectedAgents,
   };
+}
+
+/** Empty means full snapshot; a full request must dominate queued partial reads. */
+export function mergeReadSections(current:readonly string[],incoming:readonly string[]):string[]{
+  return current.length&&incoming.length?[...new Set([...current,...incoming])]:[];
+}
+
+/** Apply one pinned body; result rows never own all previously opened discovery bodies. */
+export function applyMarketplaceDetail(
+  state:AppState, item:MarketplaceSkill, detail:CatalogEntryDto,
+  owner:{workspace?:string;root:string;session?:string},
+):MarketplaceSkill {
+  const discovery=item.entryId?.startsWith('discovery:')===true;
+  const cancelled=()=>({code:'CANCELLED',message:'Phiên bản danh mục hoặc thư viện đã thay đổi.'});
+  if(state.backendMeta?.workspaceUuid!==owner.workspace||state.library!==owner.root||item.key!==detail.key||item.commitSha!==detail.commit_sha)throw cancelled();
+  const mp=state.mp;
+  if(discovery&&(!mp.discoveryActive||mp.discoverySessionId!==owner.session))throw cancelled();
+  const current=(discovery?mp.discovery||[]:mp.catalog).find(e=>e.key===item.key&&e.commitSha===detail.commit_sha);
+  if(!current)throw cancelled();
+  const loaded={...current,md:detail.skill_md,files:[...detail.files],risk:detail.risk,statusNote:detail.status_note,contentLoaded:true};
+  // A late response may serve its download caller, but must not evict the visible body.
+  if(discovery&&mp.selected!==item.key)return loaded;
+  if(discovery)for(const other of mp.discovery||[]){if(other!==current){other.md='';other.files=[];other.contentLoaded=false;}}
+  Object.assign(current,loaded);
+  return loaded;
 }

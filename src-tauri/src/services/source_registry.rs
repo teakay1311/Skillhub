@@ -527,3 +527,9 @@ pub(crate) fn reconcile_consumers(
     }
     Ok(())
 }
+
+pub(crate) fn remove_entry(conn:&Connection,path:&Path)->AppResult<()> {
+    for mut record in view(conn)?.into_values().filter(|r|r.version==1) {
+        record.entries.retain(|s|s.entry_path.as_deref()!=Some(path));save(conn,&record)?;
+    } Ok(())
+}

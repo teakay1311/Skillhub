@@ -87,6 +87,12 @@ pub struct SkillDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentDto {
+    #[serde(default)] pub cli_probe_state: String,
+    #[serde(default)] pub app_detected: bool,
+    #[serde(default)] pub cli_detected: bool,
+    #[serde(default)] pub skills_readable: bool,
+    #[serde(default)] pub install_ready: bool,
+    #[serde(default)] pub evidence: Vec<String>,
     pub agent_uuid: String,
     pub adapter_key: String,
     pub display_name: String,
@@ -269,6 +275,7 @@ pub struct ImportInspectDto {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CatalogRepoDto {
+    #[serde(default)] pub needs_live_index: bool,
     pub repo_id: String,
     pub repo: String,
     pub enabled: bool,

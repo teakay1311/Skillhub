@@ -1,5 +1,6 @@
-/// <reference types="vite/client" />
-import React, { useCallback } from 'react';
+import {qaPaint} from './services/qaPerformance';
+import {QaPerformance} from './components/common/QaPerformance';
+import React, { useCallback,useLayoutEffect } from 'react';
 import { AppProvider, useApp, type AppActions } from './state/AppContext';
 import { HeaderBar } from './components/layout/HeaderBar';
 import { Sidebar } from './components/layout/Sidebar';
@@ -25,6 +26,7 @@ declare global {
 
 const WorkspaceShell: React.FC = () => {
   const { state: s, update } = useApp();
+  useLayoutEffect(()=>qaPaint(),[s.page,s.q,s.mp.q,s.backendMeta?.workspaceUuid]);
   const hasDetail =
     s.page === 'marketplace'
       ? Boolean(s.mp.selected)
@@ -32,6 +34,7 @@ const WorkspaceShell: React.FC = () => {
 
   return (
     <>
+      <QaPerformance/>
       <HeaderBar />
       <div className="workspace" inert={Boolean(s.modal)}>
         <Sidebar />

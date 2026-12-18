@@ -1,0 +1,129 @@
+{
+  "branch": "codex/system-consistency",
+  "base_commit": "3af38abca8ae1baa193e2015d4df3348f385bf30",
+  "scope": [
+    "R1",
+    "R2",
+    "R3",
+    "R4"
+  ],
+  "dependencies_added": false,
+  "schema_migration_added": false,
+  "commit_merge_release_performed": false,
+  "baseline": {
+    "reproductions_failed": 4,
+    "log": "baseline-red.txt"
+  },
+  "regressions": {
+    "frontend_passed": 63,
+    "rust_library_passed": 209,
+    "repair_tool_passed": 5,
+    "rust_ignored": 3,
+    "rust_filtered": 1,
+    "filtered_test": "ic5_maximum_raw_package_roundtrips_with_zip_overhead",
+    "typecheck": "passed",
+    "production_build": "passed"
+  },
+  "repairs": {
+    "R1": {
+      "summary": "Atomic page summaries/progress; evictable pinned content; bounded cache; session detail; single-flight",
+      "fixture_before": {
+        "checked": 6,
+        "entries": 5,
+        "paused": false
+      },
+      "fixture_after": {
+        "checked": 6,
+        "entries": 6,
+        "paused": false
+      }
+    },
+    "R2": {
+      "summary": "Count max three attempted repositories; retained per-repo errors; rotating retry queue; verified count only successes",
+      "fixture_after_failure": {
+        "checked": 0,
+        "entries": 0,
+        "paused": true,
+        "metadata_requests": 2
+      },
+      "fixture_after_recovery": {
+        "checked": 1,
+        "entries": 1,
+        "paused": false,
+        "metadata_requests": 3
+      },
+      "persistent_failures_do_not_starve_other_repositories": true
+    },
+    "R3": {
+      "summary": "Shared two-worker queue; four-second deadline; bounded nonblocking output; unverified status; 60-second evidence validity",
+      "working_hermes_and_codex_with_slow_other_cli": true,
+      "all_slow_probes_bounded": true,
+      "missing_binary_not_found": true,
+      "stale_evidence_not_detected": true
+    },
+    "R4": {
+      "summary": "Mutation/restore-time bundled floor; seed savepoint and warning; preserve configuration and restored data",
+      "snapshot_before": 17,
+      "snapshot_after_readd_before_fix": 0,
+      "snapshot_after_readd_after_fix": 17,
+      "seed_failure_keeps_configuration_and_no_partial_cache": true,
+      "backup_preserves_library_owner_consumer_draft": true,
+      "sync_cache_is_local_only": true
+    }
+  },
+  "native_qa": {
+    "bundle_identifier": "com.skillhub.system-consistency.qa",
+    "qa_root": "/private/tmp/Skillhub-QA-system-r1-r4-20261218/library",
+    "sessions": 1,
+    "approximate_minutes": 5,
+    "default_source_readded_shows_17_before_network": true,
+    "hermes_categorized_installations": 44,
+    "live_discovery_initial_entries": 122,
+    "live_discovery_after_continuation": 236,
+    "live_verified_repositories": 1,
+    "live_total_repositories_in_page": 10,
+    "paused": true,
+    "timeout_reported_without_false_completion": true,
+    "downloaded_skill": "anthropics/skills:skills/brand-guidelines",
+    "download_commit": "c82f95bc9d46711013adb11f692bcd915f559ce0",
+    "download_package_hash": "a4948b44be0d646ab7477b423aa6cb963deba71d0a7374e33d663d5bda9cd099",
+    "downloaded_files": [
+      "LICENSE.txt",
+      "SKILL.md"
+    ],
+    "library_count_before": 429,
+    "library_count_after": 430,
+    "no_auto_install": true,
+    "data_checks": {
+      "existing_skills_unchanged": true,
+      "owners_unchanged": true,
+      "consumers_unchanged": true,
+      "groups_unchanged": true,
+      "drafts_unchanged": true
+    },
+    "integrity": "ok",
+    "foreign_key_violations": 0,
+    "ui_metrics": {
+      "cold_native_ms": 3987,
+      "cold_samples": 1,
+      "input_paint_p95_ms": 43,
+      "input_samples": 17,
+      "navigation_paint_p95_ms": 61,
+      "navigation_samples": 4
+    },
+    "scope_note": "Native smoke ran before the final backend-only rotating retry order adjustment; all final source passed the complete Rust suite. No second native smoke."
+  },
+  "limitations": [
+    "No 100 MiB test or broad release benchmark rerun.",
+    "Three opt-in benchmark/live tests remain ignored.",
+    "Discovery intentionally partial at the 60-second budget; external GitHub cooldown is respected.",
+    "UI timing is one debug QA run, not a comprehensive performance benchmark."
+  ],
+  "evidence_sha256": {
+    "baseline-red.txt": "bcd6b28c1c0b4752c48d5f5a87937d6bffe422abb50881e9fadd2474b557e785",
+    "rust-regression.txt": "34b1b0c2f87abde9aca16ca57e803a9ca0d60e40f79e0c1f665d72e187aef50f",
+    "frontend.txt": "adccd055471c5fce184b99da48f4ae19fc4c78b5ea3e5336ba2b025face5bbe6",
+    "build.txt": "4cbb1bfceecc11a172d38037a1013ce51fa6b5e11207bcedd2e70b364ffa3c54",
+    "targeted-retry.txt": "1205f8f0a4b595d9cef24fbee9a5f6eff5a9417aa84d9603789485ae1a2ad10a"
+  }
+}

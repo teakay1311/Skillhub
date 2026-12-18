@@ -37,54 +37,97 @@ pub struct AgentRootSpec {
     pub root_uuid: Option<String>,
 }
 
-/// Safe non-destructive CLI version probe with 2-second timeout (§6.1, §16.2).
-fn detect_cli_version(binary_names: &[&str]) -> Option<String> {
-    for bin in binary_names {
-        let mut child = match Command::new(bin)
-            .arg("--version")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-        {
-            Ok(c) => c,
-            Err(_) => continue,
-        };
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            match child.try_wait() {
-                Ok(Some(status)) => {
-                    if status.success() {
-                        if let Ok(output) = child.wait_with_output() {
-                            let s = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                            if !s.is_empty() {
-                                return Some(s.lines().next().unwrap_or(&s).chars().take(64).collect());
-                            }
-                            let e = String::from_utf8_lossy(&output.stderr).trim().to_string();
-                            if !e.is_empty() {
-                                return Some(e.lines().next().unwrap_or(&e).chars().take(64).collect());
-                            }
-                            return Some("installed".into());
-                        }
-                    }
-                    break;
-                }
-                Ok(None) => {
-                    if Instant::now() >= deadline {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(25));
-                }
-                Err(_) => {
-                    let _ = child.kill();
-                    break;
-                }
+#[derive(Clone, Debug)]
+pub(crate) struct CliProbe {
+    pub(crate) state: &'static str,
+    pub(crate) version: Option<String>,
+    checked_at: Option<Instant>,
+}
+impl CliProbe {
+    fn unknown() -> Self { Self { state: "unverified", version: None, checked_at: None } }
+    fn current(&self) -> Self {
+        let mut row=self.clone();
+        if self.checked_at.is_none_or(|at|at.elapsed()>=Duration::from_secs(60)){row.state="unverified";}
+        row
+    }
+}
+/// Known CLI only; nonblocking bounded output prevents inherited pipes from extending the deadline.
+pub(crate) fn probe_cli_binary(binary:&std::ffi::OsStr,deadline:Instant)->CliProbe {
+    use std::io::Read;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    let mut command=Command::new(binary);
+    command.arg("--version").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).process_group(0);
+    let mut child=match command.spawn(){
+        Ok(child)=>child,
+        Err(e)=>return CliProbe{state:if e.kind()==std::io::ErrorKind::NotFound{"not_found"}else{"unverified"},version:None,checked_at:Some(Instant::now())},
+    };
+    // SAFETY: fcntl only changes flags on owned pipe descriptors kept alive by child.
+    for fd in [child.stdout.as_ref().unwrap().as_raw_fd(),child.stderr.as_ref().unwrap().as_raw_fd()] {
+        let ready=unsafe {let flags=libc::fcntl(fd,libc::F_GETFL);flags>=0&&libc::fcntl(fd,libc::F_SETFL,flags|libc::O_NONBLOCK)>=0};
+        if !ready{unsafe{libc::kill(-(child.id() as i32),libc::SIGKILL);}let _=child.kill();let _=child.wait();return CliProbe{state:"unverified",version:None,checked_at:Some(Instant::now())};}
+    }
+    let mut stdout=Vec::new();let mut stderr=Vec::new();
+    fn drain(reader:&mut impl Read,output:&mut Vec<u8>){
+        let mut bytes=[0;4096];
+        // Bounded work per poll, including a noisy known CLI.
+        for _ in 0..16 {match reader.read(&mut bytes){Ok(0)|Err(_)=>break,Ok(n)=>{let keep=n.min(4096-output.len());output.extend_from_slice(&bytes[..keep]);}}}
+    }
+    loop {
+        drain(child.stdout.as_mut().unwrap(),&mut stdout);drain(child.stderr.as_mut().unwrap(),&mut stderr);
+        match child.try_wait(){
+            Ok(Some(status))=>{
+                // A version process must not leave background descendants holding its pipes.
+                unsafe {libc::kill(-(child.id() as i32),libc::SIGKILL);}
+                drain(child.stdout.as_mut().unwrap(),&mut stdout);drain(child.stderr.as_mut().unwrap(),&mut stderr);
+                let version=if status.success(){
+                    let text=if stdout.is_empty(){&stderr}else{&stdout};
+                    Some(String::from_utf8_lossy(text).lines().next().unwrap_or("installed").trim().chars().take(64).collect::<String>()).map(|v|if v.is_empty(){"installed".into()}else{v})
+                }else{None};
+                return CliProbe{state:if version.is_some(){"detected"}else{"unverified"},version,checked_at:Some(Instant::now())};
             }
+            Ok(None) if Instant::now()<deadline=>std::thread::sleep(Duration::from_millis(10).min(deadline.saturating_duration_since(Instant::now()))),
+            _=>{unsafe {libc::kill(-(child.id() as i32),libc::SIGKILL);}let _=child.kill();let _=child.wait();return CliProbe{state:"unverified",version:None,checked_at:Some(Instant::now())};}
         }
     }
-    None
+}
+const CLI_KEYS:[&str;5]=["claude-code","codex","opencode","gemini-cli","hermes"];
+#[derive(Default)]
+struct CliCache { rows:HashMap<String,CliProbe>,at:Option<Instant>,running:bool }
+fn cli_cache()->&'static std::sync::Mutex<CliCache>{
+    static C:std::sync::OnceLock<std::sync::Mutex<CliCache>>=std::sync::OnceLock::new();C.get_or_init(Default::default)
+}
+fn cli_probe_snapshot()->HashMap<String,CliProbe>{
+    cli_cache().lock().unwrap().rows.iter().map(|(k,v)|(k.clone(),v.current())).collect()
+}
+pub(crate) fn probe_cli_queue(keys:Vec<String>,old:&HashMap<String,CliProbe>,probe:impl Fn(&str,Instant)->CliProbe+Sync)->HashMap<String,CliProbe>{
+    let mut keys=keys;
+    keys.sort_by_key(|k|old.get(k).map(|p|(p.current().state!="unverified",p.checked_at)).unwrap_or((false,None)));
+    let queue=std::sync::Mutex::new(std::collections::VecDeque::from(keys));
+    let deadline=Instant::now()+Duration::from_secs(4);
+    let rows=std::thread::scope(|scope|{
+        let work=||{let mut result=Vec::new();loop{
+            if Instant::now()>=deadline {break;}
+            let Some(key)=queue.lock().unwrap().pop_front()else{break};
+            let limit=deadline.min(Instant::now()+Duration::from_secs(2));let mut row=probe(&key,limit);
+            if row.version.is_none()&&row.state=="unverified"{row.version=old.get(&key).and_then(|p|p.version.clone());}
+            result.push((key,row));
+        }result};
+        let left=scope.spawn(work);let right=work();left.join().unwrap_or_default().into_iter().chain(right).collect::<HashMap<_,_>>()
+    });
+    let mut result=rows;
+    for key in queue.into_inner().unwrap(){let mut row=old.get(&key).cloned().unwrap_or_else(CliProbe::unknown);row.state="unverified";result.insert(key,row);}
+    result
+}
+fn cached_cli_probes(force:bool)->HashMap<String,CliProbe>{
+    let old={let mut cache=cli_cache().lock().unwrap();
+        if cache.running||(!force&&cache.at.is_some_and(|at|at.elapsed()<Duration::from_secs(60))){return cache.rows.iter().map(|(k,v)|(k.clone(),v.current())).collect();}
+        cache.running=true;cache.rows.clone()
+    };
+    let rows=probe_cli_queue(CLI_KEYS.iter().map(|k|k.to_string()).collect(),&old,|key,deadline|{
+        match binaries_for_adapter(key).first(){Some(binary)=>probe_cli_binary(std::ffi::OsStr::new(binary),deadline),None=>CliProbe::unknown()}
+    });
+    let mut cache=cli_cache().lock().unwrap();cache.rows=rows.clone();cache.at=Some(Instant::now());cache.running=false;rows
 }
 
 fn binaries_for_adapter(adapter_key: &str) -> &'static [&'static str] {
@@ -93,6 +136,7 @@ fn binaries_for_adapter(adapter_key: &str) -> &'static [&'static str] {
         "codex" => &["codex"],
         "opencode" => &["opencode"],
         "gemini-cli" => &["gemini"],
+        "hermes" => &["hermes"],
         _ => &[],
     }
 }
@@ -191,36 +235,44 @@ pub fn agents_list(db: &Database, probe_cli: bool) -> AppResult<Vec<AgentDto>> {
     drop(stmt);
     drop(conn);
 
+    let readable_agents=authorized_roots(&db.conn.lock().unwrap(),None,true)?.into_iter().filter(|r|fs::read_dir(&r.path).is_ok()).map(|r|r.agent_uuid).collect::<HashSet<_>>();
+    let probes=if probe_cli{cached_cli_probes(false)}else{cli_probe_snapshot()};
     let mut out = Vec::with_capacity(raw_rows.len());
-    for (agent_uuid, adapter_key, display_name, global_root, is_custom, mut detected, mut version, _ready, caps_json) in raw_rows {
+    for (agent_uuid, adapter_key, display_name, global_root, is_custom, _detected, mut version, _ready, caps_json) in raw_rows {
         let expanded = expand_user_path(&global_root).unwrap_or_else(|_| PathBuf::from(&global_root));
-        let root_exists = expanded.exists() || expanded.parent().map(|p| p.exists()).unwrap_or(false);
-        if probe_cli && !is_custom {
-            if let Some(ver) = detect_cli_version(binaries_for_adapter(&adapter_key)) {
-                detected = true;
-                version = Some(ver);
-            } else {
-                detected = expanded.exists();
-                version = None;
-            }
-        } else if expanded.exists() {
-            detected = true;
-        }
-        let ready = detected || root_exists;
+        let inventory = installed_applications(false);
+        let bound=db.get_meta(&format!("agent_application_v1:{agent_uuid}"))?.and_then(|v|serde_json::from_str::<InstalledApplication>(&v).ok());
+        let apps: Vec<_> = inventory.iter().filter(|a| adapter_for_app(&a.name, &a.bundle_id) == Some(adapter_key.as_str()) || bound.as_ref().is_some_and(|b|if b.bundle_id.is_empty(){a.path==b.path}else{a.bundle_id==b.bundle_id})).collect();
+        let app_detected = !apps.is_empty();
+        let probe=probes.get(&adapter_key).cloned().unwrap_or_else(CliProbe::unknown).current();
+        let cli_probe_state=if is_custom{"unverified"}else{probe.state}.to_string();
+        let cli_detected=cli_probe_state=="detected";
+        let historical_version=version.take();
+        version=if cli_detected{probe.version.clone()}else{None};
+        let skills_readable = readable_agents.contains(&agent_uuid);
+        let detected = app_detected || cli_detected;
+        // Existing writable directories and creatable parents are independent of installed-app evidence.
+        let install_ready = !is_protected_path(&expanded, false).0
+            && (expanded.is_dir() || expanded.parent().is_some_and(|p| p.is_dir() && !is_protected_path(p, false).0));
+        let ready = install_ready;
+        let mut evidence: Vec<String> = apps.iter().map(|a|a.path.clone()).collect();
+        if cli_detected { evidence.push(format!("CLI: {}", binaries_for_adapter(&adapter_key).join(", "))); }
+        if skills_readable { evidence.push(expanded.to_string_lossy().into_owned()); }
         let supports_project = serde_json::from_str::<serde_json::Value>(&caps_json)
             .ok()
             .and_then(|v| v.get("supports_project").and_then(|b| b.as_bool()))
             .unwrap_or(!is_custom);
 
-        {
+        if probe_cli {
             let conn = db.conn.lock().unwrap();
             let _ = conn.execute(
                 "UPDATE agents SET detected = ?1, detected_version = ?2, ready = ?3 WHERE agent_uuid = ?4",
-                params![if detected { 1 } else { 0 }, version, if ready { 1 } else { 0 }, agent_uuid],
+                params![if detected { 1 } else { 0 }, if cli_probe_state=="not_found"{None}else{version.clone().or(historical_version)}, if ready { 1 } else { 0 }, agent_uuid],
             );
         }
 
         out.push(AgentDto {
+            cli_probe_state, app_detected, cli_detected, skills_readable, install_ready, evidence,
             installed_count: *counts.get(&agent_uuid).unwrap_or(&0),
             agent_uuid,
             adapter_key,
@@ -240,6 +292,12 @@ pub fn agents_list(db: &Database, probe_cli: bool) -> AppResult<Vec<AgentDto>> {
 /// Creates a custom agent or updates an agent's display name / path (§6.1, §16.2, GAP-04).
 /// Blocks changing global_root while active installations exist at the old root.
 pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
+    agent_save_with_application(db,input,None)
+}
+
+pub fn agent_save_with_application(db:&Database,input:AgentSaveInput,application_path:Option<&str>)->AppResult<AgentDto>{
+    let application=application_path.map(|path|installed_applications(false).into_iter().find(|a|a.path==path).ok_or_else(||AppError::validation("Ứng dụng không còn trong danh sách phát hiện; hãy phát hiện lại."))).transpose()?;
+
     let display_name = input.display_name.trim().to_string();
     if display_name.is_empty() || display_name.chars().count() > 80 {
         return Err(AppError::validation_field(
@@ -355,6 +413,7 @@ pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
         }
         if old_norm != normalized { super::source_registry::configuration_changed(&conn,agent_uuid,"Global")?; }
 
+        if let Some(app)=&application{conn.execute("INSERT INTO app_meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![format!("agent_application_v1:{agent_uuid}"),serde_json::to_string(app)?])?;}
         conn.commit()?;
         drop(guard);
         db.append_log(
@@ -402,6 +461,7 @@ pub fn agent_save(db: &Database, input: AgentSaveInput) -> AppResult<AgentDto> {
             normalized.to_string_lossy().to_string()
         ],
     )?;
+    if let Some(app)=&application{conn.execute("INSERT INTO app_meta(key,value) VALUES(?1,?2) ON CONFLICT(key) DO UPDATE SET value=excluded.value",params![format!("agent_application_v1:{agent_uuid}"),serde_json::to_string(app)?])?;}
     conn.commit()?;
     drop(guard);
 
@@ -505,6 +565,7 @@ pub fn agent_delete(
         "DELETE FROM agents WHERE agent_uuid = ?1",
         params![agent_uuid],
     )?;
+    conn.execute("DELETE FROM app_meta WHERE key=?1",[format!("agent_application_v1:{agent_uuid}")])?;
     for key in keys {
         let names: Vec<String> = {
             let mut stmt = conn.prepare("SELECT DISTINCT a.display_name FROM agent_consumers ac
@@ -887,6 +948,12 @@ pub(crate) fn authorized_roots(
         }
     }
 
+    // A categorized adapter authorizes direct parents only; existing entry.parent()==root guards remain intact.
+    let mut derived = Vec::new();
+    for spec in &specs {
+        if spec.adapter_key == "hermes" { expand_categories(spec, &mut derived); }
+    }
+    specs.extend(derived);
     Ok(specs)
 }
 
@@ -1041,6 +1108,8 @@ mod review_regressions {
         };
         assert_eq!(add().len(), 1);
         assert!(add().is_empty());
+        let app_key=format!("agent_application_v1:{}",agent.agent_uuid);
+        db.set_meta(&app_key,"{\"path\":\"/Applications/Future Agent.app\",\"bundle_id\":\"qa.future.agent\"}").unwrap();
         let edited = agent_save(
             &db,
             AgentSaveInput {
@@ -1052,6 +1121,7 @@ mod review_regressions {
         )
         .unwrap();
         assert!(edited.supports_project);
+        assert!(db.get_meta(&app_key).unwrap().unwrap().contains("qa.future.agent"));
         assert_eq!(
             scan_roots_list(&db)
                 .unwrap()
@@ -1071,4 +1141,116 @@ mod review_regressions {
             project.join(".qa/skills")
         );
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledApplication {
+    pub name: String,
+    pub bundle_id: String,
+    pub path: String,
+    pub adapter_key: Option<String>,
+}
+
+fn adapter_for_app(name: &str, bundle: &str) -> Option<&'static str> {
+    let n = name.to_lowercase(); let b = bundle.to_lowercase();
+    if n == "hermes" || n == "hermes agent" || b.contains("hermes") { Some("hermes") }
+    else if n == "codex" || b == "com.openai.codex" { Some("codex") }
+    else if n == "claude" || b == "com.anthropic.claudefordesktop" { Some("claude-code") }
+    else if n == "opencode" || b.contains("opencode") { Some("opencode") }
+    else { None }
+}
+
+pub fn inventory_at(roots: &[PathBuf]) -> Vec<InstalledApplication> {
+    let mut out=Vec::new();
+    for root in roots {
+        let Ok(entries)=fs::read_dir(root) else {continue};
+        for entry in entries.flatten().take(4096) {
+            let path=entry.path();
+            if path.extension().and_then(|x|x.to_str())!=Some("app") {continue;}
+            // Read bundle metadata using an OS-owned parser. Never launch discovered applications.
+            let info=path.join("Contents/Info.plist");
+            if fs::metadata(&info).is_ok_and(|m|m.len()>1024*1024){continue;}
+            let value=Command::new("/usr/bin/plutil").args(["-convert","json","-o","-"]).arg(&info)
+                .output().ok().filter(|o|o.status.success()).and_then(|o|serde_json::from_slice::<serde_json::Value>(&o.stdout).ok()).unwrap_or_default();
+            let name=value["CFBundleDisplayName"].as_str().or_else(||value["CFBundleName"].as_str()).unwrap_or_else(||path.file_stem().and_then(|x|x.to_str()).unwrap_or("App")).to_string();
+            let bundle=value["CFBundleIdentifier"].as_str().unwrap_or("").to_string();
+            let adapter=adapter_for_app(&name,&bundle).map(str::to_owned);
+            let text=format!("{name} {bundle}").to_lowercase();
+            if adapter.is_some() || ["agent","assistant","cursor","windsurf","antigravity","cline","roo code","chatgpt","gemini"].iter().any(|w|text.contains(w)) {
+                out.push(InstalledApplication{name,bundle_id:bundle,path:path.to_string_lossy().into_owned(),adapter_key:adapter});
+            }
+        }
+    }
+    out.sort_by(|a,b|a.path.cmp(&b.path));out.dedup_by(|a,b|a.path==b.path);out
+}
+
+pub fn installed_applications(force: bool) -> Vec<InstalledApplication> {
+    static CACHE: std::sync::OnceLock<std::sync::Mutex<Option<(Instant,Vec<InstalledApplication>)>>> = std::sync::OnceLock::new();
+    let mut cache=CACHE.get_or_init(Default::default).lock().unwrap();
+    if !force {if let Some((at,rows))=&*cache {if at.elapsed()<Duration::from_secs(60){return rows.clone();}}}
+    let mut roots=vec![PathBuf::from("/Applications")];
+    if let Ok(home)=expand_user_path("~/Applications"){roots.push(home);}
+    let rows=inventory_at(&roots);*cache=Some((Instant::now(),rows.clone()));rows
+}
+
+
+fn expand_categories(spec: &AgentRootSpec, out: &mut Vec<AgentRootSpec>) {
+    let base=&spec.path;
+    let cached=effective_root_cache().lock().unwrap().get(base).filter(|(at,_)|at.elapsed()<Duration::from_secs(60)).map(|(_,paths)|paths.clone());
+    if let Some(paths)=cached {
+        for path in paths {
+            let mut cursor=base.clone();let mut valid=true;
+            if let Ok(relative)=path.strip_prefix(base){for part in relative.components(){
+                cursor.push(part);if !fs::symlink_metadata(&cursor).is_ok_and(|m|m.is_dir()&&!m.file_type().is_symlink()) || cursor.join("SKILL.md").is_file(){valid=false;break;}
+            }}else{valid=false;}
+            if valid {let mut child=spec.clone();child.path=path;out.push(child);}
+        }return;
+    }
+    let before=out.len();
+    let mut pending=vec![(base.clone(),0usize)];let mut visited=0;
+    while let Some((parent,depth))=pending.pop() {
+        if depth>=8 || visited>=4096 {continue;}
+        let Ok(entries)=fs::read_dir(&parent) else{continue};
+        for entry in entries.flatten() {
+            visited+=1;
+            let p=entry.path();
+            let Ok(meta)=fs::symlink_metadata(&p) else{continue};
+            if !meta.is_dir() || meta.file_type().is_symlink() || !p.starts_with(base) {continue;}
+            if p.join("SKILL.md").is_file(){continue;}
+            let Ok(real)=fs::canonicalize(&p) else{continue};
+            if real!=p || !real.starts_with(base){continue;}
+            let mut child=spec.clone();child.path=p.clone();out.push(child);pending.push((p,depth+1));
+        }
+    }
+    let paths=out[before..].iter().map(|r|r.path.clone()).collect::<Vec<_>>();
+    let mut cache=effective_root_cache().lock().unwrap();if cache.len()>=64{cache.clear();}cache.insert(base.clone(),(Instant::now(),paths));
+
+}
+
+pub fn discover(db:&Database)->AppResult<Vec<InstalledApplication>> {
+    invalidate_effective_roots();let apps=installed_applications(true);cached_cli_probes(true);agents_list(db,true)?;Ok(apps)
+}
+
+type EffectiveRootCache=HashMap<PathBuf,(Instant,Vec<PathBuf>)>;
+fn effective_root_cache()->&'static std::sync::Mutex<EffectiveRootCache>{
+    static CACHE:std::sync::OnceLock<std::sync::Mutex<EffectiveRootCache>>=std::sync::OnceLock::new();CACHE.get_or_init(Default::default)
+}
+pub(crate) fn invalidate_effective_roots(){effective_root_cache().lock().unwrap().clear();}
+
+#[cfg(test)]
+mod cli_repair_tests{
+ use super::*;
+ #[test]
+ fn stale_or_incomplete_cli_is_not_current_evidence(){
+  let old=CliProbe{state:"detected",version:Some("1.0".into()),checked_at:Some(Instant::now()-Duration::from_secs(61))};assert_eq!(old.current().state,"unverified");assert_eq!(old.current().version,old.version);
+  let pending=CliProbe{state:"unverified",version:Some("1.0".into()),checked_at:Some(Instant::now())};assert_eq!(pending.current().state,"unverified");
+  let unknown=CliProbe::unknown();let old=HashMap::from([("slow".to_string(),CliProbe{state:"unverified",version:None,checked_at:Some(Instant::now())}),("pending".to_string(),unknown)]);let order=std::sync::Mutex::new(Vec::new());
+  probe_cli_queue(vec!["slow".into(),"pending".into()],&old,|key,_|{order.lock().unwrap().push(key.to_owned());CliProbe::unknown()});assert_eq!(order.lock().unwrap()[0],"pending");
+ }
+ #[test]
+ fn all_slow_probes_stop_at_budget_without_children(){
+  use std::os::unix::fs::PermissionsExt;let t=tempfile::tempdir().unwrap();let path=t.path().join("slow");fs::write(&path,"#!/bin/sh\nexec /bin/sleep 20\n").unwrap();fs::set_permissions(&path,fs::Permissions::from_mode(0o755)).unwrap();
+  let start=Instant::now();let rows=probe_cli_queue((0..5).map(|i|format!("slow-{i}")).collect(),&HashMap::new(),|_,deadline|probe_cli_binary(path.as_os_str(),deadline));assert!(start.elapsed()<Duration::from_millis(4500));assert_eq!(rows.len(),5);assert!(rows.values().all(|r|r.state=="unverified"));
+  let absent=probe_cli_binary(t.path().join("absent").as_os_str(),Instant::now()+Duration::from_secs(1));assert_eq!(absent.state,"not_found");
+ }
 }

@@ -3463,7 +3463,7 @@ checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
 
 [[package]]
 name = "skill-manager"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "block2",
  "chrono",

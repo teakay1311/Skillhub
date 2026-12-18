@@ -2018,6 +2018,7 @@ pub fn restore_local_backup(
     backup_zip_path: &str,
     mode: &str, // merge | replace
 ) -> AppResult<OperationSummaryDto> {
+    super::linked_sources::require_settled_journal(db)?;
     if !matches!(mode,"merge"|"replace"){return Err(AppError::validation("Chế độ khôi phục không hợp lệ."));}
     let zip_path = expand_user_path(backup_zip_path)?;
     db.check_backup_path(&zip_path)?;
@@ -2194,10 +2195,12 @@ pub fn restore_local_backup(
             tx.commit()?;
         }
 
-        let msg = format!(
+        let warnings=super::catalog_cache::seed_warnings(&db.conn.lock().unwrap())?;
+        let mut msg = format!(
             "Đã khôi phục {} Skill ({} bỏ qua). Không thay đổi bản cài Agent trên máy.",
             restored_skills, skipped
         );
+        if !warnings.is_empty(){msg.push_str(" ");msg.push_str(super::catalog_cache::SEED_WARNING);}
         let _ = db.append_log("restore", "Kết quả khôi phục", &msg);
 
         Ok(OperationSummaryDto {
@@ -2210,10 +2213,10 @@ pub fn restore_local_backup(
             error_count: 0,
             cancelled: false,
             rows: Vec::new(),
-            lines: vec![
+            lines: {let mut lines=vec![
                 format!("Chế độ: {}", if mode == "replace" { "Thay thế" } else { "Gộp dữ liệu" }),
                 format!("Nguồn: {}", zip_path.display()),
-            ],
+            ];lines.extend(warnings);lines},
         })
     })();
 
@@ -2586,6 +2589,7 @@ pub fn migrate_storage_with(
     prepare: impl FnOnce() -> AppResult<()>,
     activate: impl FnOnce() -> AppResult<()>,
 ) -> AppResult<String> {
+    super::linked_sources::require_settled_journal(db)?;
     let requested = expand_user_path(raw_new_root)?;
     db.check_backup_path(&requested)?;
     let new_root = crate::core::fs_atomic::canonicalize_best_effort(&requested);
