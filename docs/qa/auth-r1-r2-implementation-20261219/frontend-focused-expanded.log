@@ -1,0 +1,69 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/github-followup.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after CANCELLED without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after GITHUB_RECONNECT without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-followup.test.tsx > R2 confirmed auth change converges with at most one extra data read and no network refresh
+R2_BUDGET {"statusReads":1,"dataReads":2,"networkRefreshes":0}
+
+ ❯ tests/github-followup.test.tsx (27 tests | 1 failed) 439ms
+   ✓ GH-01 remounting settings with native connecting preserves the cancel control 7ms
+   ✓ GH-04/08 coalesces hints and drops an old same-generation read 53ms
+   ✓ GH-03/08 a read failure retains confirmed status and does not retry itself 1ms
+   ✓ GH-02 command completion reconciles native reconnect instead of its stale payload 1ms
+   ✓ GH-02 command completion reconciles native connected instead of its stale payload 1ms
+   ✓ GH-02 command completion reconciles native anonymous instead of its stale payload 1ms
+   ✓ GH-03 cancel after remount handles acknowledgement/error=false without claiming unknown success 1ms
+   ✓ GH-03 cancel after remount handles acknowledgement/error=true without claiming unknown success 0ms
+   ✓ GH-07/08 canonical auth is applied before bridge derivations during a Library swap 1ms
+   ✓ GH-08 status-only refresh preserves discovery/cache and issues no catalog read 0ms
+   ✓ GH-01/07 provider intent and native start hint preserve Cancel across settings lifecycles 53ms
+   ✓ GH-04 a delayed event payload is a hint and cannot resurrect connecting with the same generation 51ms
+   ✓ GH-02 old provider completions cannot change a disposed provider or leave Cancel pending 50ms
+   ✓ GH-01 the disconnect title and control are distinct from login 1ms
+   ✓ GH-06 cancel keeps the original login intent through finalization; first cancel fails=false 1ms
+   ✓ GH-06 cancel keeps the original login intent through finalization; first cancel fails=true 1ms
+   ✓ R2 readback reconciles native reconnect after CANCELLED without an event through the real provider 1ms
+   ✓ R2 readback reconciles native reconnect after GITHUB_RECONNECT without an event through the real provider 0ms
+   ✓ R1 cancelling local preparation never dispatches Connect or Cancel IPC 1ms
+   × R1 IPC wrappers preserve optional argument casing and legacy calls 3ms
+     → Cannot spy on export "invoke". Module namespace is not configurable in ESM. See: https://vitest.dev/guide/browser/#limitations
+   ✓ R2 bootstrap with failed status keeps public data, unknown auth and no self retry or error modal 53ms
+   ✓ R2 queued identical failed hints share one status attempt and retain confirmed auth 52ms
+   ✓ R2 successful catalog data remains updated when auth-status IPC fails 1ms
+   ✓ R2 confirmed auth change converges with at most one extra data read and no network refresh 1ms
+   ✓ R2 same-generation status readback preserves discovery and creates no extra catalog read 0ms
+   ✓ R2 a status older than the hint is not a reason to poll or accept the hint 1ms
+   ✓ R2 unmount while awaiting auth drops the readback without rendering old data 102ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/github-followup.test.tsx > R1 IPC wrappers preserve optional argument casing and legacy calls
+TypeError: Cannot spy on export "invoke". Module namespace is not configurable in ESM. See: https://vitest.dev/guide/browser/#limitations
+ ❯ tests/github-followup.test.tsx:181:66
+    179| 
+    180| it('R1 IPC wrappers preserve optional argument casing and legacy calls…
+    181|  const core=await import('@tauri-apps/api/core');const invoke=vi.spyOn…
+       |                                                                  ^
+    182|  const intent={intentId:'00000000-0000-4000-8000-000000000001',expecte…
+    183|  await tauriBackend.githubConnect(intent);await tauriBackend.githubCan…
+
+Caused by: TypeError: Cannot redefine property: invoke
+ ❯ tests/github-followup.test.tsx:181:66
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 26 passed (27)
+   Start at  20:41:33
+   Duration  848ms (transform 158ms, setup 0ms, collect 212ms, tests 439ms, environment 0ms, prepare 56ms)
+

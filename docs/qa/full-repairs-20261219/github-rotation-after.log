@@ -1,0 +1,7 @@
+
+running 1 test
+REVIEW_ROTATION: state_after_cancel=connected; refresh_posts=1; old_refresh_reused=false; next_request_succeeded=false
+test services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 284 filtered out; finished in 25.11s
+

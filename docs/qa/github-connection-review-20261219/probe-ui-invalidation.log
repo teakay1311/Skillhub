@@ -1,0 +1,33 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/review-auth-invalidation.test.ts
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-review-20261219/probe-source
+
+stdout | tests/review-auth-invalidation.test.ts > must reconcile the native reconnect state after the refresh command loses its lease on 401
+REVIEW_FRONTEND_INVALIDATION: {"visibleState":"connected","visibleGeneration":1,"readbackCalls":0}
+
+ ❯ tests/review-auth-invalidation.test.ts (1 test | 1 failed) 9ms
+   × must reconcile the native reconnect state after the refresh command loses its lease on 401 8ms
+     → expected 'connected' to be 'reconnect' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-auth-invalidation.test.ts > must reconcile the native reconnect state after the refresh command loses its lease on 401
+AssertionError: expected 'connected' to be 'reconnect' // Object.is equality
+
+Expected: "reconnect"
+Received: "connected"
+
+ ❯ tests/review-auth-invalidation.test.ts:17:47
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  11:58:13
+   Duration  503ms (transform 110ms, setup 0ms, collect 161ms, tests 9ms, environment 0ms, prepare 82ms)
+

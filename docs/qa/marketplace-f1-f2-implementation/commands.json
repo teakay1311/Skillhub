@@ -1,0 +1,38 @@
+{
+  "before": {
+    "cmd": "npx vitest run tests/github-marketplace-ordering.test.tsx",
+    "exit_code": 1,
+    "log": "before.log",
+    "meaning": "Both original review findings reproduced before product edits."
+  },
+  "original_after": {
+    "cmd": "npx vitest run tests/github-marketplace-ordering.test.tsx",
+    "exit_code": 0,
+    "log": "original-after.log",
+    "passed": 2
+  },
+  "focused": {
+    "cmd": "SKILLHUB_F1_F2_QA=/private/tmp/skillhub-f1-f2-implementation npx vitest run tests/github-marketplace-lifecycle.test.tsx tests/github-marketplace-ordering.test.tsx tests/github-followup.test.tsx tests/catalog-refresh.test.tsx",
+    "exit_code": 0,
+    "log": "focused-final.log",
+    "passed": 74
+  },
+  "frontend_final": {
+    "cmd": "SKILLHUB_F1_F2_QA=/private/tmp/skillhub-f1-f2-implementation npm test",
+    "exit_code": 0,
+    "log": "frontend-verified.log",
+    "passed": 184,
+    "files": 16
+  },
+  "build_final": {
+    "cmd": "npm run build",
+    "exit_code": 0,
+    "log": "build-verified.log",
+    "includes": "tsc -b and vite build"
+  },
+  "diff_check": {
+    "cmd": "git --no-pager diff --check",
+    "exit_code": 0,
+    "log": "diff-check.log"
+  }
+}

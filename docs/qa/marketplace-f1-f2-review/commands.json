@@ -1,0 +1,34 @@
+{
+  "frontend": {
+    "cmd": "SKILLHUB_F1_F2_QA=/private/tmp/skillhub-f1-f2-review npm test",
+    "exit_code": 0,
+    "passed": 184,
+    "test_files": 16,
+    "log": "frontend.log"
+  },
+  "build": {
+    "cmd": "npm run build",
+    "exit_code": 0,
+    "log": "build.log",
+    "includes": "TypeScript build and Vite production build"
+  },
+  "independent_current": {
+    "cmd": "npx vitest run tests/review-generation-zero.test.tsx",
+    "cwd": "/private/tmp/skillhub-f1-f2-review/probe-source",
+    "exit_code": 1,
+    "failed": 2,
+    "log": "generation-zero-integrated.log"
+  },
+  "independent_baseline": {
+    "cmd": "npx vitest run tests/review-generation-zero.test.tsx",
+    "cwd": "/private/tmp/skillhub-f1-f2-review/baseline-source",
+    "exit_code": 0,
+    "passed": 2,
+    "log": "generation-zero-baseline.log"
+  },
+  "diff_check": {
+    "cmd": "git --no-pager diff --check",
+    "exit_code": 0,
+    "log": "diff-check.log"
+  }
+}

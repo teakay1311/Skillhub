@@ -373,6 +373,8 @@ describe('StateBridge & Dual-Mode Production Translator', () => {
       state,
       update: noop,
       refreshFromBackend: async () => {},
+      githubActivity: { operation: null, checking: false, message: '' },
+      refreshGitHubStatus: async () => {}, runGitHubAction: async () => {},
       runBackend: async () => null,
       nav: noop,
       guard: noop,
@@ -751,6 +753,7 @@ it('catalog provenance and refresh readback preserve draft/filter and reset load
   expect(next.mp.refreshing).toBe(true); expect(next.mp.q).toBe('writing'); expect(next.mp.category).toBe('Nội dung');
   expect(next.modal).toBe('metadata'); expect(next.draft).toBe(prev.draft); expect(next.editor).toBe(prev.editor);
   dto.catalog_repos[0].last_error_code = 'RATE_LIMITED';
+  dto.catalog_repos[0].next_refresh_at = new Date(Date.now() + 60_000).toISOString();
   expect(bootstrapDtoToAppState(dto, next).mp.connection).toBe('rate');
   dto.workspace_uuid = 'other-workspace';
   expect(bootstrapDtoToAppState(dto, next).mp.refreshing).toBe(false);

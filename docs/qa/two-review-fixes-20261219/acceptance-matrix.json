@@ -1,0 +1,156 @@
+{
+  "plan_choice": "A approved",
+  "cases": [
+    {
+      "id": "R1-01",
+      "status": "passed",
+      "scope": "Pending gates controls and shared close/navigation handlers, input and duplicate confirmation",
+      "tests": [
+        "R1-01 pending discard blocks close/navigation/input and runs the original continuation once"
+      ],
+      "evidence": [
+        "frontend-final.log",
+        "repair-only.patch"
+      ]
+    },
+    {
+      "id": "R1-02",
+      "status": "passed",
+      "scope": "Native error payload, SQL abort, recovery and retry; cancellation before confirmation",
+      "tests": [
+        "R1-02 a recognized native error unlocks only its owner and allows a single retry",
+        "r1_failed_delete_retains_recovery_and_reopened_editor_has_a_new_journal"
+      ],
+      "evidence": [
+        "frontend-final.log",
+        "r1-native.log",
+        "r1-journal-proof.json"
+      ]
+    },
+    {
+      "id": "R1-03",
+      "status": "passed",
+      "scope": "Four unknown rejection variants and fake clock; no timeout unlock/retry/editorOpen",
+      "tests": [
+        "R1-03 unknown IPC outcome stays locked without retry or journal probing",
+        "R1-03 advancing the clock never unlocks an unresolved or unknown discard"
+      ],
+      "evidence": [
+        "frontend-final.log",
+        "repair-only.patch"
+      ]
+    },
+    {
+      "id": "R1-04",
+      "status": "passed",
+      "scope": "Old resolve/native-error/unknown outcome does not close or unlock new workspace",
+      "tests": [
+        "R1-04 late outcome cannot close or unlock a new workspace operation",
+        "AG09/10 existing readback owner regression"
+      ],
+      "evidence": [
+        "frontend-final.log"
+      ]
+    },
+    {
+      "id": "R1-05",
+      "status": "passed",
+      "scope": "Queue, stale timers, reopened native journal, new recovery text",
+      "tests": [
+        "R1-05 existing draft queue drains before discard",
+        "R1-05 old workspace/text timer cannot overwrite current draft",
+        "r1_failed_delete_retains_recovery_and_reopened_editor_has_a_new_journal"
+      ],
+      "evidence": [
+        "frontend-final.log",
+        "r1-native.log",
+        "r1-journal-proof.json"
+      ]
+    },
+    {
+      "id": "R2-01",
+      "status": "passed",
+      "scope": "Two skills per plan, active and trash, revision +2, FTS and CAS",
+      "tests": [
+        "r2_combined_metadata_is_atomic_and_reversible_for_active_and_trash"
+      ],
+      "evidence": [
+        "r2-before.log",
+        "maintenance-final.log",
+        "r2-order-and-compatibility.json"
+      ]
+    },
+    {
+      "id": "R2-02",
+      "status": "passed",
+      "scope": "Single operations retain behavior; old single-operation plans accepted",
+      "tests": [
+        "existing maintenance tests",
+        "old CLI single Rename/RepairSlug audit then new apply/rollback"
+      ],
+      "evidence": [
+        "maintenance-final.log",
+        "r2-order-and-compatibility.json",
+        "legacy-commands.json"
+      ]
+    },
+    {
+      "id": "R2-03",
+      "status": "passed",
+      "scope": "Stale revision/plan or CAS mutation rejected without partial data",
+      "tests": [
+        "r2_combined_sql_abort_and_stale_revision_or_cas_never_publish_partial_data",
+        "existing stale/edited plan tests"
+      ],
+      "evidence": [
+        "maintenance-final.log"
+      ]
+    },
+    {
+      "id": "R2-04",
+      "status": "passed",
+      "scope": "SQL abort after slug, apply repetition, atomic rollback",
+      "tests": [
+        "r2_combined_sql_abort_and_stale_revision_or_cas_never_publish_partial_data",
+        "existing maintenance apply/rollback tests"
+      ],
+      "evidence": [
+        "maintenance-final.log"
+      ]
+    },
+    {
+      "id": "R2-05",
+      "status": "passed",
+      "scope": "Receipt actually produced by pre-fix code; corruption/newer data rejected; fingerprint restored",
+      "tests": [
+        "legacy_evidence_generator::generate_pre_fix_receipt_and_plan",
+        "new executable legacy rollback verification"
+      ],
+      "evidence": [
+        "legacy-generate.log",
+        "legacy-verification-complete.log",
+        "r2-legacy-receipt-proof.json",
+        "legacy-generator.patch"
+      ]
+    },
+    {
+      "id": "R2-06",
+      "status": "passed",
+      "scope": "Old combined plan rejected before write/artifacts; re-audit then revision 3 to 5; old singles compatible",
+      "tests": [
+        "old-combined-plan-rejected",
+        "combined-reaudit-apply",
+        "combined-reaudit-rollback"
+      ],
+      "evidence": [
+        "legacy-commands.json",
+        "r2-order-and-compatibility.json"
+      ]
+    }
+  ],
+  "native_smoke": {
+    "status": "not_run_as_allowed_by_plan",
+    "reason": "Focused handler/component and real SQLite checks sufficient; no claim of real native input or OS key gestures"
+  },
+  "production_data_touched": false
+}

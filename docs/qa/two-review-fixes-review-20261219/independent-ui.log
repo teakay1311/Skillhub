@@ -1,0 +1,20 @@
+
+> skill-manager@0.1.6 test
+> vitest run
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-two-fixes-review-20261219/ui-probe
+
+stdout | tests/review-r1.test.tsx > independent shortcut probe: Escape and Cmd+K cannot replace pending/unknown discard
+REVIEW_SHORTCUTS escape_blocked=true cmd_k_blocked=true continuation_count=1
+
+stdout | tests/review-r1.test.tsx > independent same-workspace readback keeps the actual operation and completes once
+REVIEW_READBACK state_replaced=true operation_preserved=true background_completed=true continuation_count=1
+
+ ✓ tests/review-r1.test.tsx (2 tests) 111ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  17:39:05
+   Duration  446ms (transform 119ms, setup 0ms, collect 162ms, tests 111ms, environment 0ms, prepare 42ms)
+

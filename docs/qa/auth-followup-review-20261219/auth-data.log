@@ -1,0 +1,17 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.13s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+
+running 1 test
+AUTH_DATA: {"foreign_key_errors":0,"integrity_check":"ok","linked_tables_unchanged":true,"native_start_hint_observed":true,"package_bytes_unchanged":true,"real_agent_installations_tested":false,"revision_uuid_group_state_unchanged":true,"skill_rows":1}
+AUTH_QA: PKCE callback, exact-host header isolation, single-flight rotation, restore, Keychain-save failure, local disconnect/delete failure, stale-generation fence and secret-free status/storage passed
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 291 filtered out; finished in 0.48s
+
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 291 filtered out; finished in 0.49s
+

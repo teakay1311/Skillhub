@@ -1,0 +1,19 @@
+
+running 1 test
+test services::fix_regressions::ic4_tilde_and_inverse_overlap_are_rejected ... FAILED
+
+failures:
+
+failures:
+    services::fix_regressions::ic4_tilde_and_inverse_overlap_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 291 filtered out; finished in 0.01s
+
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.32s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+thread 'services::fix_regressions::ic4_tilde_and_inverse_overlap_are_rejected' (5050570) panicked at src/services/fix_regressions.rs:275:2:
+SKILLHUB_QA_HOME_BASE must be a QA directory under Home; do not change HOME
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+error: test failed, to rerun pass `--lib`

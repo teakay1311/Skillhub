@@ -1,0 +1,13 @@
+[
+  "src-tauri/src/commands.rs",
+  "src-tauri/src/core/github_credentials.rs",
+  "src-tauri/src/services/fix_regressions.rs",
+  "src-tauri/src/services/github_auth.rs",
+  "src-tauri/src/services/review_auth_probes.rs",
+  "src-tauri/src/services/review_runtime_probes.rs",
+  "src/components/pages/GitHubConnectionSettings.tsx",
+  "src/state/AppContext.tsx",
+  "tests/fixes-regressions.test.tsx",
+  "tests/github-followup.test.tsx",
+  "tests/state-bridge.test.ts"
+]

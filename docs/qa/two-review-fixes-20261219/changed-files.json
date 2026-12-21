@@ -1,0 +1,13 @@
+[
+  "src-tauri/examples/repair_local_data.rs",
+  "src-tauri/src/services/fix_regressions.rs",
+  "src/components/modals/CoreModals.tsx",
+  "src/components/modals/ModalHost.tsx",
+  "src/components/pages/SkillEditorView.tsx",
+  "src/services/mock/libraryService.ts",
+  "src/services/tauri/tauriBackend.ts",
+  "src/state/AppContext.tsx",
+  "src/types/models.ts",
+  "tests/discard-lifecycle.test.tsx",
+  "tests/full-repairs.test.tsx"
+]

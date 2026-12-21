@@ -1,0 +1,8 @@
+{
+  "testSha256": "4268798a34b471f77dfe5df8c099dd2aad872288bcea5556c3ee55f0a6d5907b",
+  "identicalProbe": true,
+  "onlyOriginalSourceDifference": [
+    "src/components/pages/MarketplacePage.tsx"
+  ],
+  "baselineProductMatchesBeforeR1": true
+}

@@ -18,3 +18,8 @@ src-tauri/target
 *.p12
 *.p8
 client_secret*.json
+
+# Local Workers state and OAuth service secrets
+.wrangler/
+.dev.vars
+.dev.vars.*

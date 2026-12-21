@@ -1,0 +1,7 @@
+
+running 1 test
+REVIEW_INVALIDATION: http_calls=1; native_error=GITHUB_RECONNECT; backend_state=reconnect; backend_generation=2
+test services::github_runtime::review_probes::revoked_session_must_surface_reconnect_not_silent_cancel ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 284 filtered out; finished in 0.06s
+

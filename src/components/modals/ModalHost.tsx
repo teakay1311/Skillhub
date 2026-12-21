@@ -1,6 +1,7 @@
 import React from 'react';
 import type { ModalType } from '../../types/models';
 import { useApp } from '../../state/AppContext';
+import { isEditorDiscardLocked } from '../../services/mock/libraryService';
 import { DialogShell } from '../common/DialogShell';
 import { useCoreModalContent, type ModalContentResult } from './CoreModals';
 import { useMarketplaceModalContent } from './MarketplaceModals';
@@ -32,7 +33,7 @@ const ModalFrame: React.FC<{ modalType: ModalType; content: ModalContentResult |
       modalType={modalType}
       title={content.title}
       error={s.draft.err}
-      canClose={modalType !== 'progress' || Boolean(s.draft.opId)}
+      canClose={(modalType !== 'progress' || Boolean(s.draft.opId)) && !(modalType === 'discard' && isEditorDiscardLocked(s))}
       onClose={closeModal}
       footer={content.foot}
     >

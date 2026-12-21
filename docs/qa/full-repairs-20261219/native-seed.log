@@ -1,0 +1,5 @@
+    Blocking waiting for file lock on build directory
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 45.01s
+     Running `target/debug/examples/seed_repair_smoke /private/tmp/Skillhub-QA-system-repairs-20261219-a`
+/private/tmp/Skillhub-QA-system-repairs-20261219-a/library

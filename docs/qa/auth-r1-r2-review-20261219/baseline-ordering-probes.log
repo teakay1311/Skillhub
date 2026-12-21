@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-auth-r1-r2-review-20261219/baseline-source
+
+stdout | tests/review-ordering.test.tsx > review: an older same-generation snapshot must not turn confirmed native status into an auth-read error
+REVIEW_SAME_GENERATION {"native":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"visible":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"activityMessage":"","statusReads":1,"showsNativeReason":true}
+
+stdout | tests/review-ordering.test.tsx > review: auth readback must not trigger another automatic index refresh through the Marketplace effect
+REVIEW_MOUNTED_REFRESH {"effectDependenciesChanged":false,"requestsAfterInitialRefresh":1,"requestsAfterReadback":1,"requestsAfterPageEffect":1,"auth":{"configured":true,"state":"connected","generation":1}}
+
+ ✓ tests/review-ordering.test.tsx (2 tests) 65ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  20:57:38
+   Duration  428ms (transform 141ms, setup 0ms, collect 195ms, tests 65ms, environment 0ms, prepare 41ms)
+

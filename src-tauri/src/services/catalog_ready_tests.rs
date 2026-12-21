@@ -311,6 +311,57 @@ struct Server {
     release: Arc<Notify>,
 }
 
+fn repair_seed_skill(db: &Database, slug: &str) -> (String, String) {
+    let stage = tempfile::tempdir().unwrap();
+    std::fs::write(stage.path().join("SKILL.md"), format!("---\nname: {slug}\ndescription: Original description\n---\n\nOriginal body\n")).unwrap();
+    let stored = db.cas().unwrap().store_package(stage.path(), false).unwrap();
+    let uuid = uuid::Uuid::new_v4().to_string();
+    let conn = db.conn.lock().unwrap();
+    crate::services::library::store_package_metadata_tx(&conn, &stored).unwrap();
+    conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES (?1,'My label','My override',?2,?3,?4,1,'active','2026-12-19T00:00:00Z','2026-12-19T00:00:00Z')",params![uuid,crate::core::models::UNGROUPED_UUID,slug,stored.package_hash]).unwrap();
+    (uuid, stored.package_hash)
+}
+
+fn repair_download_request() -> MarketplaceDownloadRequest {
+    MarketplaceDownloadRequest { repo:"qa/catalog".into(),path:"skills/catalog-qa".into(),commit_sha:"1".repeat(40),files:vec!["SKILL.md".into()],license:"MIT".into(),requirements:String::new(),group_uuid:None,accept_review_risk:false,conflict_action:None,git_ref:Some("main".into()),target_skill_uuid:None }
+}
+
+#[tokio::test]
+async fn repair_ag01_replace_renamed_package_preserves_identity_and_backup_restore() {
+    let dir=tempfile::tempdir().unwrap(); let db=Database::open(&dir.path().join("library")).unwrap();
+    let (id,old_hash)=repair_seed_skill(&db,"old-slug"); let server=server().await;
+    let mut req=repair_download_request();req.target_skill_uuid=Some(id.clone());req.conflict_action=Some("replace".into());
+    let skill=marketplace_download(&db,req,Some(server.config)).await.unwrap();
+    assert_eq!(skill.skill_uuid,id);assert_ne!(skill.package_hash,old_hash);
+    let conn=db.conn.lock().unwrap();
+    let row:(String,String,String)=conn.query_row("SELECT slug,display_name,description_override FROM skills WHERE skill_uuid=?1",[&id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
+    assert_eq!(row,("catalog-qa".into(),"My label".into(),"My override".into()));drop(conn);
+    let (zip,_)=crate::services::transfer::create_local_backup(&db,&dir.path().join("exports").to_string_lossy(),"ag01").unwrap();
+    let other=Database::open(&dir.path().join("restored")).unwrap();
+    crate::services::transfer::restore_local_backup(&other,&zip.to_string_lossy(),"merge").unwrap();
+    integrity(&db);integrity(&other);
+}
+
+#[tokio::test]
+async fn repair_ag02_deleted_group_is_validation_and_does_not_publish() {
+    let dir=tempfile::tempdir().unwrap();let db=Database::open(&dir.path().join("library")).unwrap();let server=server().await;
+    db.conn.lock().unwrap().execute("INSERT INTO groups(group_uuid,name,normalized_name,sort_order,is_system,revision,updated_at,deleted_at) VALUES ('deleted-qa','Deleted','deleted',1,0,1,'2026-12-19T00:00:00Z','2026-12-19T00:00:00Z')",[]).unwrap();
+    let mut req=repair_download_request();req.group_uuid=Some("deleted-qa".into());
+    let result=marketplace_download(&db,req,Some(server.config)).await;
+    assert!(result.is_err(),"must not publish into a deleted group");
+    assert_eq!(db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM skills",[],|r|r.get::<_,i64>(0)).unwrap(),0);integrity(&db);
+}
+
+#[tokio::test]
+async fn repair_ag03_slug_collision_replace_has_verified_backup() {
+    let dir=tempfile::tempdir().unwrap();let db=Database::open(&dir.path().join("library")).unwrap();
+    let (id,_)=repair_seed_skill(&db,"catalog-qa");let server=server().await;
+    let mut req=repair_download_request();req.conflict_action=Some("replace".into());
+    let result=marketplace_download(&db,req,Some(server.config)).await.unwrap();assert_eq!(result.skill_uuid,id);
+    let count=db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM local_backups",[],|r|r.get::<_,i64>(0)).unwrap();
+    assert_eq!(count,1,"collision replacement must preserve one old backup");integrity(&db);
+}
+
 async fn server() -> Server {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
@@ -372,7 +423,7 @@ async fn server() -> Server {
                 } else if path == "/repos/qa/catalog" {
                     (
                         200,
-                        serde_json::json!({"default_branch":"main","license":{"spdx_id":"MIT"}})
+                        serde_json::json!({"private":phase==99,"visibility":if phase==99{"private"}else{"public"},"default_branch":"main","license":{"spdx_id":"MIT"}})
                             .to_string(),
                     )
                 } else if path == "/repos/qa/catalog/commits/main" {
@@ -1153,4 +1204,40 @@ async fn ag_16_inspect_truncated_tree_uses_pinned_non_recursive_fallback() {
     let entry=marketplace_inspect_url(&db,"https://github.com/qa/catalog/tree/main/skills/catalog-qa",Some(server.config.clone())).await.unwrap();
     assert_eq!(entry.commit_sha,"6".repeat(40));assert!(entry.files.contains(&"SKILL.md".into()));
     let paths=server.paths.lock().unwrap();assert!(paths.iter().any(|p|p==&format!("/repos/qa/catalog/git/trees/{}","6".repeat(40))));
+}
+
+
+#[tokio::test]
+async fn automatic_refresh_skips_fresh_sources_but_manual_still_checks_etag() {
+    let t = tempfile::tempdir().unwrap();
+    let db = Database::open(t.path()).unwrap();
+    db.conn.lock().unwrap().execute("UPDATE catalog_repos SET enabled=0", []).unwrap();
+    let server = server().await;
+    let fresh = marketplace_add_repo(&db, "qa/catalog").unwrap();
+    marketplace_refresh_index(&db, Some(&fresh.repo_id), Some(server.config.clone())).await.unwrap();
+    let due = marketplace_add_repo(&db, "qa/due").unwrap();
+    server.paths.lock().unwrap().clear();
+    assert!(marketplace_refresh_index_mode(&db, None, Some(server.config.clone()), true).await.is_err());
+    assert_eq!(*server.paths.lock().unwrap(), vec!["/repos/qa/due"]);
+    server.paths.lock().unwrap().clear();
+    marketplace_refresh_index_mode(&db, Some(&fresh.repo_id), Some(server.config.clone()), false).await.unwrap();
+    assert_eq!(*server.paths.lock().unwrap(), vec!["/repos/qa/catalog", "/repos/qa/catalog/commits/main"]);
+    assert_ne!(due.repo_id, fresh.repo_id);
+    integrity(&db);
+}
+
+
+#[tokio::test]
+async fn private_repository_is_rejected_before_tree_or_content_and_keeps_catalog() {
+    let t=tempfile::tempdir().unwrap(); let db=Database::open(t.path()).unwrap();
+    db.conn.lock().unwrap().execute("UPDATE catalog_repos SET enabled=0",[]).unwrap();
+    let server=server().await;
+    let repo=marketplace_add_repo(&db,"qa/catalog").unwrap();
+    marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.unwrap();
+    let before=marketplace_list_entries(&db,"",None,None).unwrap().into_iter().map(|e|(e.entry_id,e.commit_sha)).collect::<Vec<_>>();
+    server.paths.lock().unwrap().clear(); server.phase.store(99,Ordering::SeqCst);
+    assert!(marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.is_err());
+    assert_eq!(*server.paths.lock().unwrap(),vec!["/repos/qa/catalog"]);
+    let after=marketplace_list_entries(&db,"",None,None).unwrap().into_iter().map(|e|(e.entry_id,e.commit_sha)).collect::<Vec<_>>();
+    assert_eq!(before,after); integrity(&db);
 }

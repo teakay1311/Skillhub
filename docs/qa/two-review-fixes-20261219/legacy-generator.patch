@@ -1,0 +1,38 @@
+--- a/src-tauri/examples/repair_local_data.rs
++++ b/src-tauri/examples/repair_local_data.rs
+@@ -14,6 +14,35 @@
+     path::{Path, PathBuf},
+ };
+ type Result<T> = std::result::Result<T, Box<dyn Error>>;
++
++#[cfg(test)]
++mod legacy_evidence_generator {
++ use super::*;
++ #[test]
++ fn generate_pre_fix_receipt_and_plan() {
++  let output=PathBuf::from(std::env::var("SKILLHUB_LEGACY_EVIDENCE").expect("explicit QA directory"));
++  assert!(output.is_absolute() && !output.exists());fs::create_dir(&output).unwrap();
++  for (name,same_uuid) in [("legacy",false),("stale",true)] {
++   let base=output.join(name);fs::create_dir(&base).unwrap();let root=base.join("library");let db=Database::open(&root).unwrap();
++   for id in if same_uuid {vec!["legacy-a"]}else{vec!["legacy-a","legacy-b"]} {
++    let source=base.join(id);fs::create_dir(&source).unwrap();
++    fs::write(source.join("SKILL.md"),format!("---\nname: {id}\ndescription: Legacy QA\n---\n\nImmutable {id}\n")).unwrap();
++    let package=db.cas().unwrap().store_package(&source,false).unwrap();let slug=if id=="legacy-b"||same_uuid{"stale-slug"}else{id};
++    let conn=db.conn.lock().unwrap();skill_manager_lib::services::library::store_package_metadata_tx(&conn,&package).unwrap();
++    conn.execute("INSERT INTO skills(skill_uuid,display_name,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,3,'active','qa','qa')",params![id,format!("Old {id}"),skill_manager_lib::core::models::UNGROUPED_UUID,slug,package.package_hash]).unwrap();
++   }
++   db.conn.lock().unwrap().execute("INSERT INTO sync_stores(store_uuid,display_name,dataset_uuid,device_uuid,device_name) VALUES ('qa-store','QA','qa-dataset','qa-device','QA')",[]).unwrap();drop(db);
++   let conn=connection(&root,false).unwrap();let before=fingerprint(&conn).unwrap();let plan=make_plan(&root,&conn,BTreeMap::from([("legacy-a".into(),"Approved A".into())])).unwrap();drop(conn);
++   assert!(matches!(plan.changes[0],Change::Rename{..}));assert!(plan.changes.iter().any(|c|matches!(c,Change::RepairSlug{..})));
++   write_new(&base.join("plan-old.json"),&plan).unwrap();fs::write(base.join("fingerprint-before.txt"),before).unwrap();
++   if !same_uuid {
++    apply(&root,&plan,&base.join("receipt-old.json")).unwrap();
++    let receipt:Receipt=read_json(&base.join("receipt-old.json")).unwrap();assert_eq!(fingerprint(&connection(&root,false).unwrap()).unwrap(),receipt.after_fingerprint);
++    println!("LEGACY_GENERATED receipt_version={} operations={} snapshot_sha256={}",receipt.plan.version,receipt.plan.changes.len(),receipt.backup_sha256);
++   }else{println!("STALE_PLAN_GENERATED same_uuid_revision=3");}
++  }
++ }
++}
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+ #[serde(tag = "kind", rename_all = "snake_case")]

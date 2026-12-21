@@ -1,0 +1,30 @@
+[
+  {
+    "id": "R1",
+    "path": "src-tauri/src/services/github_auth.rs",
+    "start_line": 504,
+    "end_line": 510,
+    "category": "bug",
+    "severity": "medium",
+    "content": "Đăng ký lượt đăng nhập có thể hủy trước khi nhường quyền cho owned task. connect() đã giữ EXCLUSIVE và trả Pending ở tokio::spawn nhưng connect_inner chưa gắn s.cancel. UI hiện Hủy ngay theo provider intent; cancel() lúc này no-op vì không có handle, IPC vẫn trả thành công, rồi owned task tiếp tục mở trình duyệt và có thể chờ 600 giây trong khi UI chờ invocation cũ và vô hiệu Hủy. Probe current-thread ghi handle_before_cancel=false, generation 0→0, browser_opened_after_cancel=true; cùng probe ở snapshot trước sửa đạt. Cần giữ idle cancel là no-op, đồng thời đăng ký operation đang khởi tạo để không mất tín hiệu Hủy.",
+    "evidence": [
+      "early-cancel-probe.log",
+      "baseline-early-cancel-probe.log",
+      "probes/early-cancel.rs"
+    ]
+  },
+  {
+    "id": "R2",
+    "path": "src/state/AppContext.tsx",
+    "start_line": 402,
+    "end_line": 404,
+    "category": "bug",
+    "severity": "medium",
+    "content": "Không bỏ qua auth mới hơn mà Marketplace vừa đọc lại. Khi catalog bị CANCELLED do phiên invalidated nhưng event chưa tới, catalogService gọi readback để hòa giải auth. appReadState trả reconnect generation 2, song refreshFromBackendInternal luôn ghi đè bằng confirmed connected generation 1 và không gọi githubConnectionStatus. UI giữ phiên cũ cho tới event khác hoặc mở lại Cài đặt; invalidation discovery/networkError theo generation cũng bị bỏ qua. Probe dùng AppProvider + catalogService thật và mock IPC tái hiện; snapshot trước sửa cập nhật reconnect đúng. Cần đưa auth trong readback thành hint vào coordinator/status read hiện có, giữ nguyên chống response cũ và canonical owner.",
+    "evidence": [
+      "readback-probe.log",
+      "baseline-readback-probe.log",
+      "probes/readback.test.tsx"
+    ]
+  }
+]

@@ -1,0 +1,33 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.48s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 3 tests
+test services::catalog_ready_tests::repair_ag01_replace_renamed_package_preserves_identity_and_backup_restore ... 
+thread 'services::catalog_ready_tests::repair_ag01_replace_renamed_package_preserves_identity_and_backup_restore' (4476519) panicked at src/services/catalog_ready_tests.rs:338:5:
+assertion `left == right` failed
+  left: ("old-slug", "My label", "My override")
+ right: ("catalog-qa", "My label", "My override")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+test services::catalog_ready_tests::repair_ag02_deleted_group_is_validation_and_does_not_publish ... 
+thread 'services::catalog_ready_tests::repair_ag02_deleted_group_is_validation_and_does_not_publish' (4476520) panicked at src/services/catalog_ready_tests.rs:348:195:
+called `Result::unwrap()` on an `Err` value: SqliteFailure(Error { code: Unknown, extended_code: 1 }, Some("table groups has no column named created_at"))
+FAILED
+test services::catalog_ready_tests::repair_ag03_slug_collision_replace_has_verified_backup ... 
+thread 'services::catalog_ready_tests::repair_ag03_slug_collision_replace_has_verified_backup' (4476521) panicked at src/services/catalog_ready_tests.rs:362:5:
+assertion `left == right` failed: collision replacement must preserve one old backup
+  left: 0
+ right: 1
+FAILED
+
+failures:
+
+failures:
+    services::catalog_ready_tests::repair_ag01_replace_renamed_package_preserves_identity_and_backup_restore
+    services::catalog_ready_tests::repair_ag02_deleted_group_is_validation_and_does_not_publish
+    services::catalog_ready_tests::repair_ag03_slug_collision_replace_has_verified_backup
+
+test result: FAILED. 0 passed; 3 failed; 0 ignored; 0 measured; 278 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `--lib`

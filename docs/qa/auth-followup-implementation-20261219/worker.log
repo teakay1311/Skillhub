@@ -1,0 +1,13 @@
+✔ only exact loopback callbacks and public-only token scopes are accepted (0.740625ms)
+✔ a session binds PKCE, is consumed once, and errors never expose provider secrets (23.800709ms)
+✔ fixed exchange endpoint and allowlisted reply never forward secrets or extra privileges (1.426417ms)
+✔ only allowlisted provider error codes are disclosed, never descriptions or token data (0.442917ms)
+✔ Worker deployment opts in to fail-closed redirect support for its compatibility date (2.547417ms)
+ℹ tests 5
+ℹ suites 0
+ℹ pass 5
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 91.919792

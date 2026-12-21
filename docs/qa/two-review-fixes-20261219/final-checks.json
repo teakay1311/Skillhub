@@ -1,0 +1,16 @@
+{
+  "source_files_verified": 350,
+  "source_manifest_mismatch": [],
+  "git_diff_check_exit": 0,
+  "frontend": "121 passed, 13 files",
+  "maintenance": "8 passed serial",
+  "native_SQLite_journal": "1 passed, 287 tests outside filter",
+  "frontend_build": "passed",
+  "cargo_check_all_targets": "passed",
+  "final_maintenance_build_and_direct_CLI_verification": "passed",
+  "final_maintenance_sha256": "ad0e2f96bea15cedd7c9838ce802911145f17e9e7cebd3735b3d30ac867d3ec5",
+  "native_smoke_runs": 0,
+  "native_smoke_reason": "Approved A allows handler/component and real SQLite verification; no claim of real native keyboard/input",
+  "production_data_touched": false,
+  "commit_merge_push_release": false
+}

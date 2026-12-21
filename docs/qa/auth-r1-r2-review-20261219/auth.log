@@ -1,0 +1,104 @@
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on package cache
+    Blocking waiting for file lock on build directory
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.45s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 14 tests
+
+running 1 test
+R1_IDENTITY wrong_id_preserves_active=true stale_cancel_preserves_next=true cleanup_complete=true
+test services::github_auth::review_probes::r1_active_identity_duplicate_and_stale_cancel_cannot_cancel_the_next_login ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.01s
+
+
+running 1 test
+test services::github_auth::review_probes::r1_dropped_login_waiter_keeps_serializer_until_owned_cleanup ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.01s
+
+test services::github_auth::review_probes::r1_active_identity_duplicate_and_stale_cancel_cannot_cancel_the_next_login ... ok
+
+running 1 test
+test services::github_auth::review_probes::active_cancel_publishes_once_and_late_commit_cannot_restore_the_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.02s
+
+test services::github_auth::review_probes::r1_dropped_login_waiter_keeps_serializer_until_owned_cleanup ... ok
+test services::github_auth::review_probes::active_cancel_publishes_once_and_late_commit_cannot_restore_the_session ... ok
+test services::github_auth::tests::callback_validates_state_host_path_duplicates_and_denial ... ok
+
+running 1 test
+R1_PENDING cap=16 duplicate_is_idempotent=true overflow_is_error=true generation_retires_pending=true
+test services::github_auth::review_probes::r1_pending_cancel_capacity_validation_and_generation_retirement ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.04s
+
+
+running 1 test
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.04s
+
+test services::github_auth::review_probes::r1_pending_cancel_capacity_validation_and_generation_retirement ... ok
+
+running 1 test
+test services::github_auth::review_probes::r1_setup_failure_cleans_the_registered_intent_and_serializer ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.01s
+
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... ok
+test services::github_auth::tests::exchange_diagnostics_never_echo_untrusted_provider_values ... ok
+test services::github_auth::review_probes::r1_setup_failure_cleans_the_registered_intent_and_serializer ... ok
+
+running 1 test
+R1_EARLY_TARGETED event_hints=0 browser_calls=0 http_calls=0 credential_saves=0 idle_lease_preserved=true
+test services::github_auth::review_probes::r1_targeted_cancel_before_first_poll_needs_no_event_or_http ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.02s
+
+test services::github_auth::review_probes::r1_targeted_cancel_before_first_poll_needs_no_event_or_http ... ok
+
+running 1 test
+REVIEW_ROTATION: state_after_cancel=connected; refresh_posts=1; old_refresh_reused=false; next_request_succeeded=true
+test services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.11s
+
+test services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh ... ok
+
+running 1 test
+KC_QA: background_noninteractive=true single_worker_progress=true waiter_drop_kept_serializer=true SESSION_status_wait_retained=true logout_not_undone=true
+test services::github_auth::review_probes::blocking_rotation_survives_waiter_drop_and_disconnect_cannot_be_undone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.12s
+
+test services::github_auth::review_probes::blocking_rotation_survives_waiter_drop_and_disconnect_cannot_be_undone ... ok
+
+running 1 test
+test services::github_auth::review_probes::logout_before_owned_login_starts_fences_the_original_intent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.32s
+
+test services::github_auth::review_probes::logout_before_owned_login_starts_fences_the_original_intent ... ok
+
+running 1 test
+AUTH_DATA: {"checkpoints":["login","rotation","restore","save_failure","commit_join_failure","delete_failure","logout","cancel"],"custom_group_rows":1,"foreign_key_errors":0,"installed_bytes_unchanged":true,"integrity_check":"ok","linked_tables_unchanged":true,"native_start_hint_observed":true,"package_bytes_unchanged":true,"real_agent_installations_tested":false,"revision_uuid_group_state_unchanged":true,"row_counts":{"agent_consumers":1,"agents":6,"editor_drafts":1,"packages":1,"physical_installations":1,"skills":1},"snapshot_precedes_login":true,"valid_linked_join_rows":1}
+AUTH_QA: PKCE callback, exact-host header isolation, single-flight rotation, restore, Keychain-save failure, local disconnect/delete failure, stale-generation fence and secret-free status/storage passed
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.49s
+
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... ok
+
+running 1 test
+REVIEW_EARLY_CANCEL handle_before_cancel=true generation_before=0 generation_after_first_cancel=1 browser_opened_after_cancel=false final_error=CANCELLED
+test services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 2.00s
+
+test services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 284 filtered out; finished in 2.01s
+

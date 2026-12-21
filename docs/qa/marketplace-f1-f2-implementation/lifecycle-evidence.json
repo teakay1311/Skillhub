@@ -1,0 +1,170 @@
+[
+  {
+    "case": "auth-projection-same",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "auth-projection-future",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "auth-projection-removed",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "auth-projection-expired",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "independent-overdue",
+    "afterAuth": 1,
+    "afterIdenticalRead": 1,
+    "afterIndependentDeadline": 2
+  },
+  {
+    "case": "mixed-auth-first",
+    "initial": 1,
+    "afterMixed": 2,
+    "afterNextAuthOnly": 2
+  },
+  {
+    "case": "mixed-independent-first",
+    "initial": 1,
+    "afterMixed": 2,
+    "afterNextAuthOnly": 2
+  },
+  {
+    "case": "native-CANCELLED",
+    "result": "skipped",
+    "totalIncludingExplicitCommand": 2,
+    "extraAutomaticRefresh": 0
+  },
+  {
+    "case": "native-GITHUB_RECONNECT",
+    "result": "failed",
+    "totalIncludingExplicitCommand": 2,
+    "extraAutomaticRefresh": 0
+  },
+  {
+    "case": "independent-triggers",
+    "mount": 1,
+    "online": 1,
+    "config": 1,
+    "simultaneousManualAndAutoJobs": 1
+  },
+  {
+    "case": "gate-future",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 0,
+    "manualFutureCalls": 1
+  },
+  {
+    "case": "gate-disabled",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 0
+  },
+  {
+    "case": "gate-quota",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 0
+  },
+  {
+    "case": "gate-throttle",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 1
+  },
+  {
+    "case": "deadline-on-time",
+    "beforeDeadline": 0,
+    "afterDeadline": 1
+  },
+  {
+    "case": "deadline-late",
+    "beforeDeadline": 0,
+    "afterDeadline": 1
+  },
+  {
+    "case": "cleanup",
+    "staleCallbacksStartedRequests": 0,
+    "activeTimers": 0,
+    "onlineListeners": 0
+  },
+  {
+    "case": "old-job",
+    "totalIncludingTwoExplicitCommands": 3,
+    "oldJobCannotFinishNew": true
+  },
+  {
+    "case": "deferred-event",
+    "afterWriteWithAuth": 2,
+    "afterNextAuthOnly": 2
+  },
+  {
+    "case": "library-swap",
+    "newLibraryRefresh": 1,
+    "oldCallbacksRefresh": 0,
+    "remainingTimers": 0,
+    "remainingOnlineListeners": 0
+  },
+  {
+    "case": "old-owner-cause",
+    "oldIndependentEventReused": false,
+    "legitimateNewLibraryMount": 1
+  },
+  {
+    "case": "rearmed-deadline",
+    "atOldDeadline": 0,
+    "atNewDeadline": 1
+  },
+  {
+    "case": "same-generation",
+    "statusReads": 1,
+    "dataReads": 1,
+    "networkRefresh": 0,
+    "nativeReasonVisible": true
+  },
+  {
+    "case": "read-error-lower",
+    "retainedWhileChecking": true,
+    "clearedOnlyAfterAcceptance": true
+  },
+  {
+    "case": "read-error-failure",
+    "retainedWhileChecking": true,
+    "clearedOnlyAfterAcceptance": true
+  },
+  {
+    "case": "shared-flight",
+    "statusReads": 2,
+    "firstResponseDoesNotClearError": true
+  },
+  {
+    "case": "linked-data",
+    "checkpoints": [
+      "auth-only",
+      "independent",
+      "ipc-failure",
+      "lower-generation",
+      "independent-event",
+      "mixed-queue",
+      "unmount"
+    ],
+    "skills": 1,
+    "customGroups": 1,
+    "packagesReferenced": 1,
+    "agents": 1,
+    "physicalInstallations": 1,
+    "consumerLinks": 1,
+    "drafts": 1,
+    "unchanged": true,
+    "realNativeData": false
+  }
+]

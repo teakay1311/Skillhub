@@ -1,0 +1,26 @@
+{
+  "productName": "Skillhub GitHub QA",
+  "identifier": "com.skillhub.system-consistency.qa",
+  "build": {
+    "beforeBuildCommand": "npm run build"
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ]
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Skillhub GitHub QA",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 520,
+        "minHeight": 500,
+        "resizable": true
+      }
+    ]
+  }
+}

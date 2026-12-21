@@ -1,0 +1,15 @@
+
+running 1 test
+
+thread 'core::fs_atomic::repair_path_tests::repair_ag05_unresolved_parent_is_denied_without_changing_existing_symlink_semantics' (4525625) panicked at src/core/fs_atomic.rs:359:9:
+assertion failed: is_symlink_or_escapes_root(&unresolved, &root)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test core::fs_atomic::repair_path_tests::repair_ag05_unresolved_parent_is_denied_without_changing_existing_symlink_semantics ... FAILED
+
+failures:
+
+failures:
+    core::fs_atomic::repair_path_tests::repair_ag05_unresolved_parent_is_denied_without_changing_existing_symlink_semantics
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 282 filtered out; finished in 0.00s
+

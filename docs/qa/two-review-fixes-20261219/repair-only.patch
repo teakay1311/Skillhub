@@ -1,0 +1,513 @@
+--- a/src-tauri/examples/repair_local_data.rs
++++ b/src-tauri/examples/repair_local_data.rs
+@@ -270,6 +270,7 @@
+         |r| r.get(0),
+     )?;
+     let mut changes = Vec::new();
++    let mut renames = Vec::new();
+     let mut review = Vec::new();
+     for (uuid, after) in &names {
+         let clean = validate_display_name(after)?;
+@@ -282,7 +283,7 @@
+             |r| r.get(0),
+         )?;
+         if before != *after {
+-            changes.push(Change::Rename {
++            renames.push(Change::Rename {
+                 uuid: uuid.clone(),
+                 before,
+                 after: after.clone(),
+@@ -303,6 +304,8 @@
+             changes.push(Change::RepairSlug{uuid,before,after,hash,revision});
+         } else { review.push(format!("Cannot verify slug/package: {uuid}; retain data and inspect trusted backup")); }
+     }
++    // Slug guards pin the original revision; Rename must not invalidate them inside this plan.
++    changes.extend(renames);
+     let mut stmt = conn.prepare(
+         "SELECT skill_uuid FROM skills UNION SELECT skill_uuid FROM skills_fts ORDER BY 1",
+     )?;
+@@ -618,6 +621,47 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    fn combined_fixture(state: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
++        let t=tempfile::tempdir().unwrap();let root=t.path().join("library");let db=Database::open(&root).unwrap();
++        let source=t.path().join("pkg");fs::create_dir(&source).unwrap();
++        fs::write(source.join("SKILL.md"),"---\nname: correct-slug\ndescription: QA\n---\n\nOriginal bytes\n").unwrap();
++        let pkg=db.cas().unwrap().store_package(&source,false).unwrap();
++        {let conn=db.conn.lock().unwrap();skill_manager_lib::services::library::store_package_metadata_tx(&conn,&pkg).unwrap();
++        conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES ('combined','Old label','Keep override',?1,'old-slug',?2,3,?3,'qa','qa')",params![skill_manager_lib::core::models::UNGROUPED_UUID,pkg.package_hash,state]).unwrap();}
++        let file=db.cas().unwrap().package_dir(&pkg.package_hash).join("SKILL.md");drop(db);(t,root,file)
++    }
++    #[test]
++    fn r2_combined_metadata_is_atomic_and_reversible_for_active_and_trash() {
++        for state in ["active","trash"] {
++            let (t,root,file)=combined_fixture(state);let bytes=fs::read(&file).unwrap();
++            let conn=connection(&root,true).unwrap();
++            conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) SELECT 'combined-other','Other label',description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at FROM skills WHERE skill_uuid='combined'",[]).unwrap();
++            let before=fingerprint(&conn).unwrap();
++            let identity:(String,String,String,String)=conn.query_row("SELECT skill_uuid,group_uuid,package_hash,state FROM skills WHERE skill_uuid='combined'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
++            let plan=make_plan(&root,&conn,BTreeMap::from([("combined".into(),"Approved label".into()),("combined-other".into(),"Approved other".into())])).unwrap();drop(conn);
++            let out=t.path().join("receipt.json");let result=apply(&root,&plan,&out);println!("R2_COMBINED state={state} result={:?}",result.as_ref().map(|_|()).map_err(|e|e.to_string()));
++            result.unwrap();let conn=connection(&root,false).unwrap();
++            let changed:(String,String,i64,String)=conn.query_row("SELECT display_name,slug,revision,description_override FROM skills WHERE skill_uuid='combined'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
++            assert_eq!(changed,("Approved label".into(),"correct-slug".into(),5,"Keep override".into()));
++            assert_eq!(conn.query_row("SELECT display_name,slug,revision FROM skills WHERE skill_uuid='combined-other'",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?))).unwrap(),("Approved other".into(),"correct-slug".into(),5));
++            assert_eq!(identity,conn.query_row("SELECT skill_uuid,group_uuid,package_hash,state FROM skills WHERE skill_uuid='combined'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap());
++            let fts=fts_rows(&conn,"combined").unwrap();if state=="active" {assert_eq!(fts[0].0,"Approved label");} else {assert!(fts.is_empty());}
++            check(&conn).unwrap();drop(conn);assert_eq!(fs::read(file).unwrap(),bytes);
++            rollback(&root,&read_json::<Receipt>(&out).unwrap()).unwrap();assert_eq!(fingerprint(&connection(&root,false).unwrap()).unwrap(),before);
++        }
++    }
++    #[test]
++    fn r2_combined_sql_abort_and_stale_revision_or_cas_never_publish_partial_data() {
++        for fault in ["sql","revision","cas"] {
++            let (t,root,file)=combined_fixture("active");let conn=connection(&root,true).unwrap();
++            if fault=="sql" {conn.execute_batch("CREATE TRIGGER reject_rename BEFORE UPDATE OF display_name ON skills BEGIN SELECT RAISE(ABORT,'r2-injected'); END;").unwrap();}
++            let plan=make_plan(&root,&conn,BTreeMap::from([("combined".into(),"Approved label".into())])).unwrap();
++            if fault=="revision" {conn.execute("UPDATE skills SET revision=revision+1 WHERE skill_uuid='combined'",[]).unwrap();}
++            if fault=="cas" {fs::write(file,"changed package").unwrap();}
++            let before=fingerprint(&conn).unwrap();drop(conn);let out=t.path().join("failed.json");
++            assert!(apply(&root,&plan,&out).is_err());assert!(!out.exists());assert_eq!(fingerprint(&connection(&root,false).unwrap()).unwrap(),before);
++        }
++    }
+     #[test]
+     fn repair_ag01_slug_plan_is_verified_atomic_and_reversible_without_touching_package() {
+         let (t,root)=fixture();
+--- a/src-tauri/src/services/fix_regressions.rs
++++ b/src-tauri/src/services/fix_regressions.rs
+@@ -1,6 +1,24 @@
+ use crate::core::{db::Database,ops::OperationManager,models::UNGROUPED_UUID};
+ use super::{folder_store::{self,FolderClient},cloud_sync,library,transfer};
+ use std::{fs,path::Path};
++
++#[test]
++fn r1_failed_delete_retains_recovery_and_reopened_editor_has_a_new_journal() {
++ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let skill=import(&db,t.path());
++ library::editor_open(&db,&skill.skill_uuid).unwrap();library::editor_save_draft(&db,&skill.skill_uuid,"latest unsaved text",true).unwrap();
++ db.conn.lock().unwrap().execute_batch("CREATE TRIGGER reject_discard BEFORE DELETE ON editor_drafts BEGIN SELECT RAISE(ABORT,'r1-injected'); END;").unwrap();
++ let error=library::editor_discard_draft(&db,&skill.skill_uuid).unwrap_err();let payload=serde_json::to_value(&error).unwrap();
++ assert_eq!(payload["kind"],"internal");assert!(payload["code"].is_string());assert!(payload["title"].is_string());assert!(payload["message"].is_string());
++ assert_eq!(library::get_pending_recovery_draft(&db).unwrap().unwrap().draft_text,"latest unsaved text");
++ db.conn.lock().unwrap().execute_batch("DROP TRIGGER reject_discard;").unwrap();library::editor_discard_draft(&db,&skill.skill_uuid).unwrap();
++ assert!(library::get_pending_recovery_draft(&db).unwrap().is_none());
++ let opened=library::editor_open(&db,&skill.skill_uuid).unwrap();assert!(!opened.dirty);
++ library::editor_save_draft(&db,&skill.skill_uuid,"new text after reopening",true).unwrap();
++ assert_eq!(library::get_pending_recovery_draft(&db).unwrap().unwrap().draft_text,"new text after reopening");
++ let after=library::get_skill_by_uuid(&db,&skill.skill_uuid).unwrap();assert_eq!(after.package_hash,skill.package_hash);assert_eq!(after.revision,skill.revision);assert_eq!(after.group_uuid,skill.group_uuid);integrity(&db);
++ println!("R1_JOURNAL native_error_kind={} failed_delete_kept_text=true successful_delete_removed_journal=true reopened_dirty_recovery=true package_revision_group_unchanged=true",payload["kind"]);
++ if let Ok(dir)=std::env::var("SKILLHUB_TWO_FIX_EVIDENCE") {fs::write(Path::new(&dir).join("r1-journal-proof.json"),serde_json::to_vec_pretty(&serde_json::json!({"native_error_payload":payload,"failed_delete_kept_text":true,"successful_delete_removed_journal":true,"reopened_dirty_recovery":true,"package_revision_group_unchanged":true,"integrity_check":"ok","foreign_key_errors":0})).unwrap()).unwrap();}
++}
+ fn import(db:&Database,parent:&Path)->crate::core::models::SkillDto {
+  let dir=parent.join("probe-skill");fs::create_dir_all(&dir).unwrap();
+  fs::write(dir.join("SKILL.md"),"---\nname: probe-skill\ndescription: QA\n---\n\nVERSION ONE\n").unwrap();
+--- a/src/components/modals/CoreModals.tsx
++++ b/src/components/modals/CoreModals.tsx
+@@ -4,7 +4,7 @@
+ import { groupUuidForName } from '../../services/tauri/stateBridge';
+ import { useApp } from '../../state/AppContext';
+ import { clone, cloudPath, norm } from '../../services/validation';
+-import { getRecords, getSkill, syncInstallStatus } from '../../services/mock/libraryService';
++import { getRecords, getSkill, isEditorDiscardLocked, syncInstallStatus } from '../../services/mock/libraryService';
+ import {
+   SCAN_READY,
+   SCAN_SAME,
+@@ -2145,13 +2145,14 @@
+   }
+ 
+   if (m === 'discard') {
++    const locked = isEditorDiscardLocked(s);
+     return {
+       title: 'Bỏ thay đổi?',
+-      body: <Para>Nội dung SKILL.md chưa được lưu sẽ bị bỏ.</Para>,
++      body: <Para>{locked && s.editorDiscard?.phase === 'unknown' ? 'Chưa xác định được kết quả bỏ bản nháp. Nội dung đang được giữ; chỉnh sửa tạm khóa.' : 'Nội dung SKILL.md chưa được lưu sẽ bị bỏ.'}</Para>,
+       foot: (
+         <>
+-          <Button label="Tiếp tục chỉnh sửa" onClick={closeModal} />
+-          <Button label="Bỏ thay đổi" className="primary" onClick={confirmDiscard} />
++          <Button label="Tiếp tục chỉnh sửa" disabled={locked} onClick={closeModal} />
++          <Button label={locked ? s.editorDiscard?.phase === 'unknown' ? 'Chưa rõ kết quả' : 'Đang bỏ thay đổi…' : 'Bỏ thay đổi'} disabled={locked} className="primary" onClick={confirmDiscard} />
+         </>
+       ),
+     };
+--- a/src/components/modals/ModalHost.tsx
++++ b/src/components/modals/ModalHost.tsx
+@@ -1,6 +1,7 @@
+ import React from 'react';
+ import type { ModalType } from '../../types/models';
+ import { useApp } from '../../state/AppContext';
++import { isEditorDiscardLocked } from '../../services/mock/libraryService';
+ import { DialogShell } from '../common/DialogShell';
+ import { useCoreModalContent, type ModalContentResult } from './CoreModals';
+ import { useMarketplaceModalContent } from './MarketplaceModals';
+@@ -32,7 +33,7 @@
+       modalType={modalType}
+       title={content.title}
+       error={s.draft.err}
+-      canClose={modalType !== 'progress' || Boolean(s.draft.opId)}
++      canClose={(modalType !== 'progress' || Boolean(s.draft.opId)) && !(modalType === 'discard' && isEditorDiscardLocked(s))}
+       onClose={closeModal}
+       footer={content.foot}
+     >
+--- a/src/components/pages/SkillEditorView.tsx
++++ b/src/components/pages/SkillEditorView.tsx
+@@ -1,12 +1,12 @@
+ import React, { useRef } from 'react';
+ import { useApp } from '../../state/AppContext';
+-import { getRecords, getSkill, syncInstallStatus } from '../../services/mock/libraryService';
++import { getRecords, getSkill, isEditorDiscardLocked, syncInstallStatus } from '../../services/mock/libraryService';
+ import { tauriBackend } from '../../services/tauri/tauriBackend';
+ import { validateMD } from '../../services/validation';
+ import { Button, IconButton, Spacer } from '../common/FormControls';
+ 
+ export const SkillEditorView: React.FC = () => {
+-  const { state: s, update, guard, openModal, notify, runBackend } = useApp();
++  const { state: s, update, guard, openModal, notify, runBackend, getRawState } = useApp();
+   const draftTimerRef = useRef<number | null>(null);
+   const e = s.editor;
+   const clearPending = () => {
+@@ -20,6 +20,7 @@
+   if (!v) return null;
+ 
+   const handleToggleOrSave = () => {
++    if (isEditorDiscardLocked(getRawState())) return;
+     if (e.mode === 'view') {
+       if (s.productionMode && v.uuid) {
+         void runBackend(() => tauriBackend.editorOpen(v.uuid!), {
+@@ -112,6 +113,7 @@
+         <Spacer />
+         <Button
+           label={e.mode === 'edit' ? 'Lưu' : 'Chỉnh sửa'}
++          disabled={isEditorDiscardLocked(s)}
+           className="primary"
+           onClick={handleToggleOrSave}
+         />
+@@ -123,8 +125,10 @@
+           data-field="md"
+           aria-label="Nội dung chỉnh sửa"
+           spellCheck={false}
++          readOnly={isEditorDiscardLocked(s)}
+           value={e.text}
+           onChange={(ev) => {
++            if (isEditorDiscardLocked(getRawState())) return;
+             const nextText = ev.target.value;
+             update((st) => {
+               if (st.editor) st.editor.text = nextText;
+@@ -132,6 +136,7 @@
+             if (s.productionMode && v.uuid) {
+               if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
+               const uid = v.uuid;
++              const workspace = s.backendMeta?.workspaceUuid, root = s.library;
+               if (nextText === v.md && 'packageHash' in v && e.baseHash === v.packageHash) {
+                 void tauriBackend
+                   .editorSaveDraft(uid, nextText, false)
+@@ -139,6 +144,8 @@
+                 return;
+               }
+               draftTimerRef.current = window.setTimeout(() => {
++                const latest = getRawState();
++                if (latest.library !== root || latest.backendMeta?.workspaceUuid !== workspace || latest.editor?.id !== e.id || latest.editor?.skillUuid !== e.skillUuid || latest.editor?.text !== nextText) return;
+                 void tauriBackend.editorSaveDraft(uid, nextText, true).catch(() => {});
+               }, 400);
+             }
+--- a/src/services/mock/libraryService.ts
++++ b/src/services/mock/libraryService.ts
+@@ -45,3 +45,9 @@
+ export function isEditorDirty(s: AppState): boolean {
+   return s.editor?.mode === 'edit' && s.editor.text !== getSkill(s, s.editor.id)?.md;
+ }
++
++export function isEditorDiscardLocked(s: AppState): boolean {
++  const operation = s.editorDiscard;
++  return Boolean(operation && operation.root === s.library && operation.workspace === s.backendMeta?.workspaceUuid
++    && operation.id === s.editor?.id && operation.skillUuid === s.editor?.skillUuid);
++}
+--- a/src/services/tauri/tauriBackend.ts
++++ b/src/services/tauri/tauriBackend.ts
+@@ -444,6 +444,14 @@
+ }
+ 
+ const draftWrites = new Map<string, Promise<void>>();
++// Only discard uses this distinction: an arbitrary IPC rejection cannot prove DELETE stopped.
++export function isNativeDiscardError(error: unknown): error is BackendErrorPayload {
++  if (!error || typeof error !== 'object' || error instanceof Error) return false;
++  const value = error as Partial<BackendErrorPayload>;
++  return ['validation','conflict','security_blocked','permission_denied','not_found','network_or_quota','revision_mismatch','cancelled','internal'].includes(value.kind ?? '')
++    && typeof value.code === 'string' && value.code.length > 0
++    && typeof value.title === 'string' && typeof value.message === 'string';
++}
+ function writeDraft(id: string, fn: () => Promise<void>) {
+   const next = (draftWrites.get(id) ?? Promise.resolve()).then(fn, fn);
+   draftWrites.set(id, next);
+--- a/src/state/AppContext.tsx
++++ b/src/state/AppContext.tsx
+@@ -16,6 +16,7 @@
+   getRecords,
+   getSkill,
+   isEditorDirty,
++  isEditorDiscardLocked,
+   syncInstallStatus,
+ } from '../services/mock/libraryService';
+ import { mpAdd, mpGet, mpLocal, mpStatus, mpTrash } from '../services/mock/marketplaceService';
+@@ -48,6 +49,7 @@
+   extractErrorMessage,
+   isTauriProductionMode,
+   tauriBackend,
++  isNativeDiscardError,
+   type AppBootstrapDto,
+   type GitHubConnectionStatus,
+ } from '../services/tauri/tauriBackend';
+@@ -147,7 +149,6 @@
+   const refreshInFlightRef = useRef<Promise<void> | null>(null);
+   const pendingActions = useRef(new WeakSet<object>());
+   const pendingResources = useRef(new Set<string>());
+-  const discarding = useRef(false);
+   const discardOwner = useRef<{workspace?:string;root:string;id?:number;uuid?:string;text?:string}|null>(null);
+   const writesInFlight = useRef(0);
+   const deferredRefresh = useRef(false);
+@@ -171,6 +172,7 @@
+   );
+ 
+   const openModalInternal = useCallback((s: AppState, type: ModalType, d: ModalDraft = {}) => {
++    if (isEditorDiscardLocked(s)) return;
+     if (!s.modal && typeof document !== 'undefined') {
+       const ae = document.activeElement as HTMLElement | null;
+       priorFocusRef.current = ae?.dataset?.focus || ae?.id || null;
+@@ -250,6 +252,7 @@
+   }, []);
+ 
+   const closeModalInternal = useCallback((s: AppState) => {
++    if (isEditorDiscardLocked(s)) return;
+     const clearedDraft = {};
+     if (s.productionMode && s.draft.stagingId) {
+       const workspace = s.draft.workspaceUuid;
+@@ -302,6 +305,7 @@
+   }, [cancelPreview, notifyInternal]);
+ 
+   const navInternal = useCallback((s: AppState, p: PageId, g = 'Tất cả') => {
++    if (isEditorDiscardLocked(s)) return;
+     qaStart('navigation_paint');
+     Object.assign(s, {
+       page: p,
+@@ -346,6 +350,7 @@
+   );
+ 
+   const openDetailInternal = useCallback((s: AppState, id: number) => {
++    if (isEditorDiscardLocked(s)) return;
+     s.detail = id;
+     s.editor = null;
+     s.modal = null;
+@@ -891,6 +896,7 @@
+     },
+     guard: (fn) => {
+       const s = stateRef.current;
++      if (isEditorDiscardLocked(s)) return;
+       if (isEditorDirty(s)) {
+         pendingRef.current = fn;
+         discardOwner.current = {workspace:s.backendMeta?.workspaceUuid,root:s.library,id:s.editor?.id,uuid:s.editor?.skillUuid,text:s.editor?.text};
+@@ -901,21 +907,26 @@
+       }
+     },
+     confirmDiscard: () => {
+-      if (discarding.current) return;
+       const state = stateRef.current;
++      if (state.modal !== 'discard' || isEditorDiscardLocked(state)) return;
+       const editor = state.editor;
++      if (!editor) return;
+       const expected = discardOwner.current;
+       if (expected && (state.library !== expected.root || state.backendMeta?.workspaceUuid !== expected.workspace || editor?.id !== expected.id || editor?.skillUuid !== expected.uuid || editor?.text !== expected.text)) {
+         notifyInternal(state, 'Bản nháp đã thay đổi. Hãy mở lại thao tác.'); rerender(); return;
+       }
+       const owner = { workspace: state.backendMeta?.workspaceUuid, root: state.library, id: editor?.id, uuid: editor?.skillUuid, text: editor?.text, draft: state.draft };
++      const operation: NonNullable<AppState['editorDiscard']> = {workspace: owner.workspace,root: owner.root,id: editor.id,skillUuid: editor.skillUuid,phase:'pending'};
++      state.editorDiscard = operation;
+       const fn = pendingRef.current;
+       const current = () => {
+         const st = stateRef.current;
+-        return st.modal === 'discard' && st.draft === owner.draft && st.library === owner.root && st.backendMeta?.workspaceUuid === owner.workspace && st.editor?.id === owner.id && st.editor?.skillUuid === owner.uuid && st.editor?.text === owner.text;
++        return st.editorDiscard === operation && st.modal === 'discard' && st.draft === owner.draft && st.library === owner.root && st.backendMeta?.workspaceUuid === owner.workspace && st.editor?.id === owner.id && st.editor?.skillUuid === owner.uuid && st.editor?.text === owner.text;
+       };
+       const finish = () => {
+-        if (!current()) return;
++        const ownsView = current();
++        if (stateRef.current.editorDiscard === operation) stateRef.current.editorDiscard = undefined;
++        if (!ownsView) { rerender(); return; }
+         pendingRef.current = null;
+         discardOwner.current = null;
+         stateRef.current.editor = null;
+@@ -923,10 +934,20 @@
+         fn?.(); rerender();
+       };
+       if (!state.productionMode || !editor?.skillUuid) { finish(); return; }
+-      discarding.current = true;
++      rerender();
+       void tauriBackend.editorDiscardDraft(editor.skillUuid, owner.workspace).then(finish).catch(error => {
+-        if (current()) { notifyInternal(stateRef.current, extractErrorMessage(error).message); rerender(); }
+-      }).finally(() => { discarding.current = false; });
++        const latest = stateRef.current;
++        if (latest.editorDiscard !== operation) return;
++        const ownsView = current();
++        if (isNativeDiscardError(error) || !isEditorDiscardLocked(latest)) {
++          latest.editorDiscard = undefined;
++          if (ownsView) notifyInternal(latest, extractErrorMessage(error).message);
++        } else {
++          operation.phase = 'unknown';
++          if (ownsView) notifyInternal(latest, 'Chưa xác định được kết quả bỏ bản nháp. Nội dung đang được giữ; chỉnh sửa tạm khóa.');
++        }
++        rerender();
++      });
+     },
+     openModal: (type, d = {}) => {
+       openModalInternal(stateRef.current, type, d);
+@@ -945,6 +966,7 @@
+     },
+     closeModal: () => {
+       const s = stateRef.current;
++      if (isEditorDiscardLocked(s)) return;
+       if (s.modal === 'cloudConnect') loginToken.current++;
+       if (s.productionMode && s.modal === 'progress') {
+         const draft = s.draft;
+--- a/src/types/models.ts
++++ b/src/types/models.ts
+@@ -474,6 +474,13 @@
+   trash: SkillItem[];
+   agent: string | null;
+   editor: EditorState | null;
++  editorDiscard?: {
++    workspace?: string;
++    root: string;
++    id: number;
++    skillUuid?: string;
++    phase: 'pending' | 'unknown';
++  };
+   lang: string;
+   library: string;
+   draft: ModalDraft;
+--- a/tests/discard-lifecycle.test.tsx
++++ b/tests/discard-lifecycle.test.tsx
+@@ -0,0 +1,114 @@
++import React from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { afterEach, expect, it, vi } from 'vitest';
++vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
++import { invoke } from '@tauri-apps/api/core';
++import * as App from '../src/state/AppContext';
++import { AppProvider, useApp, type AppActions } from '../src/state/AppContext';
++import { SkillEditorView } from '../src/components/pages/SkillEditorView';
++import { ModalHost } from '../src/components/modals/ModalHost';
++import { tauriBackend } from '../src/services/tauri/tauriBackend';
++
++afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
++function deferred() { let resolve!:()=>void, reject!:(e:unknown)=>void;const promise=new Promise<void>((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject}; }
++const nativeError = {kind:'internal',code:'INTERNAL_ERROR',title:'SQL failed',message:'busy'};
++function setup() {
++ vi.mocked(invoke).mockReset();
++ const timers=new Map<number,{fn:()=>void;ms:number}>();let sequence=0;
++ vi.stubGlobal('window',{setTimeout:(fn:()=>void,ms:number)=>{timers.set(++sequence,{fn,ms});return sequence;},clearTimeout:(id:number)=>timers.delete(id)});
++ let actions!:AppActions;function Capture(){actions=useApp();return null;}
++ renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);
++ const state=actions.getRawState();state.productionMode=true;state.library='/qa/discard';state.backendMeta={workspaceUuid:'qa-discard'} as NonNullable<typeof state.backendMeta>;
++ const item=state.items[0];item.uuid='discard-skill';state.editor={id:item.id,skillUuid:item.uuid,mode:'edit',text:'first unsaved text',baseHash:'base'};
++ vi.spyOn(App,'useApp').mockImplementation(()=>({...actions,state:actions.getRawState()}));
++ return {actions,state,timers};
++}
++function input() {
++ let tree:React.ReactNode;function Editor(){tree=SkillEditorView({}) as React.ReactNode;return tree;}renderToStaticMarkup(<Editor/>);
++ function find(node:React.ReactNode):React.ReactElement<{onChange:(e:{target:{value:string}})=>void}>|undefined {
++  for(const child of React.Children.toArray(node)) {if(!React.isValidElement<{children?:React.ReactNode;onChange:(e:{target:{value:string}})=>void}>(child))continue;if(child.type==='textarea')return child;const nested=find(child.props.children);if(nested)return nested;}
++ }
++ return find(tree)!;
++}
++
++it('R1-01 pending discard blocks close/navigation/input and runs the original continuation once',async()=>{
++ const {actions,state,timers}=setup();const pending=deferred();const next=vi.fn();const replacement=vi.fn();
++ const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValue(pending.promise);
++ const staleInput=input();actions.guard(next);actions.confirmDiscard();actions.confirmDiscard();
++ actions.closeModal();actions.nav('marketplace');actions.openDetail(123);actions.openModal('error');actions.guard(replacement);
++ expect(state.modal).toBe('discard');expect(state.page).toBe('library');expect(discard).toHaveBeenCalledTimes(1);
++ staleInput.props.onChange({target:{value:'must not enter during discard'}});
++ expect(state.editor?.text).toBe('first unsaved text');expect(timers.size).toBe(0);
++ const html=renderToStaticMarkup(<ModalHost/>);expect(html).not.toContain('aria-label="Đóng hộp thoại"');
++ expect(html).toMatch(/disabled=""[^>]*>Tiếp tục chỉnh sửa/);expect(renderToStaticMarkup(<SkillEditorView/>)).toContain('readOnly=""');
++ // Advancing UI timers cannot establish that native DELETE has stopped.
++ for(const timer of [...timers.values()])timer.fn();expect(state.modal).toBe('discard');
++ pending.resolve();await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(1));
++ expect(replacement).not.toHaveBeenCalled();expect(state.editor).toBeNull();expect(state.modal).toBeNull();expect(state.editorDiscard).toBeUndefined();
++});
++
++it('R1-02 a recognized native error unlocks only its owner and allows a single retry',async()=>{
++ const {actions,state}=setup();const pending=deferred();const next=vi.fn();
++ const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
++ actions.guard(next);actions.closeModal();expect(state.editor?.text).toBe('first unsaved text');expect(discard).not.toHaveBeenCalled();
++ actions.guard(next);actions.confirmDiscard();pending.reject(nativeError);
++ await vi.waitFor(()=>expect(state.toast).toBe('busy'));
++ expect(state.editor?.text).toBe('first unsaved text');expect(state.editorDiscard).toBeUndefined();expect(state.modal).toBe('discard');
++ actions.confirmDiscard();await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(1));expect(discard).toHaveBeenCalledTimes(2);
++});
++
++it('R1-03 advancing the clock never unlocks an unresolved or unknown discard',async()=>{
++ const {actions,state}=setup();vi.useFakeTimers();
++ vi.stubGlobal('window',{setTimeout:globalThis.setTimeout.bind(globalThis),clearTimeout:globalThis.clearTimeout.bind(globalThis)});
++ const pending=deferred();const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValue(pending.promise);
++ actions.guard(vi.fn());actions.confirmDiscard();await vi.advanceTimersByTimeAsync(120_000);
++ expect(state.editorDiscard?.phase).toBe('pending');actions.closeModal();expect(state.modal).toBe('discard');
++ pending.reject(new Error('lost reply'));await vi.advanceTimersByTimeAsync(0);expect(state.editorDiscard?.phase).toBe('unknown');
++ await vi.advanceTimersByTimeAsync(120_000);actions.closeModal();actions.confirmDiscard();
++ expect(state.modal).toBe('discard');expect(state.editorDiscard?.phase).toBe('unknown');expect(discard).toHaveBeenCalledTimes(1);
++});
++
++it.each([new Error('transport disconnected'),'transport disconnected',{message:'busy'},{kind:'made_up',code:'x',title:'x',message:'x'}])('R1-03 unknown IPC outcome stays locked without retry or journal probing: %s',async error=>{
++ const {actions,state,timers}=setup();const pending=deferred();const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValue(pending.promise);const open=vi.spyOn(tauriBackend,'editorOpen');
++ actions.guard(vi.fn());actions.confirmDiscard();pending.reject(error);
++ await vi.waitFor(()=>expect(state.editorDiscard?.phase).toBe('unknown'));
++ for(const timer of [...timers.values()])timer.fn();actions.closeModal();actions.confirmDiscard();input().props.onChange({target:{value:'blocked'}});
++ expect(state.modal).toBe('discard');expect(state.editor?.text).toBe('first unsaved text');expect(discard).toHaveBeenCalledTimes(1);expect(open).not.toHaveBeenCalled();
++});
++
++it.each(['resolve','native-error','unknown'] as const)('R1-04 late %s cannot close or unlock a new workspace operation',async outcome=>{
++ const {actions,state}=setup();const first=deferred(),second=deferred();const oldNext=vi.fn(),newNext=vi.fn();
++ const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
++ actions.guard(oldNext);actions.confirmDiscard();
++ const replacement={...state,library:'/qa/new-library',backendMeta:{...state.backendMeta!,workspaceUuid:'new-workspace'},editor:{...state.editor!,skillUuid:'new-skill',text:'new dirty text'},modal:null,draft:{}};
++ actions.replaceState(replacement,false);actions.guard(newNext);actions.confirmDiscard();const operation=replacement.editorDiscard;
++ if(outcome==='resolve')first.resolve();else first.reject(outcome==='native-error'?nativeError:new Error('transport'));
++ await Promise.resolve();await Promise.resolve();await Promise.resolve();
++ expect(replacement.editorDiscard).toBe(operation);expect(operation?.phase).toBe('pending');expect(replacement.modal).toBe('discard');expect(replacement.editor?.text).toBe('new dirty text');expect(oldNext).not.toHaveBeenCalled();
++ second.resolve();await vi.waitFor(()=>expect(newNext).toHaveBeenCalledTimes(1));expect(discard).toHaveBeenCalledTimes(2);
++});
++
++it('R1-05 the existing draft queue drains before discard; a newly opened editor can save again',async()=>{
++ const {actions,state}=setup();const pending=deferred();const order:string[]=[];
++ vi.mocked(invoke).mockImplementation((command)=>{
++  order.push(command);
++  if(command==='editor_save_draft'&&order.length===1)return pending.promise;
++  if(command==='editor_open')return Promise.resolve({skill_uuid:'discard-skill',draft_text:'base',base_hash:'base',base_revision:1,dirty:false,updated_at:'qa'});
++  return Promise.resolve(undefined);
++ });
++ const queued=tauriBackend.editorSaveDraft('discard-skill','first unsaved text');actions.guard(vi.fn());actions.confirmDiscard();
++ await vi.waitFor(()=>expect(order).toEqual(['editor_save_draft']));pending.resolve();await queued;
++ await vi.waitFor(()=>expect(state.editor).toBeNull());
++ const fresh=await tauriBackend.editorOpen('discard-skill');state.editor={id:state.items[0].id,skillUuid:fresh.skill_uuid,mode:'edit',text:'new text',baseHash:fresh.base_hash};
++ await tauriBackend.editorSaveDraft('discard-skill','new text');
++ expect(order).toEqual(['editor_save_draft','editor_discard_draft','editor_open','editor_save_draft']);
++});
++
++it.each(['workspace','text'] as const)('R1-05 a timer from the old %s cannot overwrite the current draft',async change=>{
++ const {actions,state,timers}=setup();const save=vi.spyOn(tauriBackend,'editorSaveDraft').mockResolvedValue(undefined);
++ input().props.onChange({target:{value:'old timer text'}});
++ const timer=[...timers.values()].find(t=>t.ms===400)!;
++ if(change==='workspace')actions.replaceState({...state,library:'/qa/other',backendMeta:{...state.backendMeta!,workspaceUuid:'other'}},false);
++ else state.editor!.text='newer editor text';
++ timer.fn();await Promise.resolve();expect(save).not.toHaveBeenCalled();
++});
+--- a/tests/full-repairs.test.tsx
++++ b/tests/full-repairs.test.tsx
+@@ -61,7 +61,7 @@
+   const editor=state.editor;const next=vi.fn();actions.guard(next);
+   const pending=deferred<void>();const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
+   actions.confirmDiscard();actions.confirmDiscard();expect(discard).toHaveBeenCalledTimes(1);
+-  pending.reject({message:'busy'});await vi.waitFor(()=>expect(state.toast).toBe('busy'));
++  pending.reject({kind:'conflict',code:'LIBRARY_BUSY',title:'Busy',message:'busy'});await vi.waitFor(()=>expect(state.toast).toBe('busy'));
+   expect(state.editor).toBe(editor);expect(state.modal).toBe('discard');expect(next).not.toHaveBeenCalled();
+   actions.confirmDiscard();await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(1));
+   expect(state.editor).toBeNull();expect(discard).toHaveBeenCalledWith('skill-qa','qa-repairs');

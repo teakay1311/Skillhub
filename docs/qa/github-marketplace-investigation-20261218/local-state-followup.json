@@ -1,0 +1,30 @@
+[
+  {
+    "repo": "anthropics/skills",
+    "last_error": null,
+    "last_checked": "2026-12-18T16:53:09.423241+00:00",
+    "next": "2026-12-19T16:53:09.423241+00:00",
+    "blob_count": 20
+  },
+  {
+    "repo": "openai/plugins",
+    "last_error": "RATE_LIMITED",
+    "last_checked": "2026-12-17T15:17:20.411667+00:00",
+    "next": "2026-12-18T16:54:19.432061+00:00",
+    "blob_count": 131
+  },
+  {
+    "repo": "vercel-labs/agent-skills",
+    "last_error": null,
+    "last_checked": "2026-12-18T16:53:19.551913+00:00",
+    "next": "2026-12-19T16:53:19.551913+00:00",
+    "blob_count": 9
+  },
+  {
+    "repo": "github/awesome-copilot",
+    "last_error": "RATE_LIMITED",
+    "last_checked": "2026-12-17T15:17:25.419438+00:00",
+    "next": "2026-12-18T16:54:19.908169+00:00",
+    "blob_count": 486
+  }
+]

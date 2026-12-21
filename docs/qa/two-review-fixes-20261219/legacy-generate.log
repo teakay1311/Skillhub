@@ -1,0 +1,11 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-source/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 19.01s
+     Running unittests examples/repair_local_data.rs (/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data-dd451486d26d6b3b)
+
+running 1 test
+test legacy_evidence_generator::generate_pre_fix_receipt_and_plan ... LEGACY_GENERATED receipt_version=1 operations=4 snapshot_sha256=21bf68cf71e127bd6770cfad1bb128f11afc12760314d4eea37ce3f6f723344d
+STALE_PLAN_GENERATED same_uuid_revision=3
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.10s
+

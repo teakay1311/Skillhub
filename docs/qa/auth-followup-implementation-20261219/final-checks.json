@@ -1,0 +1,36 @@
+{
+  "frontend": {
+    "passed": 137,
+    "log": "frontend-verified.log"
+  },
+  "backend_final": {
+    "passed": 287,
+    "failed": 0,
+    "ignored": 4,
+    "filtered": 1,
+    "log": "backend-final.log"
+  },
+  "backend_prior_full": {
+    "passed": 287,
+    "ignored": 4,
+    "filtered": 0,
+    "log": "backend-all.log",
+    "includes_100MiB_case": true
+  },
+  "maintenance": {
+    "passed": 8,
+    "log": "maintenance.log"
+  },
+  "worker": {
+    "passed": 5,
+    "log": "worker.log"
+  },
+  "builds": {
+    "frontend": "build-verified.log",
+    "rust_check": "cargo-check-complete.log",
+    "non_test_library": "non-test-library-build.log"
+  },
+  "native_UI_smoke": 0,
+  "main_source_changed": false,
+  "page_read_and_comments": "page_read_forbidden"
+}

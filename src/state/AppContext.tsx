@@ -11,11 +11,12 @@ import type {
   PageId,
 } from '../types/models';
 import { createCloudFixture, createInitialAppState } from '../data/fixtures';
-import { clone, cloudPath, norm } from '../services/validation';
+import { clone, cloudPath, norm, generateUUID } from '../services/validation';
 import {
   getRecords,
   getSkill,
   isEditorDirty,
+  isEditorDiscardLocked,
   syncInstallStatus,
 } from '../services/mock/libraryService';
 import { mpAdd, mpGet, mpLocal, mpStatus, mpTrash } from '../services/mock/marketplaceService';
@@ -48,12 +49,16 @@ import {
   extractErrorMessage,
   isTauriProductionMode,
   tauriBackend,
+  isNativeDiscardError,
   type AppBootstrapDto,
+  type GitHubConnectionStatus,
+  type GitHubLoginIntent,
 } from '../services/tauri/tauriBackend';
 import { applyMarketplaceDetail, mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
-import { detachCatalogRefresh, refreshMarketplaceCatalog } from '../services/tauri/catalogService';
+import { detachCatalogRefresh, refreshMarketplaceCatalog, type CatalogReadCause } from '../services/tauri/catalogService';
 
 export interface RunBackendOptions<T> {
+  actionKey?: string;
   opId?: string;
   progressTitle?: string;
   progressMsg?: string;
@@ -66,6 +71,10 @@ export interface RunBackendOptions<T> {
 
 export interface AppActions {
   state: AppState;
+  catalogScheduleRevision: number;
+  githubActivity: { operation: 'connect' | 'disconnect' | 'cancel' | null; checking: boolean; message: string };
+  refreshGitHubStatus: () => Promise<void>;
+  runGitHubAction: (kind: 'connect' | 'disconnect' | 'cancel') => Promise<void>;
   update: (fn: (s: AppState) => void) => void;
   refreshFromBackend: () => Promise<void>;
   inspectImport: (input: boolean | string[]) => Promise<void>;
@@ -144,6 +153,8 @@ export const AppProvider: React.FC<{
   const toastTimerRef = useRef<number | null>(null);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const pendingActions = useRef(new WeakSet<object>());
+  const pendingResources = useRef(new Set<string>());
+  const discardOwner = useRef<{workspace?:string;root:string;id?:number;uuid?:string;text?:string}|null>(null);
   const writesInFlight = useRef(0);
   const deferredRefresh = useRef(false);
   const signingIn = useRef(false);
@@ -152,9 +163,39 @@ export const AppProvider: React.FC<{
   const queuedReadSections = useRef<string[]>([]);
   const backendSnapshot = useRef<AppBootstrapDto|undefined>(undefined);
   const refreshQueuedRef = useRef<boolean>(false);
+  const readCauses = useRef<{ owner: string; auth: boolean; independent: boolean } | null>(null);
+  const catalogSchedule = useRef({ observed: '', revision: 0 });
+  const githubRef = useRef({
+    alive: true, lifetime: 0, revision: 0, readId: 0, acceptedReadId: 0, dirty: false,
+    confirmed: undefined as GitHubConnectionStatus | undefined,
+    flight: null as Promise<void> | null,
+    operation: null as { kind: 'connect' | 'disconnect' | 'cancel'; task?: Promise<unknown>; settled: boolean; intent?: GitHubLoginIntent; cancelRequested?: boolean } | null,
+    checking: false, message: '', readError: '',
+  });
 
   const rerender = useCallback(() => {
     setVersion((v) => v + 1);
+  }, []);
+
+  const noteReadCause = useCallback((cause: CatalogReadCause) => {
+    const state = stateRef.current;
+    const owner = JSON.stringify([githubRef.current.lifetime, state.backendMeta?.workspaceUuid, state.library]);
+    let causes = readCauses.current;
+    if (!causes || causes.owner !== owner) causes = readCauses.current = { owner, auth: false, independent: false };
+    causes.auth ||= cause === 'auth';
+    causes.independent ||= cause === 'independent';
+    return causes;
+  }, []);
+
+  const observeCatalogSchedule = useCallback((dto: AppBootstrapDto, causes: NonNullable<typeof readCauses.current>) => {
+    const key = JSON.stringify([dto.workspace_uuid, dto.storage_root,
+      dto.catalog_repos.map(repo => [repo.repo_id || repo.repo, repo.enabled, repo.next_refresh_at || '']).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
+    const owner = JSON.stringify([githubRef.current.lifetime, dto.workspace_uuid, dto.storage_root]);
+    if (key !== catalogSchedule.current.observed) {
+      // Absorb auth projections, including a later quota read, without replaying them as a new schedule.
+      catalogSchedule.current.observed = key;
+      if (causes.owner === owner && (causes.independent || !causes.auth)) catalogSchedule.current.revision++;
+    }
   }, []);
 
   const update = useCallback(
@@ -166,6 +207,7 @@ export const AppProvider: React.FC<{
   );
 
   const openModalInternal = useCallback((s: AppState, type: ModalType, d: ModalDraft = {}) => {
+    if (isEditorDiscardLocked(s)) return;
     if (!s.modal && typeof document !== 'undefined') {
       const ae = document.activeElement as HTMLElement | null;
       priorFocusRef.current = ae?.dataset?.focus || ae?.id || null;
@@ -245,6 +287,7 @@ export const AppProvider: React.FC<{
   }, []);
 
   const closeModalInternal = useCallback((s: AppState) => {
+    if (isEditorDiscardLocked(s)) return;
     const clearedDraft = {};
     if (s.productionMode && s.draft.stagingId) {
       const workspace = s.draft.workspaceUuid;
@@ -297,6 +340,7 @@ export const AppProvider: React.FC<{
   }, [cancelPreview, notifyInternal]);
 
   const navInternal = useCallback((s: AppState, p: PageId, g = 'Tất cả') => {
+    if (isEditorDiscardLocked(s)) return;
     qaStart('navigation_paint');
     Object.assign(s, {
       page: p,
@@ -341,6 +385,7 @@ export const AppProvider: React.FC<{
   );
 
   const openDetailInternal = useCallback((s: AppState, id: number) => {
+    if (isEditorDiscardLocked(s)) return;
     s.detail = id;
     s.editor = null;
     s.modal = null;
@@ -360,35 +405,76 @@ export const AppProvider: React.FC<{
     [openModalInternal],
   );
 
-  const refreshFromBackendInternal = useCallback(async (propagate = false, sections:string[] = []) => {
+  const reconcileReadbackAuth = useCallback(async (hint: GitHubConnectionStatus | undefined, attempted: Set<string>) => {
+    const owner = githubRef.current, lifetime = owner.lifetime;
+    if (!owner.alive) return;
+    const confirmed = owner.confirmed;
+    if (hint && confirmed && (hint.generation > confirmed.generation || (hint.generation === confirmed.generation && hint.subject !== confirmed.subject))) noteReadCause('auth');
+    const differs = (value: GitHubConnectionStatus, prior: GitHubConnectionStatus) =>
+      value.generation > prior.generation || (value.generation === prior.generation && (value.state !== prior.state || value.subject !== prior.subject));
+    if (confirmed && (!hint || !differs(hint, confirmed))) return;
+    const fingerprint = hint ? JSON.stringify([hint.generation, hint.state, hint.subject ?? null]) : 'bootstrap';
+    if (attempted.has(fingerprint)) return;
+    // A queued read of the same hint, including a failed one, cannot reopen this chain.
+    attempted.add(fingerprint);
+    const beforeRead = owner.readId;
+    await actionsRef.current?.refreshGitHubStatus();
+    if (!owner.alive || lifetime !== owner.lifetime) return;
+    const accepted = owner.acceptedReadId > beforeRead && owner.confirmed;
+    if ((!accepted || (hint && accepted.generation < hint.generation)) && !owner.readError) {
+      owner.readError = 'Chưa xác nhận được trạng thái GitHub mới. Có thể tiếp tục dùng danh mục đã lưu.';
+      rerender();
+    }
+  }, [rerender, noteReadCause]);
+
+  const refreshFromBackendInternal = useCallback(async (propagate = false, sections:string[] = [], cause: CatalogReadCause = 'read') => {
     if (!stateRef.current.productionMode) return;
+    noteReadCause(cause);
     if (refreshInFlightRef.current) {
       queuedReadSections.current=mergeReadSections(queuedReadSections.current,sections);
       refreshQueuedRef.current = true;
     } else {
       queuedReadSections.current=[...sections];
+      const lifetime = githubRef.current.lifetime;
+      const attemptedAuth = new Set<string>();
+      let causes: ReturnType<typeof noteReadCause> | undefined;
       refreshInFlightRef.current = (async () => {
         try {
           do {
             refreshQueuedRef.current = false;
             deferredRefresh.current = false;
             const revision = catalogRevision.current;
+            const origin = { root: stateRef.current.library, workspace: stateRef.current.backendMeta?.workspaceUuid };
+            causes = noteReadCause('read');
             const id=++readSequence.current;
             const requestedSections=backendSnapshot.current?queuedReadSections.current:[];
             const envelope=await tauriBackend.appReadState(requestedSections,id);
+            if (!githubRef.current.alive || lifetime !== githubRef.current.lifetime) return;
+            if(envelope.request_id!==id || id!==readSequence.current)continue;
+            await reconcileReadbackAuth(envelope.data.github_connection, attemptedAuth);
+            if (!githubRef.current.alive || lifetime !== githubRef.current.lifetime) return;
+            if (origin.root !== stateRef.current.library || origin.workspace !== stateRef.current.backendMeta?.workspaceUuid) {
+              if (refreshQueuedRef.current) continue;
+              return;
+            }
             if(envelope.request_id!==id || id!==readSequence.current)continue;
             const same=backendSnapshot.current?.workspace_uuid===envelope.workspace_uuid && backendSnapshot.current?.storage_root===envelope.storage_root;
             if(requestedSections.length && !same){backendSnapshot.current=undefined;refreshQueuedRef.current=true;continue;}
             const dto={...(same?backendSnapshot.current:{}),...envelope.data,capabilities:{...(same?backendSnapshot.current?.capabilities:{}),...envelope.data.capabilities}} as AppBootstrapDto;
+            // Auth belongs to this device/provider, including across Library swaps.
+            dto.github_connection = githubRef.current.confirmed;
             if (refreshQueuedRef.current || revision !== catalogRevision.current) {
               refreshQueuedRef.current = true;
               continue;
             }
+            observeCatalogSchedule(dto, causes);
+            if (readCauses.current === causes) readCauses.current = null;
             backendSnapshot.current=dto;
             stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
             rerender();
           } while (refreshQueuedRef.current && stateRef.current.productionMode);
         } finally {
+          if (readCauses.current === causes) readCauses.current = null;
           refreshInFlightRef.current = null;
         }
       })();
@@ -401,7 +487,115 @@ export const AppProvider: React.FC<{
       openModalInternal(stateRef.current, 'error', { title: info.title, message: info.message });
       rerender();
     }
-  }, [openModalInternal, rerender]);
+  }, [openModalInternal, rerender, reconcileReadbackAuth, noteReadCause, observeCatalogSchedule]);
+
+  const refreshGitHubStatus = useCallback((): Promise<void> => {
+    const owner = githubRef.current;
+    if (!owner.alive) return Promise.resolve();
+    owner.revision++;
+    owner.dirty = true;
+    if (owner.flight) return owner.flight;
+    const lifetime = owner.lifetime;
+    const active = () => owner.alive && owner.lifetime === lifetime;
+    owner.checking = true;
+    const job = (async () => {
+      while (active() && owner.dirty) {
+        owner.dirty = false;
+        const revision = owner.revision, id = ++owner.readId;
+        try {
+          const next = await tauriBackend.githubConnectionStatus();
+          if (!active()) return;
+          if (id !== owner.readId || revision !== owner.revision) continue;
+          const previous = owner.confirmed ?? stateRef.current.githubConnection;
+          if (previous && next.generation < previous.generation) continue;
+          owner.confirmed = next;
+          owner.acceptedReadId = id;
+          owner.readError = '';
+          stateRef.current.githubConnection = next;
+          const changed = previous ? (previous.generation !== next.generation || previous.subject !== next.subject) : Boolean(backendSnapshot.current);
+          if (changed) {
+            detachCatalogRefresh(stateRef);
+            stateRef.current.mp.networkError = undefined;
+            stateRef.current.mp.discoveryActive = false;
+            stateRef.current.mp.discovery = [];
+            stateRef.current.mp.discoverySessionId = undefined;
+            // Before the first bootstrap there is no accepted catalog to invalidate.
+            if (backendSnapshot.current) {
+              catalogRevision.current++;
+              void refreshFromBackendInternal(false, ['catalog'], 'auth');
+            }
+          }
+          rerender();
+        } catch (error) {
+          if (!active()) return;
+          if (revision !== owner.revision && owner.dirty) continue;
+          owner.readError = extractErrorMessage(error).message;
+          owner.dirty = false; // An IPC failure is not a signal to poll/retry forever.
+        }
+      }
+    })().finally(() => {
+      if (owner.flight !== job) return;
+      owner.flight = null;
+      owner.checking = false;
+      if (active()) rerender();
+    });
+    owner.flight = job;
+    rerender();
+    return job;
+  }, [refreshFromBackendInternal, rerender]);
+
+  const runGitHubAction = useCallback(async (kind: 'connect' | 'disconnect' | 'cancel') => {
+    const owner = githubRef.current;
+    if (!owner.alive) return;
+    if (owner.operation && !(kind === 'cancel' && owner.operation.kind === 'connect')) {
+      owner.message = 'Thao tác GitHub đang được xử lý.'; rerender(); return;
+    }
+    const previous = owner.operation;
+    const operation: NonNullable<typeof owner.operation> = { kind, settled: false }, lifetime = owner.lifetime;
+    let acknowledged = false;
+    const active = () => owner.alive && owner.lifetime === lifetime;
+    owner.operation = operation;
+    owner.message = '';
+    owner.revision++;
+    rerender();
+    try {
+      const task = (async () => {
+        if (kind === 'connect') {
+          if (!owner.confirmed) await refreshGitHubStatus();
+          if (!active() || operation.cancelRequested) return;
+          if (!owner.confirmed?.configured) throw new Error(owner.readError || 'Chưa xác nhận được kết nối GitHub. Hãy thử lại.');
+          operation.intent = { intentId: generateUUID(), expectedGeneration: owner.confirmed.generation };
+          return tauriBackend.githubConnect(operation.intent);
+        }
+        if (kind === 'disconnect') return tauriBackend.githubDisconnect();
+        if (previous?.kind === 'connect') {
+          previous.cancelRequested = true;
+          // No native invocation exists until its identity has been attached synchronously.
+          if (!previous.intent) return;
+          return tauriBackend.githubCancelConnect(previous.intent);
+        }
+        return tauriBackend.githubCancelConnect();
+      })();
+      operation.task = task;
+      void refreshGitHubStatus();
+      await task;
+      acknowledged = true;
+      // Cancel acknowledges the signal, not the end of the original native command.
+      if (kind === 'cancel' && previous?.kind === 'connect') await previous.task?.catch(() => {});
+    } catch (error) {
+      if (active() && owner.operation === operation && extractErrorMessage(error).code !== 'CANCELLED') {
+        owner.message = extractErrorMessage(error).message;
+      }
+    } finally {
+      operation.settled = true;
+      // Command payloads are hints, including same-generation failure/timeout results.
+      if (active()) await refreshGitHubStatus();
+      if (active() && owner.operation === operation) {
+        owner.operation = kind === 'cancel' && !acknowledged && previous && !previous.settled ? previous : null;
+        rerender();
+      }
+    }
+  }, [refreshGitHubStatus, rerender]);
 
   const runBackendInternal = useCallback(
     async <T,>(task: () => Promise<T>, opts: RunBackendOptions<T> = {}): Promise<T | null> => {
@@ -409,8 +603,14 @@ export const AppProvider: React.FC<{
       const modal = stateRef.current.modal;
       const seedWarning='Đã lưu cấu hình, chưa nạp được danh mục.';
       const priorSeedWarnings=new Set(stateRef.current.mp.repos.filter(r=>r.state===seedWarning).map(r=>r.repo));
-      if (pendingActions.current.has(origin) || (stateRef.current.modal === 'progress' && opts.progressTitle)) return null;
-      pendingActions.current.add(origin);
+      const workspace = stateRef.current.backendMeta?.workspaceUuid;
+      const originRoot = stateRef.current.library;
+      const resource = opts.actionKey ? `${workspace}:${stateRef.current.library}:${opts.actionKey}` : undefined;
+      if ((resource ? pendingResources.current.has(resource) : pendingActions.current.has(origin)) || (stateRef.current.modal === 'progress' && opts.progressTitle)) {
+        notifyInternal(stateRef.current, 'Thao tác này đang được xử lý. Hãy thử lại khi hoàn tất.');
+        rerender(); return null;
+      }
+      if (resource) pendingResources.current.add(resource); else pendingActions.current.add(origin);
       if (opts.refresh !== false) { writesInFlight.current++; catalogRevision.current++; }
       if (opts.progressTitle) {
         openModalInternal(stateRef.current, 'progress', {
@@ -432,16 +632,18 @@ export const AppProvider: React.FC<{
         const res = await task();
         if (opts.refresh !== false) catalogRevision.current++;
         if (opts.refresh !== false && stateRef.current.productionMode) {
-          await refreshFromBackendInternal(true);
+          await refreshFromBackendInternal(true, [], 'independent');
         }
-        if (opts.closeModal) {
+        const sameWorkspace = stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === originRoot;
+        const ownsView = sameWorkspace && (stateRef.current.draft === origin || (progress !== null && stateRef.current.draft === progress));
+        if (opts.closeModal && ownsView) {
           closeModalInternal(stateRef.current);
         }
         if (opts.toast) {
           notifyInternal(stateRef.current, opts.toast);
         }
-        pendingActions.current.delete(origin);
-        opts.onSuccess?.(res);
+        if (!resource) pendingActions.current.delete(origin);
+        if (ownsView) opts.onSuccess?.(res);
         if(stateRef.current.mp.repos.some(r=>r.state===seedWarning&&!priorSeedWarnings.has(r.repo)))notifyInternal(stateRef.current,seedWarning);
         if (progress && stateRef.current.modal === 'progress' && stateRef.current.draft === progress) {
           closeModalInternal(stateRef.current);
@@ -458,8 +660,10 @@ export const AppProvider: React.FC<{
             }
           });
         }
+        const ownsErrorView = stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === originRoot && (stateRef.current.draft === origin || (progress !== null && stateRef.current.draft === progress));
+        if (!ownsErrorView) return null;
         const info = extractErrorMessage(err);
-        if (info.code === 'ICLOUD_WAITING') await refreshFromBackendInternal();
+        if (info.code === 'ICLOUD_WAITING') await refreshFromBackendInternal(false, [], 'independent');
         if (info.code === 'CANCELLED' && opts.opId && stateRef.current.draft.opId === opts.opId) {
           closeModalInternal(stateRef.current);
           notifyInternal(stateRef.current, 'Đã hủy thao tác.');
@@ -474,9 +678,10 @@ export const AppProvider: React.FC<{
         rerender();
         return null;
       } finally {
+        if (resource) pendingResources.current.delete(resource);
         if (opts.refresh !== false) writesInFlight.current--;
         if (!writesInFlight.current && deferredRefresh.current) void refreshFromBackendInternal();
-        pendingActions.current.delete(origin);
+        if (!resource) pendingActions.current.delete(origin);
       }
     },
     [cancelPreview, retryCancels, closeModalInternal, notifyInternal, openModalInternal, rerender, refreshFromBackendInternal],
@@ -674,13 +879,14 @@ export const AppProvider: React.FC<{
     if (!state.productionMode || p.contentLoaded !== false) return Promise.resolve(p);
     const workspace = state.backendMeta?.workspaceUuid;
     const root = state.library;
+    const authGeneration=state.githubConnection?.generation;
     const discovery=p.entryId?.startsWith('discovery:')===true;
     const session=discovery?state.mp.discoverySessionId:undefined;
-    const id = `${workspace}:${root}:${session||''}:${p.key}:${p.commitSha}`;
+    const id = `${workspace}:${root}:${authGeneration ?? 0}:${session||''}:${p.key}:${p.commitSha}`;
     const running = catalogLoads.current.get(id);
     if (running) return running;
     const job = tauriBackend.marketplaceEntryDetail(p.key, p.commitSha || '',session).then(detail => {
-      const loaded=applyMarketplaceDetail(stateRef.current,p,detail,{workspace,root,session});
+      const loaded=applyMarketplaceDetail(stateRef.current,p,detail,{workspace,root,session,authGeneration});
       rerender();return loaded;
     }).finally(() => catalogLoads.current.delete(id));
     catalogLoads.current.set(id,job); return job;
@@ -863,6 +1069,14 @@ export const AppProvider: React.FC<{
   }, [cancelPreview, retryCancels, closeModalInternal, notifyInternal, openModalInternal, rerender]);
 
   const actions: AppActions = {
+    catalogScheduleRevision: catalogSchedule.current.revision,
+    githubActivity: {
+      operation: githubRef.current.operation?.kind ?? null,
+      checking: githubRef.current.checking,
+      message: githubRef.current.message || githubRef.current.readError,
+    },
+    refreshGitHubStatus,
+    runGitHubAction,
     inspectImport,
     state: stateRef.current,
     update,
@@ -874,8 +1088,10 @@ export const AppProvider: React.FC<{
     },
     guard: (fn) => {
       const s = stateRef.current;
+      if (isEditorDiscardLocked(s)) return;
       if (isEditorDirty(s)) {
         pendingRef.current = fn;
+        discardOwner.current = {workspace:s.backendMeta?.workspaceUuid,root:s.library,id:s.editor?.id,uuid:s.editor?.skillUuid,text:s.editor?.text};
         openModalInternal(s, 'discard');
         rerender();
       } else {
@@ -883,14 +1099,47 @@ export const AppProvider: React.FC<{
       }
     },
     confirmDiscard: () => {
+      const state = stateRef.current;
+      if (state.modal !== 'discard' || isEditorDiscardLocked(state)) return;
+      const editor = state.editor;
+      if (!editor) return;
+      const expected = discardOwner.current;
+      if (expected && (state.library !== expected.root || state.backendMeta?.workspaceUuid !== expected.workspace || editor?.id !== expected.id || editor?.skillUuid !== expected.uuid || editor?.text !== expected.text)) {
+        notifyInternal(state, 'Bản nháp đã thay đổi. Hãy mở lại thao tác.'); rerender(); return;
+      }
+      const owner = { workspace: state.backendMeta?.workspaceUuid, root: state.library, id: editor?.id, uuid: editor?.skillUuid, text: editor?.text, draft: state.draft };
+      const operation: NonNullable<AppState['editorDiscard']> = {workspace: owner.workspace,root: owner.root,id: editor.id,skillUuid: editor.skillUuid,phase:'pending'};
+      state.editorDiscard = operation;
       const fn = pendingRef.current;
-      pendingRef.current = null;
-      const editor = stateRef.current.editor;
-      if (stateRef.current.productionMode && editor?.skillUuid) void tauriBackend.editorDiscardDraft(editor.skillUuid);
-      stateRef.current.editor = null;
-      closeModalInternal(stateRef.current);
-      if (fn) fn();
+      const current = () => {
+        const st = stateRef.current;
+        return st.editorDiscard === operation && st.modal === 'discard' && st.draft === owner.draft && st.library === owner.root && st.backendMeta?.workspaceUuid === owner.workspace && st.editor?.id === owner.id && st.editor?.skillUuid === owner.uuid && st.editor?.text === owner.text;
+      };
+      const finish = () => {
+        const ownsView = current();
+        if (stateRef.current.editorDiscard === operation) stateRef.current.editorDiscard = undefined;
+        if (!ownsView) { rerender(); return; }
+        pendingRef.current = null;
+        discardOwner.current = null;
+        stateRef.current.editor = null;
+        closeModalInternal(stateRef.current);
+        fn?.(); rerender();
+      };
+      if (!state.productionMode || !editor?.skillUuid) { finish(); return; }
       rerender();
+      void tauriBackend.editorDiscardDraft(editor.skillUuid, owner.workspace).then(finish).catch(error => {
+        const latest = stateRef.current;
+        if (latest.editorDiscard !== operation) return;
+        const ownsView = current();
+        if (isNativeDiscardError(error) || !isEditorDiscardLocked(latest)) {
+          latest.editorDiscard = undefined;
+          if (ownsView) notifyInternal(latest, extractErrorMessage(error).message);
+        } else {
+          operation.phase = 'unknown';
+          if (ownsView) notifyInternal(latest, 'Chưa xác định được kết quả bỏ bản nháp. Nội dung đang được giữ; chỉnh sửa tạm khóa.');
+        }
+        rerender();
+      });
     },
     openModal: (type, d = {}) => {
       openModalInternal(stateRef.current, type, d);
@@ -909,6 +1158,7 @@ export const AppProvider: React.FC<{
     },
     closeModal: () => {
       const s = stateRef.current;
+      if (isEditorDiscardLocked(s)) return;
       if (s.modal === 'cloudConnect') loginToken.current++;
       if (s.productionMode && s.modal === 'progress') {
         const draft = s.draft;
@@ -1144,7 +1394,7 @@ export const AppProvider: React.FC<{
       if (s.productionMode) {
         const workspace = s.backendMeta?.workspaceUuid;
         const root = s.library;
-        void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true,["catalog"]),
+        void refreshMarketplaceCatalog(stateRef, cause => refreshFromBackendInternal(true,["catalog"], cause),
           () => { catalogRevision.current++; }, rerender, true).then(result => {
           if (result === 'updated' && stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === root) {
             notifyInternal(stateRef.current, 'Đã kiểm tra danh mục Marketplace từ GitHub.');
@@ -1169,7 +1419,7 @@ export const AppProvider: React.FC<{
       );
     },
     mpEnsureCatalog: () => {
-      void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true,["catalog"]),
+      void refreshMarketplaceCatalog(stateRef, cause => refreshFromBackendInternal(true,["catalog"], cause),
         () => { catalogRevision.current++; }, rerender);
     },
     mpFilter: () => {
@@ -1184,12 +1434,10 @@ export const AppProvider: React.FC<{
     mpResetFilter: () => {
       const s = stateRef.current;
       Object.assign(s.mp, {
-        category: 'Tất cả',
-        status: 'Tất cả',
-        sort: 'Mặc định',
-        limit: 20,
-        selected: null,
-        file: '',
+        category: 'Tất cả', status: 'Tất cả', sort: 'Mặc định', limit: 20, selected: null, file: '',
+        q: '', discoveryActive: false, discovery: [], discoverySessionId: undefined,
+        discoveryQuery: '', discoveryPage: undefined, discoveryPaused: false,
+        discoveryHasNext: false, discoveryMessage: undefined,
       });
       rerender();
     },
@@ -1209,7 +1457,8 @@ export const AppProvider: React.FC<{
             if (stateRef.current.backendMeta?.workspaceUuid !== workspace) throw new Error('Thư viện đã thay đổi; hãy chọn thư mục lại.');
             await (createNew ? tauriBackend.syncFolderCreate(folder) : tauriBackend.syncFolderConnect(folder));
             if (token !== loginToken.current) return;
-            await refreshFromBackendInternal(true);
+            await refreshFromBackendInternal(true, [], 'independent');
+            if (token !== loginToken.current || stateRef.current.backendMeta?.workspaceUuid !== workspace) return;
             openModalInternal(stateRef.current, 'cloudFirst', { existing: !createNew });
             rerender();
           } catch (error) {
@@ -1219,7 +1468,7 @@ export const AppProvider: React.FC<{
             }
           } finally {
             signingIn.current = false;
-            if (stateRef.current.draft) stateRef.current.draft.connecting = false;
+            if (token === loginToken.current && stateRef.current.draft) stateRef.current.draft.connecting = false;
             rerender();
           }
         })();
@@ -1414,18 +1663,34 @@ export const AppProvider: React.FC<{
     }
 
     let cancelled = false;
+    githubRef.current.alive = true;
     let unlisteners: Array<() => void> = [];
+    const onGitHubChanged = (status: GitHubConnectionStatus) => {
+      if (cancelled || status.generation < (githubRef.current.confirmed?.generation ?? 0)) return;
+      void refreshGitHubStatus();
+    };
 
     if (isTauriProductionMode()) {
       void (async () => {
         try {
           const id=++readSequence.current;const revision=catalogRevision.current;
+          const origin = { root: stateRef.current.library, workspace: stateRef.current.backendMeta?.workspaceUuid };
+          const causes = noteReadCause('independent');
           const envelope=await tauriBackend.appReadState([],id);const dto=envelope.data as AppBootstrapDto;
-          if (cancelled || envelope.request_id!==id || id!==readSequence.current) return;
-          if(revision!==catalogRevision.current){await refreshFromBackendInternal();return;}
-          qaNativeStartup(envelope.startup_elapsed_ms);
-          backendSnapshot.current=dto;
-          stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
+          if (cancelled) return;
+          await reconcileReadbackAuth(dto.github_connection, new Set<string>());
+          if (cancelled) return;
+          if (envelope.request_id!==id || id!==readSequence.current || revision!==catalogRevision.current || origin.root!==stateRef.current.library || origin.workspace!==stateRef.current.backendMeta?.workspaceUuid) {
+            await refreshFromBackendInternal(true, [], 'independent');
+            if (cancelled) return;
+          } else {
+            dto.github_connection = githubRef.current.confirmed;
+            qaNativeStartup(envelope.startup_elapsed_ms);
+            observeCatalogSchedule(dto, causes);
+            if (readCauses.current === causes) readCauses.current = null;
+            backendSnapshot.current=dto;
+            stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
+          }
           // Crash-safe editor draft recovery banner/restore (§22.1)
           const pending = stateRef.current.backendMeta?.pendingDraft;
           if (pending && pending.dirty) {
@@ -1453,21 +1718,24 @@ export const AppProvider: React.FC<{
           });
           if (cancelled) {stopDrop(); return;}
           unlisteners = await tauriBackend.subscribeEvents({
+            onGitHubChanged,
             onLibraryChanged: () => {
               if (cancelled) return;
+              noteReadCause('independent');
               catalogRevision.current++;
               if (writesInFlight.current && !refreshInFlightRef.current) deferredRefresh.current = true;
-              else void refreshFromBackendInternal();
+              else void refreshFromBackendInternal(false, [], 'independent');
             },
             onSyncChanged: (account) => {
               if (cancelled) return;
+              noteReadCause('independent');
               catalogRevision.current++;
               if (account.connected && account.store_uuid === stateRef.current.cloud.storeUuid &&
                   account.pending_conflict && !stateRef.current.cloud.conflict) {
                 notifyInternal(stateRef.current, 'Có xung đột cần xử lý. Mở Đồng bộ ngay để đối chiếu.');
               }
               if (writesInFlight.current && !refreshInFlightRef.current) deferredRefresh.current = true;
-              else void refreshFromBackendInternal();
+              else void refreshFromBackendInternal(false, [], 'independent');
             },
             onExternalChanges: (ev) => {
               if (cancelled) return;
@@ -1488,6 +1756,8 @@ export const AppProvider: React.FC<{
             },
           });
           unlisteners.push(stopDrop);
+          // Restore can complete before event subscription; reconcile metadata once, without network.
+          if (!cancelled && !githubRef.current.readError) await refreshGitHubStatus();
           if (cancelled) unlisteners.forEach(stop => stop());
         } catch (err) {
           if (cancelled) return;
@@ -1503,6 +1773,14 @@ export const AppProvider: React.FC<{
 
     return () => {
       cancelled = true;
+      const auth = githubRef.current;
+      auth.alive = false;
+      auth.lifetime++;
+      auth.revision++;
+      auth.flight = null;
+      auth.operation = null;
+      auth.checking = false;
+      readCauses.current = null;
       detachCatalogRefresh(stateRef);
       unlisteners.forEach((fn) => fn());
       opTokenRef.current++;
@@ -1574,9 +1852,11 @@ export const AppProvider: React.FC<{
         if (s.modal) {
           actionsRef.current?.closeModal();
         } else if (s.editor) {
+          const owner = { root: s.library, workspace: s.backendMeta?.workspaceUuid, id: s.editor.id };
           actionsRef.current?.guard(() => {
-            s.editor = null;
-            rerender();
+            const current = stateRef.current;
+            if (current.library !== owner.root || current.backendMeta?.workspaceUuid !== owner.workspace || (current.editor && current.editor.id !== owner.id)) return;
+            current.editor = null; rerender();
           });
         } else if (s.page === 'marketplace' && s.mp.selected) {
           s.mp.selected = null;
@@ -1606,7 +1886,7 @@ export const AppProvider: React.FC<{
         }
         if (isEditorDirty(s)) {
           actionsRef.current?.guard(() => {
-            navInternal(s, 'library');
+            navInternal(stateRef.current, 'library');
             rerender();
             queueMicrotask(() => document.getElementById('field-search')?.focus());
           });

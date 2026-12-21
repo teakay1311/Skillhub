@@ -1,0 +1,22 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-review-20261219/probe-source/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 25.56s
+     Running unittests src/lib.rs (/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+REVIEW_ROTATION: state_after_cancel=connected; refresh_posts=2; old_refresh_reused=true; next_request_succeeded=true
+
+thread 'services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh' (4415722) panicked at src/services/review_auth_probes.rs:79:5:
+assertion `left == right` failed: cancelled ambiguous rotation must not resubmit the old refresh token
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh ... FAILED
+
+failures:
+
+failures:
+    services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 275 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `--lib`

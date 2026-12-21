@@ -1,0 +1,13 @@
+{
+  "source_transcript": "/Users/teakay/.gemini/antigravity/brain/cb23d1c3-b639-4be8-a44e-77d69de0132d/.system_generated/logs/transcript_full.jsonl",
+  "source_sha256": "0806ab108e05ccbbcf8231d40a46401deb59cc9c8142feb8913a29bdc0e6ff57",
+  "session": "cb23d1c3-b639-4be8-a44e-77d69de0132d",
+  "step_index": 119,
+  "report_created_at": "2026-12-19T10:46:50Z",
+  "scope_worktree": "/private/tmp/skillhub-github-connection-refresh",
+  "source_review_this_turn": "Read reported component/backend/test paths; did not rerun runtime repros or test suites",
+  "reported_needs_fix_medium": 1,
+  "reported_low_notes": 3,
+  "additional_test_failure": 1,
+  "no_product_source_config_or_database_modified": true
+}

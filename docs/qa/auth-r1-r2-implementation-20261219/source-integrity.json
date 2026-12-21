@@ -1,0 +1,20 @@
+{
+  "baseline_files": 351,
+  "changed_files": [
+    "src-tauri/src/commands.rs",
+    "src-tauri/src/services/github_auth.rs",
+    "src-tauri/src/services/review_auth_probes.rs",
+    "src/services/tauri/tauriBackend.ts",
+    "src/state/AppContext.tsx",
+    "tests/github-followup.test.tsx"
+  ],
+  "unchanged_files": 345,
+  "unexpected_changes": [],
+  "new_dependencies": false,
+  "database_schema_changed": false,
+  "worker_changed": false,
+  "real_account_or_keychain_used": false,
+  "native_smoke_runs": 0,
+  "unexpected_new_source_files": [],
+  "diff_check": "PASS"
+}

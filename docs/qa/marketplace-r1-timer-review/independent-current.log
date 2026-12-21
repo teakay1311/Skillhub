@@ -1,0 +1,43 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-r1-timer-review/probe-source
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 early preserves a single original timer
+INDEPENDENT_R1 {"name":"early","T":10000,"acceptedAt":4000,"firedAt":10050,"N":1,"readbacks":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 after-T preserves a single original timer
+INDEPENDENT_R1 {"name":"after-T","T":10000,"acceptedAt":10030,"firedAt":10050,"N":1,"readbacks":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 edge preserves a single original timer
+INDEPENDENT_R1 {"name":"edge","T":10000,"acceptedAt":10049,"firedAt":10050,"N":1,"readbacks":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 late-dispatch preserves a single original timer
+INDEPENDENT_R1 {"name":"late-dispatch","T":10000,"acceptedAt":10300,"firedAt":10300,"N":1,"readbacks":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 minimum preserves a single original timer
+INDEPENDENT_R1 {"name":"minimum","T":100,"acceptedAt":150,"firedAt":250,"N":1,"readbacks":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 fence unknown-to-1 blocks the stale closure
+INDEPENDENT_R1_FENCE {"name":"unknown-to-1","oldN":0,"newN":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 fence 0-to-1 blocks the stale closure
+INDEPENDENT_R1_FENCE {"name":"0-to-1","oldN":0,"newN":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 fence 1-to-2 blocks the stale closure
+INDEPENDENT_R1_FENCE {"name":"1-to-2","oldN":0,"newN":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 root rejects callbacks even before effect cleanup
+INDEPENDENT_R1_OWNER {"name":"root","N":0,"readbacks":0}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 workspace rejects callbacks even before effect cleanup
+INDEPENDENT_R1_OWNER {"name":"workspace","N":0,"readbacks":0}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 unmount rejects callbacks even before effect cleanup
+INDEPENDENT_R1_OWNER {"name":"unmount","N":0,"readbacks":0}
+
+ ✓ tests/review-r1-independent.test.tsx (12 tests) 42ms
+
+ Test Files  1 passed (1)
+      Tests  12 passed (12)
+   Start at  10:47:40
+   Duration  515ms (transform 143ms, setup 0ms, collect 202ms, tests 42ms, environment 0ms, prepare 43ms)
+

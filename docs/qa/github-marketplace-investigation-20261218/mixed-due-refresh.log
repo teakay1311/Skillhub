@@ -1,0 +1,10 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-investigation-20261218/runtime/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 20.10s
+     Running unittests src/lib.rs (/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target/debug/deps/skill_manager_lib-ad27e6471ebb619b)
+
+running 1 test
+MIXED_DUE_REFRESH fresh_next=Some("2026-12-19T16:55:47.111100+00:00") fresh_requests=2 paths=["/repos/qa/catalog", "/repos/qa/catalog/commits/main", "/repos/qa/due"]
+test services::catalog_ready_tests::investigation_mixed_due_refresh_requeries_fresh_source ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 268 filtered out; finished in 0.02s
+

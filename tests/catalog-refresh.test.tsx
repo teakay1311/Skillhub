@@ -37,6 +37,7 @@ it('shares auto/manual refresh and keeps the visible catalog, modal and draft', 
   expect(ref.current.mp.refreshing).toBe(true);
   expect(refreshMarketplaceCatalog(ref, readback, invalidate, render, true)).toBe(first);
   expect(request).toHaveBeenCalledTimes(1);
+  expect(request).toHaveBeenCalledWith(undefined, 'auto');
   expect(ref.current.mp.catalog).toBe(catalog);
   pending.resolve([]);
   expect(await first).toBe('updated');
@@ -136,4 +137,21 @@ it('forces one live index for an incomplete snapshot while respecting active rat
   expect(await refreshMarketplaceCatalog(ref,async()=>{},()=>{},()=>{})).toBe('updated');expect(request).toHaveBeenCalledTimes(1);
   const limited=fixture();Object.assign(limited.current.mp.repos[0],{needsLiveIndex:true,lastErrorCode:'RATE_LIMITED',nextRefreshAt:new Date(Date.now()+3600_000).toISOString()});
   expect(await refreshMarketplaceCatalog(limited,async()=>{},()=>{},()=>{})).toBe('skipped');expect(request).toHaveBeenCalledTimes(1);
+});
+
+
+it('forwards explicit manual mode and retains retry metadata', async () => {
+  const ref = fixture();
+  const request = vi.spyOn(tauriBackend, 'marketplaceRefreshIndex').mockResolvedValue([]);
+  await refreshMarketplaceCatalog(ref, async () => {}, vi.fn(), vi.fn(), true);
+  expect(request).toHaveBeenCalledWith(undefined, 'manual');
+});
+
+
+it('keeps a visible bounded retry notice if partial-success readback also fails', async () => {
+  const ref=fixture();
+  vi.spyOn(tauriBackend,'marketplaceRefreshIndex').mockRejectedValue({code:'RATE_LIMITED',message:'wait',retry_after_secs:60});
+  await refreshMarketplaceCatalog(ref,async()=>{throw new Error('read failed');},vi.fn(),vi.fn());
+  expect(ref.current.mp.networkError?.retryAt).toBeGreaterThan(Date.now());
+  expect(ref.current.mp.networkError?.code).toBe('RATE_LIMITED');
 });

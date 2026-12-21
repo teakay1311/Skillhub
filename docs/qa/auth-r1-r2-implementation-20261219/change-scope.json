@@ -1,0 +1,8 @@
+[
+  "src-tauri/src/commands.rs",
+  "src-tauri/src/services/github_auth.rs",
+  "src-tauri/src/services/review_auth_probes.rs",
+  "src/services/tauri/tauriBackend.ts",
+  "src/state/AppContext.tsx",
+  "tests/github-followup.test.tsx"
+]

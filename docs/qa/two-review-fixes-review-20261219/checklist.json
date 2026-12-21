@@ -1,0 +1,74 @@
+[
+  {
+    "path": "src-tauri/examples/repair_local_data.rs",
+    "status": "modified",
+    "insertions": 98,
+    "deletions": 4,
+    "status_review": "reviewed",
+    "review_notes": "R2 ordering; apply/rollback guards; combined active/trash; legacy receipt compatibility"
+  },
+  {
+    "path": "src-tauri/src/services/fix_regressions.rs",
+    "status": "modified",
+    "insertions": 72,
+    "deletions": 0,
+    "status_review": "reviewed",
+    "review_notes": "R1 native journal SQL-abort/reopen/recovery assertions; no production service delta"
+  },
+  {
+    "path": "src/components/modals/CoreModals.tsx",
+    "status": "modified",
+    "insertions": 8,
+    "deletions": 5,
+    "status_review": "reviewed",
+    "review_notes": "Discard controls and pending/unknown copy; original continuation/retry contract"
+  },
+  {
+    "path": "src/components/modals/ModalHost.tsx",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 1,
+    "status_review": "reviewed",
+    "review_notes": "Shared close affordance locked for owning discard only"
+  },
+  {
+    "path": "src/components/pages/SkillEditorView.tsx",
+    "status": "modified",
+    "insertions": 9,
+    "deletions": 5,
+    "status_review": "reviewed",
+    "review_notes": "Read-only and action guards; stale closure/timer owner checks; existing queue preserved"
+  },
+  {
+    "path": "src/services/mock/libraryService.ts",
+    "status": "modified",
+    "insertions": 6,
+    "deletions": 0,
+    "status_review": "reviewed",
+    "review_notes": "Shared owner lock predicate uses root/workspace/editor/Skill identity"
+  },
+  {
+    "path": "src/services/tauri/tauriBackend.ts",
+    "status": "modified",
+    "insertions": 35,
+    "deletions": 5,
+    "status_review": "reviewed",
+    "review_notes": "Raw native payload classifier; queue/API not weakened"
+  },
+  {
+    "path": "src/state/AppContext.tsx",
+    "status": "modified",
+    "insertions": 99,
+    "deletions": 24,
+    "status_review": "reviewed",
+    "review_notes": "Operation identity; pending/unknown/terminal outcomes; navigation/close/guard and keyboard/readback"
+  },
+  {
+    "path": "src/types/models.ts",
+    "status": "modified",
+    "insertions": 9,
+    "deletions": 0,
+    "status_review": "reviewed",
+    "review_notes": "UI-only operation type; no SessionBackup or native schema change"
+  }
+]

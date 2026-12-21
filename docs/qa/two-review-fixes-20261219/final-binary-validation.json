@@ -1,0 +1,7 @@
+{
+  "combined_apply_revision_3_to_5_and_rollback": true,
+  "receipt_applied_by_old_binary_rolled_back_by_final_binary": true,
+  "final_maintenance_sha256": "ad0e2f96bea15cedd7c9838ce802911145f17e9e7cebd3735b3d30ac867d3ec5",
+  "earlier_pinned_maintenance_sha256": "824d06c91466f3cc2f99e0450ff510126c27794c642bf4cfc3d1fb7143987d70",
+  "production_example_prefix_sha256": "d74f8a186e140567af65c2ad5b5fdc1841180a247645ffd7c81dd46310bafe21"
+}

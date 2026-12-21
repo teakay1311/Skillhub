@@ -1,0 +1,21 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.94s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+
+running 1 test
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 288 filtered out; finished in 0.03s
+
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 288 filtered out; finished in 0.03s
+
+     Running unittests src/main.rs (target/debug/deps/skill_manager-36d5bae5803deedb)
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

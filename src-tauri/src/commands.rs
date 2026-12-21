@@ -57,7 +57,6 @@ use crate::services::marketplace::{
     marketplace_inspect_url as svc_marketplace_inspect_url,
     marketplace_list_entries as svc_marketplace_list_entries,
     marketplace_list_repos as svc_marketplace_list_repos,
-    marketplace_refresh_index as svc_marketplace_refresh_index,
     marketplace_remove_repo as svc_marketplace_remove_repo,
     marketplace_toggle_repo as svc_marketplace_toggle_repo,
     marketplace_update_skill as svc_marketplace_update_skill, MarketplaceDownloadRequest,
@@ -176,6 +175,7 @@ pub(crate) fn read_app_payload(db: &Database, watcher_active: bool, summaries: b
         capabilities.insert("summary_payload".into(), true);
     }
     Ok(AppBootstrapDto {
+        github_connection: crate::services::github_auth::status(),
         workspace_uuid,
         storage_root,
         lang,
@@ -206,7 +206,7 @@ fn read_selected_sections(db:&Database,watcher:bool,sections:&[String])->AppResu
             "agents"=>{data["agents"]=serde_json::to_value(svc_agents_list(db,false)?)?;data["scan_roots"]=serde_json::to_value(svc_scan_roots_list(db)?)?;},
             "installations"=>data["installations"]=serde_json::to_value(svc_installations_list(db)?)?,
             "scan"=>{let mut scan=scan_last_result(db)?;let needs=crate::services::scanner::scan_cache_requires_rescan_with(db,scan.as_ref())?;if let Some(s)=&mut scan{for o in &mut s.observations{o.skill_md.clear();o.files.clear();}}data["last_scan"]=serde_json::to_value(scan)?;data["capabilities"]["scan_cache_requires_rescan"]=serde_json::json!(needs);},
-            "catalog"=>{let(repos,mut entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;for e in &mut entries{e.skill_md.clear();e.files.clear();}data["catalog_repos"]=serde_json::to_value(repos)?;data["catalog_entries"]=serde_json::to_value(entries)?;},
+            "catalog"=>{let(repos,mut entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;for e in &mut entries{e.skill_md.clear();e.files.clear();}data["github_connection"]=serde_json::to_value(crate::services::github_auth::status())?;data["catalog_repos"]=serde_json::to_value(repos)?;data["catalog_entries"]=serde_json::to_value(entries)?;},
             "settings_sync"=>{data["lang"]=serde_json::json!("Tiếng Việt");data["watch_enabled"]=serde_json::json!(db.get_meta("watch_enabled")?.as_deref()!=Some("0"));data["sync_connection"]=serde_json::to_value(svc_sync_status(db)?)?;data["device_profiles"]=serde_json::to_value(svc_device_profiles_list(db)?)?;data["conflict_backups"]=serde_json::to_value(svc_sync_list_conflict_backups(db)?)?;data["logs"]=serde_json::to_value(db.list_logs(100)?)?;},
             _=>return Err(AppError::validation("Phần dữ liệu không hợp lệ."))
         }
@@ -614,8 +614,9 @@ pub fn editor_save_draft(
 }
 
 #[tauri::command]
-pub fn editor_discard_draft(state: State<'_, AppBackendState>, skill_uuid: String) -> AppResult<()> {
+pub fn editor_discard_draft(state: State<'_, AppBackendState>, skill_uuid: String, workspace_uuid: Option<String>) -> AppResult<()> {
     let _dataset = state.dataset_read()?;
+    if workspace_uuid.is_some() && state.db.get_meta("workspace_uuid")? != workspace_uuid { return Err(AppError::cancelled()); }
     svc_editor_discard_draft(&state.db, &skill_uuid)
 }
 
@@ -960,9 +961,15 @@ pub async fn marketplace_refresh_index(
     app: AppHandle,
     state: State<'_, AppBackendState>,
     repo_id: Option<String>,
+    mode: Option<String>,
 ) -> AppResult<Vec<CatalogRepoDto>> {
+    let automatic = match mode.as_deref() {
+        None | Some("manual") => false,
+        Some("auto") => true,
+        _ => return Err(AppError::validation("Chế độ cập nhật không hợp lệ.")),
+    };
     let _refresh=state.catalog_refresh_lock.try_lock().map_err(|_|AppError::conflict("CATALOG_REFRESH_IN_PROGRESS","Đang làm mới danh mục","Đã có một lượt làm mới Marketplace đang chạy.",None))?;
-    let result=state.ops.cloud_scope(svc_marketplace_refresh_index(&state.db, repo_id.as_deref(), None)).await;
+    let result=state.ops.cloud_scope(crate::services::marketplace::marketplace_refresh_index_mode(&state.db, repo_id.as_deref(), None, automatic)).await;
     if result.as_ref().err().is_none_or(|e|e.code!="CANCELLED") {emit_library_refreshed(&app);}
     result
 }
@@ -1362,4 +1369,33 @@ pub async fn source_apply(app:AppHandle,state:State<'_,AppBackendState>,request:
 #[tauri::command]
 pub async fn marketplace_discover(state:State<'_,AppBackendState>,query:String,page:usize,session_id:Option<String>)->AppResult<crate::services::marketplace::DiscoveryResult>{
     state.ops.cloud_scope(crate::services::marketplace::marketplace_discover_session(&state.db,&query,page,session_id.as_deref(),None)).await
+}
+
+
+#[tauri::command]
+pub fn github_connection_status() -> crate::services::github_auth::Status {
+    crate::services::github_auth::status()
+}
+#[tauri::command]
+pub async fn github_connect(app: AppHandle, intent_id: Option<String>, expected_generation: Option<u64>) -> AppResult<crate::services::github_auth::Status> {
+    use tauri_plugin_opener::OpenerExt;
+    let browser = app.clone();
+    let open = move |url| browser.opener().open_url(url, None::<&str>).map_err(|_|AppError::internal("Không mở được trình duyệt đăng nhập."));
+    let result = if intent_id.is_none() && expected_generation.is_none() {
+        crate::services::github_auth::connect(open).await
+    } else {
+        crate::services::github_auth::connect_with_intent(open, intent_id, expected_generation).await
+    };
+    let _=app.emit("github-connection-changed",crate::services::github_auth::status());
+    result
+}
+#[tauri::command]
+pub async fn github_disconnect(app: AppHandle) -> AppResult<crate::services::github_auth::Status> {
+    let result=tokio::task::spawn_blocking(crate::services::github_auth::disconnect).await.map_err(|_|AppError::internal("Không ngắt được kết nối GitHub."))?;
+    let _=app.emit("github-connection-changed",crate::services::github_auth::status());
+    result
+}
+#[tauri::command]
+pub fn github_cancel_connect(intent_id: Option<String>, expected_generation: Option<u64>) -> AppResult<()> {
+    crate::services::github_auth::cancel_with_intent(intent_id, expected_generation)
 }

@@ -1,0 +1,20 @@
+[
+  {
+    "id": "F1",
+    "path": "src/state/AppContext.tsx",
+    "start_line": 395,
+    "end_line": 395,
+    "category": "performance",
+    "severity": "medium",
+    "content": "Hòa giải auth vẫn phát sinh một marketplaceRefreshIndex qua effect Marketplace. Khi trang đang mở và nguồn còn đến hạn, readback reconnect/2 gọi coordinator, detachCatalogRefresh xóa cả attempts, generation đổi làm sourceSchedule đổi và effect mpEnsureCatalog gọi thêm native refresh ngay trong cửa sổ chống lặp 5 phút. Probe dùng AppProvider, catalogService và callback effect Marketplace thật đo 1 request ban đầu, vẫn 1 sau readback, thành 2 sau effect, không có mount/online/click độc lập. Cùng probe trên bản trước đo 1. Vi phạm budget đã duyệt (không thêm marketplaceRefreshIndex do hòa giải auth); cần giữ fence của phiên cũ nhưng ngăn hòa giải readback tự mở lại lịch network. Đây là số lệnh IPC, chưa phải số HTTP thực nhận ở GitHub."
+  },
+  {
+    "id": "F2",
+    "path": "src/state/AppContext.tsx",
+    "start_line": 397,
+    "end_line": 399,
+    "category": "bug",
+    "severity": "low",
+    "content": "Không coi mọi state khác nhau trong cùng generation là status chưa được xác nhận. Nếu envelope chậm mang connecting/2 nhưng status IPC hiện tại đã trả reconnect/2 cùng thông báo từ chối, differs(hint,confirmed) vẫn true nên ghi readError giả. GitHubConnectionSettings ưu tiên activity.message và che thông báo lỗi native dù canonical đã đúng. Probe render Settings thật: canonical reconnect/2 đúng, showsNativeReason=false; bản trước không có readError và showsNativeReason=true. Sau một status read có hiệu lực, cần phân biệt hint cùng-generation đã cũ với hint thực sự mới hơn chưa hòa giải."
+  }
+]

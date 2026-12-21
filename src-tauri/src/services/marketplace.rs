@@ -92,7 +92,7 @@ pub(super) fn map_github_error(status: reqwest::StatusCode, headers: &HeaderMap)
             return AppError::network(
                 "RATE_LIMITED",
                 "Đạt giới hạn truy cập GitHub API",
-                "GitHub tạm thời giới hạn yêu cầu không đăng nhập. Vui lòng thử lại sau ít phút.",
+                "GitHub tạm thời giới hạn yêu cầu. Danh mục đã lưu vẫn dùng được; hãy thử lại sau thời gian chờ.",
                 retry_after.or(Some(60)),
             );
         }
@@ -112,8 +112,21 @@ pub(super) fn map_github_error(status: reqwest::StatusCode, headers: &HeaderMap)
 
 #[derive(Debug, Deserialize)]
 struct RepoInfoResp {
+    #[serde(default)]
+    private: Option<bool>,
+    #[serde(default)]
+    visibility: Option<String>,
     default_branch: String,
     license: Option<RepoLicense>,
+}
+
+impl RepoInfoResp {
+    fn public_only(&self, api_base: &str) -> AppResult<()> {
+        // Anonymous legacy fixtures remain supported; real GitHub metadata must be explicit.
+        let explicit = self.private == Some(false) && self.visibility.as_deref().is_none_or(|v|v=="public");
+        let mock = cfg!(test) && api_base.starts_with("http://127.0.0.1:") && self.private.is_none() && self.visibility.is_none();
+        if explicit || mock { Ok(()) } else { Err(AppError::security_blocked("Chỉ hỗ trợ repository công khai", "Repository riêng tư hoặc thiếu metadata công khai không được đọc, lập chỉ mục hay tải.")) }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -201,10 +214,11 @@ pub(super) fn evaluate_catalog_risk(skill_md: &str, files: &[String]) -> (String
 
 /// Lists all curated and user-added GitHub Marketplace repositories (§8.1).
 pub fn marketplace_list_repos(db: &Database) -> AppResult<Vec<CatalogRepoDto>> {
-    repos_conn(&db.conn.lock().unwrap())
+    let subject=super::github_auth::lease().subject;
+    repos_conn(&db.conn.lock().unwrap(), &subject)
 }
 
-fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
+fn repos_conn(conn: &rusqlite::Connection, subject: &str) -> AppResult<Vec<CatalogRepoDto>> {
     let mut stmt=conn.prepare("SELECT repo_id,canonical_repo,enabled,index_state,entry_count,updated_at FROM catalog_repos WHERE deleted_at IS NULL ORDER BY canonical_repo ASC")?;
     let raw = stmt
         .query_map([], |r| {
@@ -220,7 +234,14 @@ fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
         .collect::<Result<Vec<_>, _>>()?;
     raw.into_iter()
         .map(|(repo_id, repo, enabled, state, count, updated_at)| {
-            let meta = super::catalog_cache::state(conn, &repo_id)?;
+            let mut meta = super::catalog_cache::state(conn, &repo_id)?;
+            if meta.last_error_code.as_deref()==Some("RATE_LIMITED") && subject != "anonymous" {
+                meta.last_error_code=None; meta.next_refresh_at=None;
+            }
+            if let Some(deadline)=super::github_auth::source_rate_for(&repo_id, subject) {
+                meta.last_error_code=Some("RATE_LIMITED".into());
+                meta.next_refresh_at=chrono::DateTime::from_timestamp(deadline,0).map(|t|t.to_rfc3339());
+            }
             Ok(CatalogRepoDto {
                 repo_id,
                 repo,
@@ -243,10 +264,11 @@ fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
 pub fn marketplace_catalog_snapshot(
     db: &Database,
 ) -> AppResult<(Vec<CatalogRepoDto>, Vec<CatalogEntryDto>)> {
+    let subject=super::github_auth::lease().subject;
     let conn = db.conn.lock().unwrap();
-    if !conn.is_autocommit() { return Ok((repos_conn(&conn)?, entries_conn(&conn, "", None, None)?)); }
+    if !conn.is_autocommit() { return Ok((repos_conn(&conn,&subject)?, entries_conn(&conn, "", None, None)?)); }
     let tx = conn.unchecked_transaction()?;
-    let repos = repos_conn(&tx)?;
+    let repos = repos_conn(&tx,&subject)?;
     let entries = entries_conn(&tx, "", None, None)?;
     tx.commit()?;
     Ok((repos, entries))
@@ -359,6 +381,15 @@ pub async fn marketplace_refresh_index(
     repo_id_opt: Option<&str>,
     cfg: Option<GitHubConfig>,
 ) -> AppResult<Vec<CatalogRepoDto>> {
+    marketplace_refresh_index_mode(db, repo_id_opt, cfg, false).await
+}
+
+pub async fn marketplace_refresh_index_mode(
+    db: &Database,
+    repo_id_opt: Option<&str>,
+    cfg: Option<GitHubConfig>,
+    automatic: bool,
+) -> AppResult<Vec<CatalogRepoDto>> {
     use super::catalog_cache::{self, CatalogEntry};
     let config = cfg.unwrap_or_else(GitHubConfig::from_env);
     let client = super::github_runtime::client(true)?;
@@ -392,10 +423,16 @@ pub async fn marketplace_refresh_index(
         for attempt in 0..2 {
             result = async {
             validate_repo(&canonical_repo)?;
+            if let Some(deadline)=super::github_auth::source_rate(&repo_id) {
+                return Err(AppError::network("RATE_LIMITED","Đang chờ GitHub cho phép thử lại","Danh mục đã lưu vẫn dùng được.",Some((deadline-Utc::now().timestamp()).max(1) as u64)));
+            }
             let (mut meta,old_commit,complete,old_md,previous_etag,cache_before)={
                 let conn=db.conn.lock().unwrap();
                 if !still_current(&conn)? {return Ok(());}
-                let meta=catalog_cache::state(&conn,&repo_id)?;
+                let mut meta=catalog_cache::state(&conn,&repo_id)?;
+                if meta.last_error_code.as_deref()==Some("RATE_LIMITED") && client.auth.subject != "anonymous" {
+                    meta.last_error_code=None; meta.next_refresh_at=None;
+                }
                 if meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).is_some_and(|t|t>Utc::now()) && meta.last_error_code.as_deref()==Some("RATE_LIMITED") {
                     return Err(AppError::network("RATE_LIMITED","Đạt giới hạn truy cập GitHub API","Đang chờ thời điểm thử lại do GitHub cung cấp.",meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|t|(t.timestamp()-Utc::now().timestamp()).max(1) as u64)));
                 }
@@ -404,6 +441,11 @@ pub async fn marketplace_refresh_index(
                 let mut stmt=conn.prepare("SELECT skill_dir,COALESCE(skill_md_cache,'') FROM catalog_entries WHERE repo_id=?1")?;
                 let old:HashMap<String,String>=stmt.query_map([&repo_id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<Result<_,_>>()?;
                 let complete = cache.is_complete() && meta.live_index_complete;
+                if automatic && complete && meta.next_refresh_at.as_deref()
+                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+                    .is_some_and(|t| t > Utc::now()) {
+                    return Ok(());
+                }
                 let commit = cache.commit.clone();
                 (meta,commit,complete,old,previous_etag,cache)
             };
@@ -411,6 +453,7 @@ pub async fn marketplace_refresh_index(
                 ?;
             if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
             let info:RepoInfoResp=response.json().await?;
+            info.public_only(&config.api_base)?;
             let license=info.license.and_then(|l|l.spdx_id).unwrap_or_else(||"Unspecified".into());
             // A commit is resolved once, independently of the tree object's SHA.
             let mut commit_url=url::Url::parse(&format!("{}/repos/{}/commits/",config.api_base,canonical_repo)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
@@ -479,6 +522,7 @@ pub async fn marketplace_refresh_index(
                 }
             }
             if db.root_path()!=root{return Err(AppError::cancelled());}
+            let _auth_publication = client.auth.publication()?;
             let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
             if !still_current(&tx)? {return Ok(());}
             let mut published = catalog_cache::state(&tx, &repo_id)?;
@@ -515,6 +559,14 @@ pub async fn marketplace_refresh_index(
             break;
         }
         if let Err(error) = result {
+            if error.code == "GITHUB_RECONNECT" { return Err(error); }
+            let _auth_publication = client.auth.publication()?;
+            if error.code == "CANCELLED" { return Err(error); }
+            if error.code == "RATE_LIMITED" && client.auth.subject != "anonymous" {
+                super::github_auth::remember_source_rate(&client.auth, &repo_id, error.retry_after_secs.unwrap_or(60))?;
+                first_error.get_or_insert(error);
+                continue;
+            }
             if db.root_path() != root {
                 return Err(AppError::cancelled());
             }
@@ -529,7 +581,7 @@ pub async fn marketplace_refresh_index(
                 continue;
             }
             let mut meta = catalog_cache::state(&tx, &repo_id)?;
-            if meta.rate_limit_deadline(Utc::now()).is_none() {
+            if meta.rate_limit_deadline(Utc::now()).is_none() || client.auth.subject != "anonymous" {
                 meta.last_error_code = Some(error.code.clone());
                 meta.next_refresh_at = Some(
                     (Utc::now()
@@ -868,6 +920,7 @@ pub async fn marketplace_inspect_url(
         return Err(map_github_error(repo_resp.status(), repo_resp.headers()));
     }
     let repo_info: RepoInfoResp = repo_resp.json().await?;
+    repo_info.public_only(&config.api_base)?;
     let license = repo_info
         .license
         .and_then(|l| l.spdx_id)
@@ -1069,6 +1122,11 @@ pub async fn marketplace_download(
     download_checked(db, req, cfg, None).await
 }
 
+// Pin the exact target before backup; a later collision cannot redirect replacement.
+fn download_target(conn: &rusqlite::Connection, explicit: Option<&str>, slug: &str) -> AppResult<Option<(String, String, i64)>> {
+    Ok(conn.query_row("SELECT skill_uuid,package_hash,revision FROM skills WHERE state='active' AND ((?1 IS NOT NULL AND skill_uuid=?1) OR (?1 IS NULL AND LOWER(slug)=LOWER(?2))) ORDER BY skill_uuid LIMIT 1", params![explicit,slug], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?)
+}
+
 async fn download_checked(
     db: &Database,
     req: MarketplaceDownloadRequest,
@@ -1101,6 +1159,10 @@ async fn download_checked(
 
     let config = cfg.unwrap_or_else(GitHubConfig::from_env);
     let client = build_http_client()?;
+
+    let response = client.get(format!("{}/repos/{}", config.api_base, req.repo)).send().await?;
+    if !response.status().is_success() { return Err(map_github_error(response.status(), response.headers())); }
+    response.json::<RepoInfoResp>().await?.public_only(&config.api_base)?;
 
     let stage = tempfile::tempdir_in(db.root_path().join("staging"))?;
     let stage_dir = stage.path().to_path_buf();
@@ -1161,10 +1223,19 @@ async fn download_checked(
         let _ = fs::remove_dir_all(&stage_dir);
         return Err(AppError::security_blocked("Gói bị chặn","Gói chứa tệp nhạy cảm."));
     }
-    if req.target_skill_uuid.is_some() && checked.validation_error.is_none() {
+    let parsed_name = &checked.parsed.as_ref().ok_or_else(|| AppError::validation("SKILL.md không hợp lệ."))?.name;
+    let target_before = download_target(&db.conn.lock().unwrap(), req.target_skill_uuid.as_deref(), parsed_name)?;
+    if req.target_skill_uuid.is_some() && target_before.is_none() {
+        return Err(AppError::validation("Skill không còn active. Hãy mở lại thao tác."));
+    }
+    if req.conflict_action.as_deref() == Some("replace") && target_before.is_some() {
+        if expected_hash.is_some_and(|hash| target_before.as_ref().unwrap().1 != hash) {
+            return Err(AppError::validation("Skill đã thay đổi. Hãy mở lại thao tác."));
+        }
         let backup_dir = db.root_path().join("backups").join("pre-upstream-update");
         create_local_backup(db, &backup_dir.to_string_lossy(), "pre_upstream_update")?;
     }
+    client.auth.check()?;
     let stored = cas.store_package(&stage_dir, false)?;
     let _ = fs::remove_dir_all(&stage_dir);
 
@@ -1195,26 +1266,17 @@ async fn download_checked(
     let now = Utc::now().to_rfc3339();
     let target_group = req.group_uuid.unwrap_or_else(|| UNGROUPED_UUID.to_string());
 
+    let _auth_publication = client.auth.publication()?;
     let skill_uuid = {
         let mut conn = db.conn.lock().unwrap();
         let tx = conn.transaction()?;
         store_package_metadata_tx(&tx, &stored)?;
 
-        let existing_target: Option<String> = if let Some(ref explicit_uuid) = req.target_skill_uuid {
-            tx.query_row(
-                "SELECT skill_uuid FROM skills WHERE skill_uuid = ?1 AND state = 'active'",
-                params![explicit_uuid],
-                |r| r.get(0),
-            )
-            .optional()?
-        } else {
-            tx.query_row(
-                "SELECT skill_uuid FROM skills WHERE state = 'active' AND LOWER(slug) = LOWER(?1) LIMIT 1",
-                params![parsed.name],
-                |r| r.get(0),
-            )
-            .optional()?
-        };
+        let target_now = download_target(&tx, req.target_skill_uuid.as_deref(), &parsed.name)?;
+        if target_now != target_before {
+            return Err(AppError::validation("Skill đích đã thay đổi trong lúc sao lưu. Hãy mở lại thao tác."));
+        }
+        let existing_target = target_now.map(|target| target.0);
 
         if let Some(hash) = expected_hash {
             let unchanged = tx.query_row(
@@ -1228,8 +1290,8 @@ async fn download_checked(
         let chosen_uuid = match (existing_target, req.conflict_action.as_deref()) {
             (Some(exist_id), Some("replace")) => {
                 tx.execute(
-                    "UPDATE skills SET package_hash = ?1, source_json = ?2, revision = revision + 1, updated_at = ?3 WHERE skill_uuid = ?4",
-                    params![stored.package_hash, source_json, now, exist_id],
+                    "UPDATE skills SET package_hash = ?1, source_json = ?2, revision = revision + 1, updated_at = ?3, slug = ?5 WHERE skill_uuid = ?4",
+                    params![stored.package_hash, source_json, now, exist_id, parsed.name],
                 )?;
                 tx.execute("UPDATE physical_installations SET integrity=CASE WHEN observed_hash=?1 THEN 'same' ELSE 'old' END WHERE owner_skill_uuid=?2 AND presence='present' AND integrity IN ('same','old')", params![stored.package_hash,exist_id])?;
                 let (name, desc): (String,String) = tx.query_row("SELECT display_name,COALESCE(description_override,?2) FROM skills WHERE skill_uuid=?1",params![exist_id,parsed.description],|r|Ok((r.get(0)?,r.get(1)?)))?;
@@ -1248,6 +1310,9 @@ async fn download_checked(
                 ));
             }
             (existing_opt, _) => {
+                if !tx.query_row("SELECT EXISTS(SELECT 1 FROM groups WHERE group_uuid=?1 AND deleted_at IS NULL)", [&target_group], |r| r.get::<_, bool>(0))? {
+                    return Err(AppError::validation("Nhóm đã bị xóa hoặc không tồn tại. Hãy chọn nhóm khác."));
+                }
                 let dname = if existing_opt.is_some() {
                     format!("{} (GitHub)", parsed.name)
                 } else {
@@ -1329,6 +1394,7 @@ pub async fn marketplace_update_skill(
             .json()
             .await
             ?;
+        info.public_only(&config.api_base)?;
         info.default_branch
     };
 
@@ -1489,6 +1555,8 @@ struct DiscoveryProgress {
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct DiscoveryPage {
+    #[serde(default)]
+    auth_generation: u64,
     origin: String,
     query: String,
     page: usize,
@@ -1501,9 +1569,9 @@ struct DiscoveryPage {
     incomplete: bool,
     at: i64,
 }
-type DiscoveryKey = (String, String, usize);
+type DiscoveryKey = (String, String, usize, u64);
 impl DiscoveryPage {
-    fn key(&self) -> DiscoveryKey { (self.origin.clone(), self.query.clone(), self.page) }
+    fn key(&self) -> DiscoveryKey { (self.origin.clone(), self.query.clone(), self.page, self.auth_generation) }
 }
 #[derive(Default)]
 struct DiscoveryCache {
@@ -1543,6 +1611,8 @@ fn discovery_expired() -> AppError {
     AppError::conflict("DISCOVERY_EXPIRED", "Kết quả tìm kiếm đã hết hiệu lực", "Hãy bấm Tìm trên GitHub để bắt đầu lại. Danh sách đang xem được giữ nguyên.", None)
 }
 fn save_discovery_page(page: &DiscoveryPage) -> AppResult<()> {
+    let auth = super::github_auth::Lease { generation:page.auth_generation, subject:String::new() };
+    let _publication = auth.publication()?;
     let mut cache = discovery_cache().lock().unwrap();
     let key = page.key();
     // Reserve the non-evictable summaries before changing any shared tree/walk.
@@ -1574,7 +1644,8 @@ pub async fn marketplace_discover_session(db: &Database, query: &str, page: usiz
     let query = normalize_key(query);
     if query.len()<2 || query.len()>200 || !(1..=100).contains(&page) { return Err(AppError::validation("Từ khóa cần 2–200 ký tự, trang 1–100.")); }
     let cfg = cfg.unwrap_or_else(GitHubConfig::from_env);
-    let key = (cfg.api_base.clone(), query.clone(), page);
+    let auth = super::github_auth::lease();
+    let key = (cfg.api_base.clone(), query.clone(), page, auth.generation);
     let cached = {
         let mut cache = discovery_cache().lock().unwrap(); trim_discovery(&mut cache);
         if cache.active.contains(&key) || cache.active.len()>=20 { return Err(AppError::conflict("DISCOVERY_IN_PROGRESS", "Đang xác minh GitHub", "Hãy chờ lượt tìm kiếm hiện tại hoàn tất.", None)); }
@@ -1587,14 +1658,14 @@ pub async fn marketplace_discover_session(db: &Database, query: &str, page: usiz
     let deadline = tokio::time::Instant::now()+std::time::Duration::from_secs(60);
     let mut state = if let Some(p)=cached { p } else {
         let mut url = url::Url::parse(&format!("{}/search/repositories",cfg.api_base)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
-        url.query_pairs_mut().append_pair("q",&format!("{query} skill in:name,description,readme")).append_pair("per_page","10").append_pair("page",&page.to_string());
+        url.query_pairs_mut().append_pair("q",&format!("{query} skill in:name,description,readme is:public")).append_pair("per_page","10").append_pair("page",&page.to_string());
         let search = tokio::time::timeout_at(deadline, async {
             let response=client.get(url).send().await?;
             if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
             response.json::<SearchRepositories>().await
         }).await.map_err(|_|AppError::network("GITHUB_OFFLINE","Hết thời gian tìm GitHub","Hãy thử lại.",None))??;
         let repos=search.items.into_iter().map(|r|r.full_name).filter(|r|validate_repo(r).is_ok()).collect::<Vec<_>>();
-        DiscoveryPage{origin:cfg.api_base.clone(),query:query.clone(),page,session_id:uuid::Uuid::new_v4().to_string(),progress:vec![DiscoveryProgress::default();repos.len()],repos,next_repo:0,entries:vec![],total:search.total_count,incomplete:search.incomplete_results,at:Utc::now().timestamp()}
+        DiscoveryPage{auth_generation:auth.generation,origin:cfg.api_base.clone(),query:query.clone(),page,session_id:uuid::Uuid::new_v4().to_string(),progress:vec![DiscoveryProgress::default();repos.len()],repos,next_repo:0,entries:vec![],total:search.total_count,incomplete:search.incomplete_results,at:Utc::now().timestamp()}
     };
     save_discovery_page(&state)?;
     // Count attempts, including failures, so errors cannot expand the three-repository budget.
@@ -1643,6 +1714,7 @@ async fn index_discovery_repo(client:&super::github_runtime::Client,cfg:&GitHubC
         let response=client.get(format!("{}/repos/{repo}",cfg.api_base)).send().await?;
         if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
         let info:RepoInfoResp=response.json().await?;
+        info.public_only(&cfg.api_base)?;
         let mut url=url::Url::parse(&format!("{}/repos/{repo}/commits/",cfg.api_base)).map_err(|_|AppError::validation("URL không hợp lệ."))?;
         url.path_segments_mut().unwrap().pop_if_empty().push(&info.default_branch);
         let response=client.get(url).header(ACCEPT,"application/vnd.github.sha").send().await?;
@@ -1676,8 +1748,9 @@ pub async fn marketplace_discovery_detail(db:&Database,key:&str,commit:&str,cfg:
 }
 pub async fn marketplace_discovery_detail_session(db:&Database,key:&str,commit:&str,session:Option<&str>,cfg:Option<GitHubConfig>)->AppResult<CatalogEntryDto>{
     let cfg=cfg.unwrap_or_else(GitHubConfig::from_env);
-    let mut entry={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().filter(|p|p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)).flat_map(|p|&p.entries).find(|e|e.key==key&&e.commit_sha==commit).cloned()}.ok_or_else(discovery_expired)?;
-    let client=build_http_client()?;let tree=discovery_tree(&client,&cfg,&entry.repo,commit).await?;
+    let client=build_http_client()?;
+    let mut entry={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().filter(|p|p.auth_generation==client.auth.generation&&p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)).flat_map(|p|&p.entries).find(|e|e.key==key&&e.commit_sha==commit).cloned()}.ok_or_else(discovery_expired)?;
+    let tree=discovery_tree(&client,&cfg,&entry.repo,commit).await?;
     if !tree.dirs.contains(&entry.path){return Err(discovery_expired());}
     entry.files=discovery_files(&tree,&entry.path);
     let file=if entry.path.is_empty(){"SKILL.md".into()}else{format!("{}/SKILL.md",entry.path)};
@@ -1687,7 +1760,8 @@ pub async fn marketplace_discovery_detail_session(db:&Database,key:&str,commit:&
     let(risk,note)=evaluate_catalog_risk(&entry.skill_md,&entry.files);entry.risk=risk;entry.status_note=note;
     let index=status_index(db)?;let(status,note,local)=compute_entry_status(&index,&entry.repo,&entry.path,commit,&entry.risk,None)?;
     entry.status=status;if note.is_some(){entry.status_note=note;}entry.local_skill_uuid=local;
-    let current={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().any(|p|p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)&&p.entries.iter().any(|e|e.entry_id==entry.entry_id))};
+    let current={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().any(|p|p.auth_generation==client.auth.generation&&p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)&&p.entries.iter().any(|e|e.entry_id==entry.entry_id))};
+    client.auth.check()?;
     if !current{return Err(discovery_expired());}Ok(entry)
 }
 

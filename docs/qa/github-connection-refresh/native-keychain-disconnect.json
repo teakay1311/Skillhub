@@ -1,0 +1,8 @@
+{
+  "checked_at": "2026-12-19T04:48:21.824847+00:00",
+  "qa_preference": "disabled",
+  "qa_keychain_metadata_exit": 44,
+  "qa_keychain_item_absent": true,
+  "keychain_password_read": false,
+  "operator": "owner pressed the QA app local disconnect button"
+}

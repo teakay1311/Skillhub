@@ -1,0 +1,76 @@
+{
+  "scope": "R1 Marketplace timer identity after unknown to anonymous generation 0",
+  "source": "/private/tmp/skillhub-github-connection-refresh",
+  "branch": "codex/github-connection-refresh",
+  "baseHead": "18e2f1e69872782c64e7d5273247141184971b03",
+  "completedAt": "2026-12-21T03:44:30.651182+00:00",
+  "validation": {
+    "originalTwoProbes": {
+      "exitCode": 1,
+      "failed": 2,
+      "reason": "actual N=0, expected N=1 at the deadline"
+    },
+    "sameFinalR1TestsOnOriginalProduct": {
+      "exitCode": 1,
+      "failed": 8,
+      "passed": 11,
+      "skippedExistingCases": 32
+    },
+    "focused": {
+      "exitCode": 0,
+      "passed": 93,
+      "files": 4,
+      "note": "Before the final test-only ES2022 compatibility/log-detail adjustment; final suite below includes these tests."
+    },
+    "finalFrontend": {
+      "exitCode": 0,
+      "passed": 203,
+      "files": 16,
+      "newR1Tests": 19
+    },
+    "build": {
+      "exitCode": 0,
+      "command": "npm run build",
+      "stages": [
+        "tsc -b",
+        "vite build"
+      ]
+    },
+    "diffCheck": {
+      "exitCode": 0
+    },
+    "nativeSmokeRuns": 0
+  },
+  "sourceIntegrity": {
+    "files": 353,
+    "unchanged": 351,
+    "changed": [
+      "src/components/pages/MarketplacePage.tsx",
+      "tests/github-marketplace-lifecycle.test.tsx"
+    ],
+    "added": [],
+    "deleted": [],
+    "changesOutsidePlannedFiles": []
+  },
+  "differential": {
+    "testSha256": "5795c3bed369a0544f4a5b954b0fadc4af5dfc8f31fc729678c92dcf840b90ef",
+    "testIdentical": true,
+    "productIsOriginalBaseline": true
+  },
+  "limits": [
+    "Actual component/provider effects and service with mocked native IPC and controlled clock; not browser DOM/native UI.",
+    "No live GitHub, Keychain, real Library, Agent or iCloud interaction.",
+    "No commit, merge, release, DMG build, push or deployment."
+  ],
+  "linkedData": {
+    "snapshots": 28,
+    "uniqueBusinessSnapshots": 1,
+    "r1Snapshots": 20,
+    "nonemptyRelations": [
+      "Skill/group/package",
+      "Agent/physical installation/consumer",
+      "editor draft/baseHash",
+      "Library root/workspace/sync settings"
+    ]
+  }
+}

@@ -1199,7 +1199,7 @@ mod tests_gate_b {
         assert!(migrate(&db).is_err());
         assert_eq!(fs::read(&temp).unwrap(), b"foreign");
         fs::remove_file(temp).unwrap();
-        migrate(&db).unwrap();
+        crate::core::db::retry_storage_busy(|| migrate(&db)).unwrap();
         assert!(db.conn.lock().unwrap().prepare("SELECT 1 FROM op_journal WHERE operation_uuid=?1 AND staging_path=?2 AND status='needs_review' AND ended_at IS NOT NULL").unwrap().exists([id.as_str(),path.to_str().unwrap()]).unwrap());
     }
 
@@ -4353,3 +4353,5 @@ mod discovery_repair_tests;
 
 #[cfg(test)]
 mod antigravity_regressions;
+
+pub mod github_auth;

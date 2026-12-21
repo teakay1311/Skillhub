@@ -1,0 +1,13 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-auth-followup-review-20261219/baseline-source
+
+stdout | tests/review-auth-readback.test.tsx > review: CANCELLED catalog readback must reconcile a native reconnect even before its status event arrives
+REVIEW_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"nativeStatusReads":0,"libraryReadbacks":1}
+
+ ✓ tests/review-auth-readback.test.tsx (1 test) 8ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  20:11:16
+   Duration  575ms (transform 189ms, setup 0ms, collect 266ms, tests 8ms, environment 0ms, prepare 72ms)
+

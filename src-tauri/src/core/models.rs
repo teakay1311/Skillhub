@@ -441,6 +441,8 @@ pub struct OperationProgressEvent {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppBootstrapDto {
+    #[serde(default)]
+    pub github_connection: crate::services::github_auth::Status,
     pub workspace_uuid: String,
     pub storage_root: String,
     pub lang: String,

@@ -1,0 +1,754 @@
+--- a/src/components/pages/MarketplacePage.tsx
++++ b/src/components/pages/MarketplacePage.tsx
+@@ -17,6 +17,8 @@
+     mpAction,
+     mpRefresh,
+     mpEnsureCatalog,
++    catalogScheduleRevision,
++    getRawState,
+     mpFilter,
+     mpResetFilter,
+     notify,
+@@ -51,18 +53,30 @@
+   const vs = mpVisible(s);
+   const selectedSkill = mpGet(s, m.selected);
+   const sourceSchedule = `${s.githubConnection?.generation ?? 0}:` + m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}:${r.nextRefreshAt || ''}`).join('|');
++  const sourceConfig = m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}`).sort().join('|');
+   useEffect(() => {
+     if (!s.productionMode) return;
+-    mpEnsureCatalog?.();
+-    const online = () => mpEnsureCatalog?.();
++    let active = true;
++    const workspace = s.backendMeta?.workspaceUuid, root = s.library;
++    const online = () => {
++      const current = getRawState();
++      if (active && current.backendMeta?.workspaceUuid === workspace && current.library === root) mpEnsureCatalog?.();
++    };
++    online();
+     window.addEventListener('online', online);
+-    return () => window.removeEventListener('online', online);
+-  }, [s.productionMode, s.backendMeta?.workspaceUuid, s.library, sourceSchedule]);
++    return () => { active = false; window.removeEventListener('online', online); };
++  }, [s.productionMode, s.backendMeta?.workspaceUuid, s.library, sourceConfig, catalogScheduleRevision]);
+   useEffect(()=>{
+     if(!s.productionMode||m.refreshing)return;
+     const future=m.repos.filter(r=>r.enabled).map(r=>Date.parse(r.nextRefreshAt||'')).filter(t=>Number.isFinite(t)&&t>Date.now());
+-    if(!future.length)return;const timer=window.setTimeout(()=>mpEnsureCatalog?.(),Math.min(2_147_000_000,Math.max(250,Math.min(...future)-Date.now()+50)));
+-    return()=>window.clearTimeout(timer);
++    if(!future.length)return;
++    let active = true;
++    const workspace = s.backendMeta?.workspaceUuid, root = s.library, generation = s.githubConnection?.generation;
++    const timer=window.setTimeout(()=>{
++      const current = getRawState();
++      if(active && current.backendMeta?.workspaceUuid === workspace && current.library === root && current.githubConnection?.generation === generation) mpEnsureCatalog?.();
++    },Math.min(2_147_000_000,Math.max(250,Math.min(...future)-Date.now()+50)));
++    return()=>{active=false;window.clearTimeout(timer);};
+   },[s.productionMode,s.backendMeta?.workspaceUuid,s.library,sourceSchedule,m.refreshing]);
+   useEffect(() => {
+     if (!s.productionMode || !m.q.trim() || m.discoveryActive) return;
+--- a/src/services/tauri/catalogService.ts
++++ b/src/services/tauri/catalogService.ts
+@@ -3,6 +3,7 @@
+ 
+ type StateRef = { current: AppState };
+ type RefreshResult = 'updated' | 'failed' | 'skipped';
++export type CatalogReadCause = 'read' | 'auth' | 'independent';
+ const active = new WeakMap<StateRef, { workspace: string; promise: Promise<RefreshResult> }>();
+ const attempts = new WeakMap<StateRef, { signature: string; at: number }>();
+ 
+@@ -13,7 +14,7 @@
+ /** One native catalog request shared by automatic, retry and manual refresh. */
+ export function refreshMarketplaceCatalog(
+   ref: StateRef,
+-  readback: () => Promise<void>,
++  readback: (cause?: CatalogReadCause) => Promise<void>,
+   invalidate: () => void,
+   render: () => void,
+   manual = false,
+@@ -51,14 +52,14 @@
+       const info = extractErrorMessage(error);
+       if (info.code === 'CANCELLED') {
+         // Auth invalidation may cancel a native lease before its status event arrives.
+-        try { await readback(); } catch { /* Preserve cached catalog. */ }
++        try { await readback('auth'); } catch { /* Preserve cached catalog. */ }
+         return 'skipped';
+       }
+       if (info.code === 'CATALOG_REFRESH_IN_PROGRESS') return 'skipped';
+       // Other sources may already have committed. Read them back without touching the modal.
+       invalidate();
+       let readFailed = false;
+-      try { await readback(); } catch { readFailed = true; }
++      try { await readback(info.code === 'GITHUB_RECONNECT' ? 'auth' : 'read'); } catch { readFailed = true; }
+       if (current()) {
+         ref.current.mp.networkError = readFailed ? { code: info.code || 'GITHUB_HTTP_ERROR', message: info.message, retryAt: info.retryAfterSecs ? Date.now() + info.retryAfterSecs * 1000 : undefined } : undefined;
+         ref.current.mp.connection = info.code === 'RATE_LIMITED' ? 'rate'
+--- a/src/state/AppContext.tsx
++++ b/src/state/AppContext.tsx
+@@ -55,7 +55,7 @@
+   type GitHubLoginIntent,
+ } from '../services/tauri/tauriBackend';
+ import { applyMarketplaceDetail, mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
+-import { detachCatalogRefresh, refreshMarketplaceCatalog } from '../services/tauri/catalogService';
++import { detachCatalogRefresh, refreshMarketplaceCatalog, type CatalogReadCause } from '../services/tauri/catalogService';
+ 
+ export interface RunBackendOptions<T> {
+   actionKey?: string;
+@@ -71,6 +71,7 @@
+ 
+ export interface AppActions {
+   state: AppState;
++  catalogScheduleRevision: number;
+   githubActivity: { operation: 'connect' | 'disconnect' | 'cancel' | null; checking: boolean; message: string };
+   refreshGitHubStatus: () => Promise<void>;
+   runGitHubAction: (kind: 'connect' | 'disconnect' | 'cancel') => Promise<void>;
+@@ -162,8 +163,10 @@
+   const queuedReadSections = useRef<string[]>([]);
+   const backendSnapshot = useRef<AppBootstrapDto|undefined>(undefined);
+   const refreshQueuedRef = useRef<boolean>(false);
++  const readCauses = useRef<{ owner: string; auth: boolean; independent: boolean } | null>(null);
++  const catalogSchedule = useRef({ observed: '', revision: 0 });
+   const githubRef = useRef({
+-    alive: true, lifetime: 0, revision: 0, readId: 0, dirty: false,
++    alive: true, lifetime: 0, revision: 0, readId: 0, acceptedReadId: 0, dirty: false,
+     confirmed: undefined as GitHubConnectionStatus | undefined,
+     flight: null as Promise<void> | null,
+     operation: null as { kind: 'connect' | 'disconnect' | 'cancel'; task?: Promise<unknown>; settled: boolean; intent?: GitHubLoginIntent; cancelRequested?: boolean } | null,
+@@ -172,6 +175,27 @@
+ 
+   const rerender = useCallback(() => {
+     setVersion((v) => v + 1);
++  }, []);
++
++  const noteReadCause = useCallback((cause: CatalogReadCause) => {
++    const state = stateRef.current;
++    const owner = JSON.stringify([githubRef.current.lifetime, state.backendMeta?.workspaceUuid, state.library]);
++    let causes = readCauses.current;
++    if (!causes || causes.owner !== owner) causes = readCauses.current = { owner, auth: false, independent: false };
++    causes.auth ||= cause === 'auth';
++    causes.independent ||= cause === 'independent';
++    return causes;
++  }, []);
++
++  const observeCatalogSchedule = useCallback((dto: AppBootstrapDto, causes: NonNullable<typeof readCauses.current>) => {
++    const key = JSON.stringify([dto.workspace_uuid, dto.storage_root,
++      dto.catalog_repos.map(repo => [repo.repo_id || repo.repo, repo.enabled, repo.next_refresh_at || '']).sort((a, b) => String(a[0]).localeCompare(String(b[0])))]);
++    const owner = JSON.stringify([githubRef.current.lifetime, dto.workspace_uuid, dto.storage_root]);
++    if (key !== catalogSchedule.current.observed) {
++      // Absorb auth projections, including a later quota read, without replaying them as a new schedule.
++      catalogSchedule.current.observed = key;
++      if (causes.owner === owner && (causes.independent || !causes.auth)) catalogSchedule.current.revision++;
++    }
+   }, []);
+ 
+   const update = useCallback(
+@@ -385,6 +409,7 @@
+     const owner = githubRef.current, lifetime = owner.lifetime;
+     if (!owner.alive) return;
+     const confirmed = owner.confirmed;
++    if (hint && confirmed && (hint.generation > confirmed.generation || (hint.generation === confirmed.generation && hint.subject !== confirmed.subject))) noteReadCause('auth');
+     const differs = (value: GitHubConnectionStatus, prior: GitHubConnectionStatus) =>
+       value.generation > prior.generation || (value.generation === prior.generation && (value.state !== prior.state || value.subject !== prior.subject));
+     if (confirmed && (!hint || !differs(hint, confirmed))) return;
+@@ -392,16 +417,19 @@
+     if (attempted.has(fingerprint)) return;
+     // A queued read of the same hint, including a failed one, cannot reopen this chain.
+     attempted.add(fingerprint);
++    const beforeRead = owner.readId;
+     await actionsRef.current?.refreshGitHubStatus();
+     if (!owner.alive || lifetime !== owner.lifetime) return;
+-    if (hint && owner.confirmed && differs(hint, owner.confirmed) && !owner.readError) {
++    const accepted = owner.acceptedReadId > beforeRead && owner.confirmed;
++    if ((!accepted || (hint && accepted.generation < hint.generation)) && !owner.readError) {
+       owner.readError = 'Chưa xác nhận được trạng thái GitHub mới. Có thể tiếp tục dùng danh mục đã lưu.';
+       rerender();
+     }
+-  }, [rerender]);
+-
+-  const refreshFromBackendInternal = useCallback(async (propagate = false, sections:string[] = []) => {
++  }, [rerender, noteReadCause]);
++
++  const refreshFromBackendInternal = useCallback(async (propagate = false, sections:string[] = [], cause: CatalogReadCause = 'read') => {
+     if (!stateRef.current.productionMode) return;
++    noteReadCause(cause);
+     if (refreshInFlightRef.current) {
+       queuedReadSections.current=mergeReadSections(queuedReadSections.current,sections);
+       refreshQueuedRef.current = true;
+@@ -409,6 +437,7 @@
+       queuedReadSections.current=[...sections];
+       const lifetime = githubRef.current.lifetime;
+       const attemptedAuth = new Set<string>();
++      let causes: ReturnType<typeof noteReadCause> | undefined;
+       refreshInFlightRef.current = (async () => {
+         try {
+           do {
+@@ -416,6 +445,7 @@
+             deferredRefresh.current = false;
+             const revision = catalogRevision.current;
+             const origin = { root: stateRef.current.library, workspace: stateRef.current.backendMeta?.workspaceUuid };
++            causes = noteReadCause('read');
+             const id=++readSequence.current;
+             const requestedSections=backendSnapshot.current?queuedReadSections.current:[];
+             const envelope=await tauriBackend.appReadState(requestedSections,id);
+@@ -437,11 +467,14 @@
+               refreshQueuedRef.current = true;
+               continue;
+             }
++            observeCatalogSchedule(dto, causes);
++            if (readCauses.current === causes) readCauses.current = null;
+             backendSnapshot.current=dto;
+             stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
+             rerender();
+           } while (refreshQueuedRef.current && stateRef.current.productionMode);
+         } finally {
++          if (readCauses.current === causes) readCauses.current = null;
+           refreshInFlightRef.current = null;
+         }
+       })();
+@@ -454,7 +487,7 @@
+       openModalInternal(stateRef.current, 'error', { title: info.title, message: info.message });
+       rerender();
+     }
+-  }, [openModalInternal, rerender, reconcileReadbackAuth]);
++  }, [openModalInternal, rerender, reconcileReadbackAuth, noteReadCause, observeCatalogSchedule]);
+ 
+   const refreshGitHubStatus = useCallback((): Promise<void> => {
+     const owner = githubRef.current;
+@@ -465,7 +498,6 @@
+     const lifetime = owner.lifetime;
+     const active = () => owner.alive && owner.lifetime === lifetime;
+     owner.checking = true;
+-    owner.readError = '';
+     const job = (async () => {
+       while (active() && owner.dirty) {
+         owner.dirty = false;
+@@ -477,6 +509,8 @@
+           const previous = owner.confirmed ?? stateRef.current.githubConnection;
+           if (previous && next.generation < previous.generation) continue;
+           owner.confirmed = next;
++          owner.acceptedReadId = id;
++          owner.readError = '';
+           stateRef.current.githubConnection = next;
+           const changed = previous ? (previous.generation !== next.generation || previous.subject !== next.subject) : Boolean(backendSnapshot.current);
+           if (changed) {
+@@ -488,7 +522,7 @@
+             // Before the first bootstrap there is no accepted catalog to invalidate.
+             if (backendSnapshot.current) {
+               catalogRevision.current++;
+-              void refreshFromBackendInternal(false, ['catalog']);
++              void refreshFromBackendInternal(false, ['catalog'], 'auth');
+             }
+           }
+           rerender();
+@@ -598,7 +632,7 @@
+         const res = await task();
+         if (opts.refresh !== false) catalogRevision.current++;
+         if (opts.refresh !== false && stateRef.current.productionMode) {
+-          await refreshFromBackendInternal(true);
++          await refreshFromBackendInternal(true, [], 'independent');
+         }
+         const sameWorkspace = stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === originRoot;
+         const ownsView = sameWorkspace && (stateRef.current.draft === origin || (progress !== null && stateRef.current.draft === progress));
+@@ -629,7 +663,7 @@
+         const ownsErrorView = stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === originRoot && (stateRef.current.draft === origin || (progress !== null && stateRef.current.draft === progress));
+         if (!ownsErrorView) return null;
+         const info = extractErrorMessage(err);
+-        if (info.code === 'ICLOUD_WAITING') await refreshFromBackendInternal();
++        if (info.code === 'ICLOUD_WAITING') await refreshFromBackendInternal(false, [], 'independent');
+         if (info.code === 'CANCELLED' && opts.opId && stateRef.current.draft.opId === opts.opId) {
+           closeModalInternal(stateRef.current);
+           notifyInternal(stateRef.current, 'Đã hủy thao tác.');
+@@ -1035,6 +1069,7 @@
+   }, [cancelPreview, retryCancels, closeModalInternal, notifyInternal, openModalInternal, rerender]);
+ 
+   const actions: AppActions = {
++    catalogScheduleRevision: catalogSchedule.current.revision,
+     githubActivity: {
+       operation: githubRef.current.operation?.kind ?? null,
+       checking: githubRef.current.checking,
+@@ -1359,7 +1394,7 @@
+       if (s.productionMode) {
+         const workspace = s.backendMeta?.workspaceUuid;
+         const root = s.library;
+-        void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true,["catalog"]),
++        void refreshMarketplaceCatalog(stateRef, cause => refreshFromBackendInternal(true,["catalog"], cause),
+           () => { catalogRevision.current++; }, rerender, true).then(result => {
+           if (result === 'updated' && stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === root) {
+             notifyInternal(stateRef.current, 'Đã kiểm tra danh mục Marketplace từ GitHub.');
+@@ -1384,7 +1419,7 @@
+       );
+     },
+     mpEnsureCatalog: () => {
+-      void refreshMarketplaceCatalog(stateRef, () => refreshFromBackendInternal(true,["catalog"]),
++      void refreshMarketplaceCatalog(stateRef, cause => refreshFromBackendInternal(true,["catalog"], cause),
+         () => { catalogRevision.current++; }, rerender);
+     },
+     mpFilter: () => {
+@@ -1422,7 +1457,7 @@
+             if (stateRef.current.backendMeta?.workspaceUuid !== workspace) throw new Error('Thư viện đã thay đổi; hãy chọn thư mục lại.');
+             await (createNew ? tauriBackend.syncFolderCreate(folder) : tauriBackend.syncFolderConnect(folder));
+             if (token !== loginToken.current) return;
+-            await refreshFromBackendInternal(true);
++            await refreshFromBackendInternal(true, [], 'independent');
+             if (token !== loginToken.current || stateRef.current.backendMeta?.workspaceUuid !== workspace) return;
+             openModalInternal(stateRef.current, 'cloudFirst', { existing: !createNew });
+             rerender();
+@@ -1640,16 +1675,19 @@
+         try {
+           const id=++readSequence.current;const revision=catalogRevision.current;
+           const origin = { root: stateRef.current.library, workspace: stateRef.current.backendMeta?.workspaceUuid };
++          const causes = noteReadCause('independent');
+           const envelope=await tauriBackend.appReadState([],id);const dto=envelope.data as AppBootstrapDto;
+           if (cancelled) return;
+           await reconcileReadbackAuth(dto.github_connection, new Set<string>());
+           if (cancelled) return;
+           if (envelope.request_id!==id || id!==readSequence.current || revision!==catalogRevision.current || origin.root!==stateRef.current.library || origin.workspace!==stateRef.current.backendMeta?.workspaceUuid) {
+-            await refreshFromBackendInternal(true);
++            await refreshFromBackendInternal(true, [], 'independent');
+             if (cancelled) return;
+           } else {
+             dto.github_connection = githubRef.current.confirmed;
+             qaNativeStartup(envelope.startup_elapsed_ms);
++            observeCatalogSchedule(dto, causes);
++            if (readCauses.current === causes) readCauses.current = null;
+             backendSnapshot.current=dto;
+             stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
+           }
+@@ -1683,19 +1721,21 @@
+             onGitHubChanged,
+             onLibraryChanged: () => {
+               if (cancelled) return;
++              noteReadCause('independent');
+               catalogRevision.current++;
+               if (writesInFlight.current && !refreshInFlightRef.current) deferredRefresh.current = true;
+-              else void refreshFromBackendInternal();
++              else void refreshFromBackendInternal(false, [], 'independent');
+             },
+             onSyncChanged: (account) => {
+               if (cancelled) return;
++              noteReadCause('independent');
+               catalogRevision.current++;
+               if (account.connected && account.store_uuid === stateRef.current.cloud.storeUuid &&
+                   account.pending_conflict && !stateRef.current.cloud.conflict) {
+                 notifyInternal(stateRef.current, 'Có xung đột cần xử lý. Mở Đồng bộ ngay để đối chiếu.');
+               }
+               if (writesInFlight.current && !refreshInFlightRef.current) deferredRefresh.current = true;
+-              else void refreshFromBackendInternal();
++              else void refreshFromBackendInternal(false, [], 'independent');
+             },
+             onExternalChanges: (ev) => {
+               if (cancelled) return;
+@@ -1740,6 +1780,7 @@
+       auth.flight = null;
+       auth.operation = null;
+       auth.checking = false;
++      readCauses.current = null;
+       detachCatalogRefresh(stateRef);
+       unlisteners.forEach((fn) => fn());
+       opTokenRef.current++;
+--- /dev/null
++++ b/tests/github-marketplace-lifecycle.test.tsx
+@@ -0,0 +1,355 @@
++import React from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
++import { writeFileSync } from 'node:fs';
++
++// Exercise every recorded effect, its dependencies and cleanup, without a DOM dependency.
++const hooks = vi.hoisted(() => ({ scope: '', cursor: 0, units: {} as Record<string, {
++  slots: any[]; pending: Array<() => void>; dirty: boolean;
++}> }));
++vi.mock('react', async original => {
++  const actual = await original<typeof import('react')>();
++  const next = () => { const unit = hooks.units[hooks.scope]; const id = hooks.cursor++; return { unit, id, old: unit.slots[id] }; };
++  const same = (a?: unknown[], b?: unknown[]) => a && b && a.length === b.length && a.every((value, i) => Object.is(value, b[i]));
++  return { ...actual,
++    useRef: (initial: unknown) => { if (!hooks.scope) return actual.useRef(initial); const {unit, id, old} = next(); return old ?? (unit.slots[id] = {current: initial}); },
++    useState: (initial: unknown) => {
++      if (!hooks.scope) return actual.useState(initial);
++      const {unit, id, old} = next();
++      const slot = old ?? (unit.slots[id] = {value: typeof initial === 'function' ? initial() : initial});
++      slot.set ??= (value: any) => { const updated = typeof value === 'function' ? value(slot.value) : value; if (!Object.is(updated, slot.value)) { slot.value = updated; unit.dirty = true; } };
++      return [slot.value, slot.set];
++    },
++    useCallback: (fn: unknown, deps?: unknown[]) => {
++      if (!hooks.scope) return fn;
++      const {unit, id, old} = next(); if (old && same(old.deps, deps)) return old.fn;
++      unit.slots[id] = {fn, deps}; return fn;
++    },
++    useEffect: (fn: () => unknown, deps?: unknown[]) => {
++      if (!hooks.scope) return;
++      const {unit, id, old} = next(); if (old && same(old.deps, deps)) return;
++      const slot = {deps, cleanup: undefined as unknown}; unit.slots[id] = slot;
++      unit.pending.push(() => { if (typeof old?.cleanup === 'function') old.cleanup(); slot.cleanup = fn(); });
++    },
++  };
++});
++vi.mock('@tauri-apps/api/webview', () => ({getCurrentWebview: () => ({onDragDropEvent: async () => () => {}})}));
++import * as Context from '../src/state/AppContext';
++import { AppProvider, type AppActions } from '../src/state/AppContext';
++import { MarketplacePage } from '../src/components/pages/MarketplacePage';
++import { GitHubConnectionSettings } from '../src/components/pages/GitHubConnectionSettings';
++import { refreshMarketplaceCatalog } from '../src/services/tauri/catalogService';
++import { tauriBackend, type AppBootstrapDto, type GitHubConnectionStatus } from '../src/services/tauri/tauriBackend';
++
++const results: Array<{case: string; [key: string]: unknown}> = [];
++const linkedSnapshots: Array<{stage: string; data: unknown}> = [];
++const packages = new Map([['a'.repeat(64), {skillMd: 'Saved QA body', files: ['SKILL.md']}]]);
++function evidence(name: string, values: Record<string, unknown>) { results.push({case: name, ...values}); console.log('F1_F2_QA', JSON.stringify(results.at(-1))); }
++const auth = (state = 'connected', generation = 1, message?: string): GitHubConnectionStatus => ({configured: true, state, generation, subject: 42, message});
++function deferred<T>() { let resolve!: (value: T) => void, reject!: (error: unknown) => void; const promise = new Promise<T>((a, b) => {resolve = a; reject = b;}); return {promise, resolve, reject}; }
++function fixture(status = auth(), root = '/qa/f1-f2'): AppBootstrapDto {
++  return {
++    workspace_uuid: root, storage_root: root, lang: 'vi', watch_enabled: false,
++    groups: [{group_uuid: 'group-qa', name: 'QA Group', sort_order: 1, is_system: false, revision: 7, count: 1}],
++    skills: [{skill_uuid: 'skill-qa', display_name: 'QA Skill', description: 'Keep linked data', group_uuid: 'group-qa', group_name: 'QA Group', slug: 'qa-skill', package_hash: 'a'.repeat(64), byte_size: 14, file_count: 1, files: ['SKILL.md'], skill_md: 'Saved QA body', revision: 4, state: 'active', installed_agents: ['QA Agent'], status: 'ok', safety_status: 'valid', created_at: 'qa', updated_at: 'qa'}],
++    agents: [{agent_uuid: 'agent-qa', adapter_key: 'qa', display_name: 'QA Agent', global_root: '/qa/agent/skills', is_custom: true, detected: true, ready: true, supports_project: false, installed_count: 1}],
++    installations: [{physical_key: 'physical-qa', canonical_path: '/qa/agent/skills/qa-skill', owner_skill_uuid: 'skill-qa', owner_snapshot_name: 'QA Skill', agent_uuid: 'agent-qa', agent_name: 'QA Agent', scope: 'Global', project_path: '', ownership: 'managed', presence: 'present', integrity: 'same', safety: 'valid', availability: 'available', observed_hash: 'a'.repeat(64), status: 'ok'}],
++    trash: [], scan_roots: [], catalog_entries: [],
++    catalog_repos: [{repo_id: 'repo-qa', repo: 'qa/catalog', enabled: true, state: 'ready', count: 1, needs_live_index: false, next_refresh_at: new Date(Date.now() - 60_000).toISOString()}],
++    sync_connection: {connected: false, name: '', folder_path: '', state: 'disconnected', status: '', auto_sync: false, paused: false, device_uuid: 'device-qa', device_name: 'QA', dataset_epoch: 1, remote_skill_count: 0, conflict_backup_count: 0, needs_first_setup: false, workspace_switched_store: false},
++    device_profiles: [], conflict_backups: [], logs: [], capabilities: {}, github_connection: status,
++  };
++}
++
++let dispose: (() => void) | undefined;
++beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-21T00:00:00Z')); hooks.scope = ''; hooks.cursor = 0; hooks.units = {}; });
++afterEach(() => { dispose?.(); dispose = undefined; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); hooks.scope = ''; hooks.units = {}; });
++afterAll(() => {
++  if (!process.env.SKILLHUB_F1_F2_QA) return;
++  writeFileSync(`${process.env.SKILLHUB_F1_F2_QA}/lifecycle-evidence.json`, JSON.stringify(results, null, 2));
++  writeFileSync(`${process.env.SKILLHUB_F1_F2_QA}/linked-data-before-after.json`, JSON.stringify(linkedSnapshots, null, 2));
++});
++
++async function setup(initial = fixture(), mount = true) {
++  let app!: AppActions, mounted = false, stopped = false, payload = initial, native = initial.github_connection!;
++  let handlers!: Parameters<typeof tauriBackend.subscribeEvents>[0];
++  const listeners = new Map<string, Set<() => void>>();
++  const timers = new Map<number, {callback: () => void; native: ReturnType<typeof setTimeout>}>();
++  const callbacks: Array<() => void> = []; let nextTimer = 1;
++  vi.stubGlobal('window', {__TAURI_INTERNALS__: {}, location: {search: ''},
++    setTimeout: (callback: () => void, delay: number) => { const id = nextTimer++; callbacks.push(callback); const native = setTimeout(() => {timers.delete(id); callback();}, delay); timers.set(id, {callback, native}); return id; },
++    clearTimeout: (id: number) => { const timer = timers.get(id); if (timer) clearTimeout(timer.native); timers.delete(id); },
++    addEventListener: (name: string, fn: () => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(fn); },
++    removeEventListener: (name: string, fn: () => void) => listeners.get(name)?.delete(fn),
++  });
++  vi.stubGlobal('document', {getElementById: () => null, activeElement: null, addEventListener: () => {}, removeEventListener: () => {}});
++  const status = vi.spyOn(tauriBackend, 'githubConnectionStatus').mockImplementation(async () => native);
++  const reads = vi.spyOn(tauriBackend, 'appReadState').mockImplementation(async (_sections, id) => ({request_id: id, dataset_generation: 1, workspace_uuid: payload.workspace_uuid, storage_root: payload.storage_root, data: payload}));
++  const network = vi.spyOn(tauriBackend, 'marketplaceRefreshIndex').mockResolvedValue([]);
++  vi.spyOn(tauriBackend, 'subscribeEvents').mockImplementation(async next => {handlers = next; return [];});
++  vi.spyOn(Context, 'useApp').mockImplementation(() => ({...app, state: app.getRawState()}));
++  function Capture() { app = React.useContext(Context.AppContext)!; return null; }
++  const render = (name: string, node: React.ReactNode) => {
++    hooks.units[name] ??= {slots: [], pending: [], dirty: true}; hooks.units[name].dirty = false;
++    hooks.scope = name; hooks.cursor = 0; renderToStaticMarkup(node); hooks.scope = '';
++  };
++  const cleanup = (name: string) => { const unit = hooks.units[name]; if (!unit) return; for (const slot of unit.slots) if (typeof slot?.cleanup === 'function') {slot.cleanup(); slot.cleanup = undefined;} delete hooks.units[name]; };
++  const flush = async () => {
++    let stable = 0;
++    for (let i = 0; i < 100; i++) {
++      const parent = !hooks.units.provider || hooks.units.provider.dirty;
++      if (!stopped && parent) render('provider', <AppProvider><Capture/></AppProvider>);
++      if (mounted && (parent || !hooks.units.marketplace || hooks.units.marketplace.dirty)) render('marketplace', <MarketplacePage/>);
++      for (const unit of Object.values(hooks.units)) { const pending = unit.pending.splice(0); for (const effect of pending) effect(); }
++      await Promise.resolve(); await Promise.resolve();
++      if (Object.values(hooks.units).some(unit => unit.dirty || unit.pending.length)) stable = 0;
++      else if (++stable === 12) return;
++    }
++    throw new Error('Provider/page effects did not settle in 100 flushes');
++  };
++  const stopPage = () => { mounted = false; cleanup('marketplace'); };
++  const stop = () => { stopPage(); stopped = true; cleanup('provider'); };
++  dispose = stop;
++  await flush(); await vi.dynamicImportSettled(); await flush(); expect(handlers).toBeDefined();
++  const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, skillUuid: 'skill-qa', mode: 'edit', text: 'Unsaved linked draft', baseHash: 'a'.repeat(64)};
++  if (mount) { mounted = true; await flush(); }
++  return {
++    get app() {return app;}, get payload() {return payload;}, set payload(value: AppBootstrapDto) {payload = value;},
++    get native() {return native;}, set native(value: GitHubConnectionStatus) {native = value;},
++    reads, status, network, flush, handlers, callbacks, timers, listeners,
++    async mount() {mounted = true; await flush();}, stopPage, stop,
++    async online() {for (const fn of [...(listeners.get('online') ?? [])]) fn(); await flush();},
++    settings() {return renderToStaticMarkup(<GitHubConnectionSettings/>);},
++  };
++}
++
++it.each([undefined, 'future', 'removed', 'expired'])('F1 full lifecycle: auth and quota projection across renders do not refresh (%s)', async variant => {
++  const h = await setup(); expect(h.network).toHaveBeenCalledTimes(1); const before = h.app.catalogScheduleRevision;
++  h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native};
++  await h.app.refreshGitHubStatus(); await h.flush();
++  const deadline = variant === 'future' ? new Date(Date.now() + 60_000).toISOString() : variant === 'removed' ? undefined : new Date(Date.now() - 120_000).toISOString();
++  if (variant) h.payload = {...h.payload, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: deadline}]};
++  // Simulate a second projection read belonging to the same native session, through an auth cancellation readback.
++  const ref = {get current() {return h.app.getRawState();}};
++  const request = h.network.mockRejectedValueOnce({code: 'CANCELLED', message: 'auth fence'});
++  await refreshMarketplaceCatalog(ref, cause => (h.app.refreshFromBackend as any)(true, ['catalog'], cause), () => {}, () => {}, true);
++  await h.flush();
++  expect(request).toHaveBeenCalledTimes(2); expect(h.app.catalogScheduleRevision).toBe(before);
++  expect(h.app.getRawState().githubConnection?.generation).toBe(2);
++  evidence(`auth-projection-${variant ?? 'same'}`, {initial: 1, explicitCancelledCommand: 1, extraAutomaticRefresh: request.mock.calls.length - 2, eligibleRevisionDelta: h.app.catalogScheduleRevision - before});
++});
++
++it('F1 an independent overdue schedule still refreshes once; absorbed auth data is not replayed', async () => {
++  const h = await setup(); h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native};
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  h.payload = {...h.payload, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: new Date(Date.now() - 120_000).toISOString()}]};
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(2);
++  expect(h.network.mock.calls[1][1]).toBe('auto');
++  evidence('independent-overdue', {afterAuth: 1, afterIdenticalRead: 1, afterIndependentDeadline: 2});
++});
++
++it.each(['auth-first', 'independent-first'])('F1 queued mixed causes retain the independent trigger exactly once (%s)', async order => {
++  const h = await setup(), pending = deferred<GitHubConnectionStatus>(); h.status.mockReturnValueOnce(pending.promise).mockImplementation(async () => h.native);
++  h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: new Date(Date.now() - 120_000).toISOString()}]};
++  let read: Promise<void> | undefined;
++  if (order === 'auth-first') {read = h.app.refreshFromBackend(); await h.flush(); h.handlers.onLibraryChanged?.();}
++  else {h.handlers.onLibraryChanged?.(); await h.flush(); read = h.app.refreshFromBackend();}
++  pending.resolve(h.native); await read; await h.flush(); expect(h.network).toHaveBeenCalledTimes(2);
++  const before = h.app.catalogScheduleRevision;
++  h.native = auth('anonymous', 3); h.payload = {...h.payload, github_connection: h.native, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: undefined}]};
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(2); expect(h.app.catalogScheduleRevision).toBe(before);
++  evidence(`mixed-${order}`, {initial: 1, afterMixed: 2, afterNextAuthOnly: 2});
++});
++
++it.each(['CANCELLED', 'GITHUB_RECONNECT'])('F1 native %s readback keeps auth provenance and result semantics', async code => {
++  const h = await setup(), ref = {get current() {return h.app.getRawState();}};
++  h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: undefined}]};
++  h.network.mockRejectedValueOnce({code, message: 'native auth invalidated'});
++  const result = await refreshMarketplaceCatalog(ref, cause => (h.app.refreshFromBackend as any)(true, ['catalog'], cause), () => {}, () => {}, true);
++  await h.flush(); expect(h.network).toHaveBeenCalledTimes(2); expect(result).toBe(code === 'CANCELLED' ? 'skipped' : 'failed');
++  evidence(`native-${code}`, {result, totalIncludingExplicitCommand: 2, extraAutomaticRefresh: 0});
++});
++
++it('F1 mount, config, online and manual retain their distinct triggers and single-flight', async () => {
++  const h = await setup(); expect(h.network).toHaveBeenCalledTimes(1);
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  await vi.advanceTimersByTimeAsync(5 * 60_000); await h.online(); expect(h.network).toHaveBeenCalledTimes(2);
++  h.payload = {...h.payload, catalog_repos: [{...h.payload.catalog_repos[0], repo_id: 'another', repo: 'qa/another'}]};
++  h.handlers.onLibraryChanged?.(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(3);
++  const task = deferred<any>(); h.network.mockReturnValueOnce(task.promise); h.app.mpRefresh(); h.app.mpRefresh(); h.app.mpEnsureCatalog();
++  expect(h.network).toHaveBeenCalledTimes(4); task.resolve([]); await h.flush(); expect(h.network.mock.calls[3][1]).toBe('manual');
++  evidence('independent-triggers', {mount: 1, online: 1, config: 1, simultaneousManualAndAutoJobs: 1});
++});
++
++it.each(['future', 'disabled', 'quota', 'throttle'])('F1 auto gate stays blocked for %s', async gate => {
++  const data = fixture(); if (gate === 'disabled') data.catalog_repos[0].enabled = false;
++  if (gate === 'future' || gate === 'quota') data.catalog_repos[0].next_refresh_at = new Date(Date.now() + 60_000).toISOString();
++  if (gate === 'quota') data.catalog_repos[0].last_error_code = 'RATE_LIMITED';
++  const h = await setup(data); const count = gate === 'throttle' ? 1 : 0; expect(h.network).toHaveBeenCalledTimes(count);
++  await h.online(); h.app.mpEnsureCatalog(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(count);
++  if (gate === 'future') {h.app.mpRefresh(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1); expect(h.network.mock.calls[0][1]).toBe('manual');}
++  evidence(`gate-${gate}`, {autoCallsBeforeAndAfterDuplicateTrigger: count, manualFutureCalls: gate === 'future' ? 1 : undefined});
++});
++
++it.each(['on-time', 'late'])('F1 an armed deadline refreshes exactly once when %s', async mode => {
++  const data = fixture(); data.catalog_repos[0].next_refresh_at = new Date(Date.now() + 10_000).toISOString();
++  const h = await setup(data); expect(h.network).not.toHaveBeenCalled();
++  await vi.advanceTimersByTimeAsync(9_999); await h.flush(); expect(h.network).not.toHaveBeenCalled();
++  if (mode === 'late') vi.setSystemTime(new Date(Date.now() + 30_000));
++  await vi.advanceTimersByTimeAsync(100); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  evidence(`deadline-${mode}`, {beforeDeadline: 0, afterDeadline: 1});
++});
++
++it('F1 deadline replacement/removal and unmount cancel every stale timer/listener', async () => {
++  const data = fixture(); data.catalog_repos[0].next_refresh_at = new Date(Date.now() + 10_000).toISOString();
++  const h = await setup(data), oldCallback = h.callbacks.at(-1)!;
++  h.payload = {...h.payload, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: new Date(Date.now() + 20_000).toISOString()}]};
++  await h.app.refreshFromBackend(); await h.flush(); await vi.advanceTimersByTimeAsync(10_100); await h.flush(); expect(h.network).not.toHaveBeenCalled();
++  oldCallback(); await h.flush(); expect(h.network).not.toHaveBeenCalled();
++  h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: undefined}]};
++  await h.app.refreshFromBackend(); await h.flush(); await vi.advanceTimersByTimeAsync(30_000); await h.flush(); expect(h.network).not.toHaveBeenCalled();
++  const online = [...(h.listeners.get('online') ?? [])][0]; h.stop(); online(); for (const cb of h.callbacks) cb(); await h.flush();
++  expect(h.network).not.toHaveBeenCalled(); expect(h.timers.size).toBe(0); expect(h.listeners.get('online')?.size).toBe(0);
++  evidence('cleanup', {staleCallbacksStartedRequests: 0, activeTimers: h.timers.size, onlineListeners: h.listeners.get('online')?.size});
++});
++
++it('F1 old job completion cannot clear the new job refreshing state after auth changes', async () => {
++  const h = await setup(), old = deferred<any>(), fresh = deferred<any>(); h.network.mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
++  h.app.mpRefresh(); h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native};
++  await h.app.refreshFromBackend(); await h.flush(); h.app.mpRefresh(); expect(h.app.getRawState().mp.refreshing).toBe(true);
++  old.resolve([]); await h.flush(); expect(h.app.getRawState().mp.refreshing).toBe(true);
++  fresh.resolve([]); await h.flush(); expect(h.app.getRawState().mp.refreshing).toBe(false);
++  evidence('old-job', {totalIncludingTwoExplicitCommands: h.network.mock.calls.length, oldJobCannotFinishNew: true});
++});
++
++it('F1 an older auth hint does not suppress an independent new schedule', async () => {
++  const h = await setup(fixture(auth('connected', 3)));
++  h.payload = {...h.payload, github_connection: auth('connected', 2), catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: new Date(Date.now() - 120_000).toISOString()}]};
++  await vi.advanceTimersByTimeAsync(5 * 60_000); h.status.mockClear();
++  await h.app.refreshFromBackend(); await h.flush();
++  expect(h.status).not.toHaveBeenCalled(); expect(h.network).toHaveBeenCalledTimes(2); expect(h.app.getRawState().githubConnection?.generation).toBe(3);
++});
++
++it('F1 deferred independent event survives a write and does not leak into a later auth-only read', async () => {
++  const h = await setup(), task = deferred<void>();
++  const operation = h.app.runBackend(() => task.promise);
++  h.handlers.onLibraryChanged?.();
++  h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: undefined}]};
++  task.resolve(); await operation; await h.flush(); expect(h.network).toHaveBeenCalledTimes(2);
++  h.native = auth('anonymous', 3); h.payload = {...h.payload, github_connection: h.native, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: new Date(Date.now() - 120_000).toISOString()}]};
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(2);
++  evidence('deferred-event', {afterWriteWithAuth: 2, afterNextAuthOnly: 2});
++});
++
++it('F1 Library swap cleans old deadlines and listeners while the new Library mount remains usable', async () => {
++  const first = fixture(); first.catalog_repos[0].next_refresh_at = new Date(Date.now() + 10_000).toISOString();
++  const h = await setup(first), timer = h.callbacks.at(-1)!, online = [...h.listeners.get('online')!][0];
++  const state = h.app.getRawState(); state.library = '/qa/new-library'; state.backendMeta = {...state.backendMeta!, workspaceUuid: '/qa/new-library'};
++  h.payload = fixture(h.native, '/qa/new-library'); await h.app.refreshFromBackend(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  timer(); online(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  expect(h.app.getRawState().library).toBe('/qa/new-library');
++  h.stop(); expect(h.timers.size).toBe(0); expect(h.listeners.get('online')?.size).toBe(0);
++  evidence('library-swap', {newLibraryRefresh: 1, oldCallbacksRefresh: 0, remainingTimers: 0, remainingOnlineListeners: 0});
++});
++
++it('F1 an independent event from the previous Library cannot authorize a new Library auth projection', async () => {
++  const data = fixture(); data.catalog_repos[0].next_refresh_at = new Date(Date.now() + 60_000).toISOString();
++  const h = await setup(data), pending = deferred<GitHubConnectionStatus>(), revision = h.app.catalogScheduleRevision;
++  h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native}; h.status.mockReturnValueOnce(pending.promise);
++  const read = h.app.refreshFromBackend(); await h.flush(); h.handlers.onLibraryChanged?.();
++  const state = h.app.getRawState(); state.library = '/qa/new-owner'; state.backendMeta = {...state.backendMeta!, workspaceUuid: '/qa/new-owner'};
++  h.payload = fixture(h.native, '/qa/new-owner'); const queued = h.app.refreshFromBackend();
++  pending.resolve(h.native); await read; await queued; await h.flush();
++  expect(h.app.catalogScheduleRevision).toBe(revision); expect(h.network).toHaveBeenCalledTimes(1);
++  evidence('old-owner-cause', {oldIndependentEventReused: false, legitimateNewLibraryMount: 1});
++});
++
++it('F1 a replaced future deadline fires at its new time and not at the old time', async () => {
++  const data = fixture(); data.catalog_repos[0].next_refresh_at = new Date(Date.now() + 10_000).toISOString();
++  const h = await setup(data); h.payload = {...h.payload, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: new Date(Date.now() + 20_000).toISOString()}]};
++  await h.app.refreshFromBackend(); await h.flush(); await vi.advanceTimersByTimeAsync(10_100); await h.flush(); expect(h.network).not.toHaveBeenCalled();
++  await vi.advanceTimersByTimeAsync(10_000); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  evidence('rearmed-deadline', {atOldDeadline: 0, atNewDeadline: 1});
++});
++
++it('F2 a fresh same-generation status resolves the old hint without hiding the native reason', async () => {
++  const h = await setup(fixture(auth('reconnect', 2, 'Native denied QA request')), false);
++  h.payload = {...h.payload, github_connection: auth('connecting', 2)}; h.status.mockClear(); h.reads.mockClear();
++  h.app.getRawState().mp.discoveryActive = true; h.app.getRawState().mp.discoverySessionId = 'preserve';
++  await h.app.refreshFromBackend(); await h.flush();
++  expect(h.status).toHaveBeenCalledTimes(1); expect(h.reads).toHaveBeenCalledTimes(1); expect(h.network).not.toHaveBeenCalled();
++  expect(h.app.githubActivity.message).toBe(''); expect(h.settings()).toContain('Native denied QA request'); expect(h.app.getRawState().mp.discoverySessionId).toBe('preserve');
++  evidence('same-generation', {statusReads: 1, dataReads: 1, networkRefresh: 0, nativeReasonVisible: true});
++});
++
++it.each(['lower', 'failure'])('F2 checking and a final %s response keep the previous read error', async kind => {
++  const h = await setup(fixture(auth('connected', 3)), false); h.status.mockRejectedValueOnce(new Error('Previous IPC failure'));
++  await h.app.refreshGitHubStatus(); await h.flush(); const pending = deferred<GitHubConnectionStatus>(); h.status.mockReturnValueOnce(pending.promise);
++  const read = h.app.refreshGitHubStatus(); await h.flush(); expect(h.app.githubActivity.message).toBe('Previous IPC failure'); expect(h.app.githubActivity.checking).toBe(true);
++  if (kind === 'lower') pending.resolve(auth('anonymous', 2)); else pending.reject(new Error('New IPC failure'));
++  await read; await h.flush(); expect(h.app.githubActivity.message).toBe(kind === 'lower' ? 'Previous IPC failure' : 'New IPC failure');
++  h.status.mockResolvedValue(h.native); await h.app.refreshGitHubStatus(); await h.flush(); expect(h.app.githubActivity.message).toBe('');
++  evidence(`read-error-${kind}`, {retainedWhileChecking: true, clearedOnlyAfterAcceptance: true});
++});
++
++it('F2 superseded response cannot clear errors before the accepted dirty follow-up', async () => {
++  const h = await setup(fixture(auth('connected', 3)), false); h.status.mockRejectedValueOnce(new Error('Keep until acceptance'));
++  await h.app.refreshGitHubStatus(); await h.flush(); const first = deferred<GitHubConnectionStatus>(), second = deferred<GitHubConnectionStatus>();
++  h.status.mockClear(); h.status.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
++  const read = h.app.refreshGitHubStatus(); for (let i = 0; i < 8; i++) void h.app.refreshGitHubStatus();
++  first.resolve(auth('connecting', 3)); await h.flush(); expect(h.status).toHaveBeenCalledTimes(2); expect(h.app.githubActivity.message).toBe('Keep until acceptance');
++  second.resolve(auth('reconnect', 3, 'Final native reason')); await read; await h.flush(); expect(h.app.githubActivity.message).toBe(''); expect(h.settings()).toContain('Final native reason');
++  evidence('shared-flight', {statusReads: 2, firstResponseDoesNotClearError: true});
++});
++
++it('F2 a hint ahead of an accepted status stays unresolved and public data remains linked', async () => {
++  const h = await setup(fixture(auth('connected', 2)), false); h.payload = {...h.payload, github_connection: auth('reconnect', 3)};
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.app.getRawState().githubConnection?.generation).toBe(2);
++  expect(h.app.githubActivity.message).toContain('Chưa xác nhận'); expect(h.app.getRawState().items[0].uuid).toBe('skill-qa'); expect(h.network).not.toHaveBeenCalled();
++});
++
++it('F2 quota-only data does not read status and same-generation subject hints use the accepted native identity', async () => {
++  const h = await setup(undefined, false); h.status.mockClear();
++  h.payload = {...h.payload, github_connection: {...h.native, quotas: [{resource: 'core', remaining: 50, limit: 60, reset_at: 1}]}};
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.status).not.toHaveBeenCalled();
++  h.payload = {...h.payload, github_connection: {...h.native, subject: 99}};
++  await h.app.refreshFromBackend(); await h.flush(); expect(h.status).toHaveBeenCalledTimes(1); expect(h.app.getRawState().githubConnection?.subject).toBe(42); expect(h.app.githubActivity.message).toBe('');
++});
++
++it('F2 an old provider cannot apply a pending readback or clear errors after unmount', async () => {
++  const h = await setup(undefined, false), pending = deferred<GitHubConnectionStatus>();
++  h.status.mockReturnValueOnce(pending.promise); h.payload = {...h.payload, github_connection: auth('reconnect', 2)};
++  const read = h.app.refreshFromBackend(); await h.flush(); const saved = h.app.getRawState(); h.stop();
++  pending.resolve(auth('reconnect', 2)); await read; await h.flush(); expect(h.app.getRawState()).toBe(saved); expect(saved.githubConnection?.generation).toBe(1); expect(h.network).not.toHaveBeenCalled();
++});
++
++it('F2 a successful status read preserves a real action error', async () => {
++  const h = await setup(undefined, false); vi.spyOn(tauriBackend, 'githubDisconnect').mockRejectedValue(new Error('Cannot delete QA credential'));
++  await h.app.runGitHubAction('disconnect'); await h.flush(); expect(h.app.githubActivity.message).toBe('Cannot delete QA credential');
++  await h.app.refreshGitHubStatus(); await h.flush(); expect(h.settings()).toContain('Cannot delete QA credential');
++});
++
++function linked(app: AppActions) {
++  const s = app.getRawState(), item = s.items[0], installation = s.inst[0], agent = s.agents[0];
++  expect(s.items.length).toBeGreaterThan(0); expect(s.agents.length).toBeGreaterThan(0); expect(s.inst.length).toBeGreaterThan(0);
++  expect(item.groupUuid).toBe('group-qa'); expect(s.backendMeta?.groupsByUuid['group-qa'].revision).toBe(7);
++  expect(item.packageHash).toBe('a'.repeat(64)); expect(installation.ownerSkillUuid).toBe(item.uuid); expect(installation.agentUuid).toBe(agent.uuid);
++  const pkg = packages.get(item.packageHash!); expect(pkg).toBeDefined(); expect(item.md).toBe(pkg!.skillMd); expect(item.files).toEqual(pkg!.files);
++  expect(installation.id).toBe(item.id); expect(s.editor?.skillUuid).toBe(item.uuid);
++  return JSON.parse(JSON.stringify({items: s.items, agents: s.agents, installations: s.inst, editor: s.editor, groups: s.groups, ids: s.backendMeta?.idBySkillUuid, groupLinks: s.backendMeta?.groupsByUuid, root: s.library, workspace: s.backendMeta?.workspaceUuid, sync: s.cloud}));
++}
++it('linked Skill/group/package/Agent/consumer/draft data survives all F1/F2 readback outcomes', async () => {
++  const h = await setup(undefined, false), before = linked(h.app); const stages: string[] = [];
++  linkedSnapshots.push({stage: 'before', data: before});
++  const check = (stage: string) => {const data = linked(h.app); expect(data).toEqual(before); stages.push(stage); linkedSnapshots.push({stage, data});};
++  h.native = auth('reconnect', 2); h.payload = {...h.payload, github_connection: h.native}; await h.app.refreshFromBackend(); await h.flush(); check('auth-only');
++  h.payload = {...h.payload, catalog_repos: [{...h.payload.catalog_repos[0], next_refresh_at: undefined}]}; await h.app.refreshFromBackend(); await h.flush(); check('independent');
++  h.payload = {...h.payload, github_connection: auth('connected', 3)}; h.status.mockRejectedValueOnce(new Error('QA IPC failure')); await h.app.refreshFromBackend(); await h.flush(); check('ipc-failure');
++  h.status.mockResolvedValueOnce(auth('connected', 1)); await h.app.refreshGitHubStatus(); await h.flush(); check('lower-generation');
++  h.status.mockResolvedValue(h.native); h.handlers.onLibraryChanged?.(); await h.flush(); check('independent-event');
++  const pending = deferred<GitHubConnectionStatus>(); h.status.mockReturnValueOnce(pending.promise);
++  h.native = auth('reconnect', 4); h.payload = {...h.payload, github_connection: h.native};
++  const mixed = h.app.refreshFromBackend(); await h.flush(); h.handlers.onLibraryChanged?.(); pending.resolve(h.native); await mixed; await h.flush(); check('mixed-queue');
++  h.stop(); check('unmount'); evidence('linked-data', {checkpoints: stages, skills: 1, customGroups: 1, packagesReferenced: 1, agents: 1, physicalInstallations: 1, consumerLinks: 1, drafts: 1, unchanged: true, realNativeData: false});
++});
+--- /dev/null
++++ b/tests/github-marketplace-ordering.test.tsx
+@@ -0,0 +1,46 @@
++import React from 'react';
++import {renderToStaticMarkup} from 'react-dom/server';
++import {afterEach,expect,it,vi} from 'vitest';
++const harness=vi.hoisted(()=>({refs:[] as Array<{current:unknown}>,cursor:0,effects:[] as Array<{fn:()=>unknown;deps:unknown[]|undefined}>}));
++vi.mock('react',async original=>{const actual=await original<typeof import('react')>();return {...actual,useRef:(value:unknown)=>{const i=harness.cursor++;return harness.refs[i]??(harness.refs[i]={current:value});},useEffect:(fn:()=>unknown,deps?:unknown[])=>harness.effects.push({fn,deps})};});
++import * as Context from '../src/state/AppContext';
++import {AppProvider,type AppActions} from '../src/state/AppContext';
++import {GitHubConnectionSettings} from '../src/components/pages/GitHubConnectionSettings';
++import {MarketplacePage} from '../src/components/pages/MarketplacePage';
++import {tauriBackend,type AppBootstrapDto,type GitHubConnectionStatus} from '../src/services/tauri/tauriBackend';
++afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();harness.refs=[];harness.effects=[];harness.cursor=0;});
++const auth=(state:string,generation:number,message?:string):GitHubConnectionStatus=>({configured:true,state,generation,message});
++function provider(){
++ vi.stubGlobal('window',{setTimeout:()=>1,clearTimeout:()=>{},addEventListener:()=>{},removeEventListener:()=>{}});let app!:AppActions;
++ function Capture(){app=React.useContext(Context.AppContext)!;return null;}
++ const render=()=>{harness.cursor=0;renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);};render();
++ vi.spyOn(Context,'useApp').mockImplementation(()=>({...app,state:app.getRawState()}));
++ return {get app(){return app;},render};
++}
++function snapshot(github:GitHubConnectionStatus):AppBootstrapDto{return {
++ workspace_uuid:'qa-review',storage_root:'/qa/review',lang:'vi',watch_enabled:false,groups:[],skills:[],trash:[],agents:[],installations:[],scan_roots:[],
++ catalog_repos:[{repo_id:'qa-source',repo:'qa/catalog',enabled:true,state:'ready',count:1,needs_live_index:true}],catalog_entries:[],
++ sync_connection:{connected:false,name:'',folder_path:'',state:'disconnected',status:'',auto_sync:false,paused:false,device_uuid:'qa-device',device_name:'QA',dataset_epoch:1,remote_skill_count:0,conflict_backup_count:0,needs_first_setup:false,workspace_switched_store:false},device_profiles:[],conflict_backups:[],logs:[],capabilities:{},github_connection:github,
++};}
++function data(get:()=>AppBootstrapDto){return vi.spyOn(tauriBackend,'appReadState').mockImplementation(async(_sections,id)=>{const dto=get();return {request_id:id,dataset_generation:1,workspace_uuid:dto.workspace_uuid,storage_root:dto.storage_root,data:dto};});}
++it('review: an older same-generation snapshot must not turn confirmed native status into an auth-read error',async()=>{
++ const p=provider(),native=auth('reconnect',2,'GitHub đã từ chối cấp quyền.');
++ const status=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(native);await p.app.refreshGitHubStatus();
++ p.app.getRawState().productionMode=true;data(()=>snapshot(auth('connecting',2)));
++ await p.app.refreshFromBackend();p.render();const html=renderToStaticMarkup(<GitHubConnectionSettings/>);
++ console.log('REVIEW_SAME_GENERATION',JSON.stringify({native,visible:p.app.getRawState().githubConnection,activityMessage:p.app.githubActivity.message,statusReads:status.mock.calls.length,showsNativeReason:html.includes(native.message!)}));
++ expect(p.app.getRawState().githubConnection).toEqual(native);expect(p.app.githubActivity.message).toBe('');expect(html).toContain(native.message!);
++});
++it('review: auth readback must not trigger another automatic index refresh through the Marketplace effect',async()=>{
++ const p=provider();let current=auth('connected',1);vi.spyOn(tauriBackend,'githubConnectionStatus').mockImplementation(async()=>current);
++ await p.app.refreshGitHubStatus();p.app.getRawState().productionMode=true;data(()=>snapshot(current));await p.app.refreshFromBackend();
++ const network=vi.spyOn(tauriBackend,'marketplaceRefreshIndex').mockResolvedValue([]);
++ p.app.mpEnsureCatalog();await vi.waitFor(()=>{expect(network).toHaveBeenCalledTimes(1);expect(p.app.getRawState().mp.refreshing).toBe(false);});
++ p.app.mpEnsureCatalog();await Promise.resolve();expect(network).toHaveBeenCalledTimes(1);
++ function pageEffect(){harness.effects=[];renderToStaticMarkup(<MarketplacePage/>);const effect=harness.effects.find(e=>e.fn.toString().includes('mpEnsureCatalog'));expect(effect).toBeDefined();return effect!;}
++ const before=pageEffect();current=auth('reconnect',2);await p.app.refreshFromBackend();p.render();const after=pageEffect();
++ const changed=after.deps!.some((value,i)=>!Object.is(value,before.deps![i]));const afterReadback=network.mock.calls.length;
++ if(changed){after.fn();await vi.waitFor(()=>expect(p.app.getRawState().mp.refreshing).toBe(false));}
++ console.log('REVIEW_MOUNTED_REFRESH',JSON.stringify({effectDependenciesChanged:changed,requestsAfterInitialRefresh:1,requestsAfterReadback:afterReadback,requestsAfterPageEffect:network.mock.calls.length,auth:p.app.getRawState().githubConnection}));
++ expect(network).toHaveBeenCalledTimes(1);
++});

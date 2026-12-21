@@ -1,0 +1,54 @@
+{
+  "mode": "delegation",
+  "ocrVersion": "1.14.10",
+  "total_files": 5,
+  "reviewed_files": 5,
+  "skipped_files": 0,
+  "coverage_rate": 100,
+  "coverage_denominator": "reviewable_files from scoped preview",
+  "inventory_total_files": 161,
+  "excluded_files": 156,
+  "exclusion_reasons": {
+    "user_exclude": 141,
+    "unsupported_ext": 3,
+    "default_path": 11,
+    "binary": 1
+  },
+  "latest_delta_files": 2,
+  "latest_product_files_reviewed": 1,
+  "latest_test_file_read_reviewed": false,
+  "test_exclusion_reason": "default_path; executed in suite, independent reviewer probes authored separately",
+  "findings": {
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0
+  },
+  "verification": {
+    "frontend": {
+      "passed": 203,
+      "files": 16,
+      "exitCode": 0
+    },
+    "build": {
+      "exitCode": 0,
+      "command": "npm run build"
+    },
+    "independentCurrent": {
+      "passed": 12,
+      "failed": 0,
+      "exitCode": 0
+    },
+    "independentBaseline": {
+      "passed": 7,
+      "failed": 5,
+      "exitCode": 1,
+      "expectedFailure": "R1 loss of refresh on unknown to anonymous/0"
+    },
+    "r1ExistingCases": 19,
+    "businessSnapshots": 28,
+    "nonemptyRelationsVerified": true,
+    "sourceFilesUnchangedDuringReview": 353,
+    "nativeSmokeRuns": 0
+  }
+}

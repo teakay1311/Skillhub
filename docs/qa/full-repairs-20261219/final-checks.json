@@ -1,0 +1,12 @@
+{
+  "source_manifest_files": 737,
+  "source_manifest_mismatch": [],
+  "git_diff_check_exit": 0,
+  "backend": "281 passed; 4 ignored; 2 filtered",
+  "frontend": "108 passed; 12 files",
+  "maintenance": "6 passed serial",
+  "cargo_check_all_targets": "passed",
+  "frontend_build": "passed",
+  "native_qa_bundle": "passed, ad-hoc signature strict verified after explicit QA signing",
+  "sandbox_build_attempt": "FSEvents denied; logged in native-build-sandbox-failure.log; same QA build succeeded with OS permission"
+}

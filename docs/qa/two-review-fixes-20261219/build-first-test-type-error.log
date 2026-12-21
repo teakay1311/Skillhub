@@ -1,0 +1,10 @@
+
+> skill-manager@0.1.6 build
+> tsc -b && vite build
+
+tests/discard-lifecycle.test.tsx(26,45): error TS2322: Type 'ReactNode | Promise<ReactNode>' is not assignable to type 'ReactNode'.
+  Type 'Promise<ReactNode>' is not assignable to type 'ReactNode'.
+    Type 'Promise<ReactNode>' is not assignable to type 'ReactElement<unknown, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal | Promise<...>'.
+      Type 'Promise<ReactNode>' is not assignable to type 'Promise<AwaitedReactNode>'.
+        Type 'ReactNode' is not assignable to type 'AwaitedReactNode'.
+          Type 'Promise<AwaitedReactNode>' is not assignable to type 'AwaitedReactNode'.

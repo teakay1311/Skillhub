@@ -1,0 +1,16 @@
+{
+  "checked_at": "2026-12-19T04:46:32.283615+00:00",
+  "old_pid": 12825,
+  "new_pid": 25775,
+  "qa_binary_sha256": "1944da6714a775d2482087a931ce4d2c03b7da18c1febfbfaae0579de010dbd2",
+  "same_binary_relaunched": true,
+  "preference_before_inode": 122501067,
+  "preference_after_inode": 122502421,
+  "preference_before_mtime_ns": 1797655557407928579,
+  "preference_after_mtime_ns": 1797655591993270166,
+  "native_restore_rewrote_enabled_preference": true,
+  "qa_keychain_item_exists": true,
+  "keychain_password_read": false,
+  "method": "Native initialize -> silent Keychain load -> token bundle decode -> atomic preference(true) -> install; observed atomic rewrite during cold process launch",
+  "ui_observation_available": false
+}

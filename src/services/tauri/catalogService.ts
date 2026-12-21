@@ -3,17 +3,18 @@ import { tauriBackend, extractErrorMessage } from './tauriBackend';
 
 type StateRef = { current: AppState };
 type RefreshResult = 'updated' | 'failed' | 'skipped';
+export type CatalogReadCause = 'read' | 'auth' | 'independent';
 const active = new WeakMap<StateRef, { workspace: string; promise: Promise<RefreshResult> }>();
 const attempts = new WeakMap<StateRef, { signature: string; at: number }>();
 
 function workspace(ref: StateRef): string {
-  return `${ref.current.backendMeta?.workspaceUuid ?? ''}:${ref.current.library}`;
+  return `${ref.current.backendMeta?.workspaceUuid ?? ''}:${ref.current.library}:${ref.current.githubConnection?.generation ?? 0}`;
 }
 
 /** One native catalog request shared by automatic, retry and manual refresh. */
 export function refreshMarketplaceCatalog(
   ref: StateRef,
-  readback: () => Promise<void>,
+  readback: (cause?: CatalogReadCause) => Promise<void>,
   invalidate: () => void,
   render: () => void,
   manual = false,
@@ -40,25 +41,33 @@ export function refreshMarketplaceCatalog(
   active.set(ref, job);
   job.promise = (async (): Promise<RefreshResult> => {
     try {
-      await tauriBackend.marketplaceRefreshIndex();
+      await tauriBackend.marketplaceRefreshIndex(undefined, manual ? 'manual' : 'auto');
       if (!current()) return 'skipped';
+      ref.current.mp.networkError = undefined;
       invalidate();
       await readback();
       return current() ? 'updated' : 'skipped';
     } catch (error) {
       if (!current()) return 'skipped';
       const info = extractErrorMessage(error);
-      if (info.code === 'CANCELLED' || info.code === 'CATALOG_REFRESH_IN_PROGRESS') return 'skipped';
+      if (info.code === 'CANCELLED') {
+        // Auth invalidation may cancel a native lease before its status event arrives.
+        try { await readback('auth'); } catch { /* Preserve cached catalog. */ }
+        return 'skipped';
+      }
+      if (info.code === 'CATALOG_REFRESH_IN_PROGRESS') return 'skipped';
       // Other sources may already have committed. Read them back without touching the modal.
       invalidate();
-      try { await readback(); } catch { /* Preserve the visible catalog if readback also fails. */ }
+      let readFailed = false;
+      try { await readback(info.code === 'GITHUB_RECONNECT' ? 'auth' : 'read'); } catch { readFailed = true; }
       if (current()) {
+        ref.current.mp.networkError = readFailed ? { code: info.code || 'GITHUB_HTTP_ERROR', message: info.message, retryAt: info.retryAfterSecs ? Date.now() + info.retryAfterSecs * 1000 : undefined } : undefined;
         ref.current.mp.connection = info.code === 'RATE_LIMITED' ? 'rate'
           : info.code === 'GITHUB_OFFLINE' ? 'offline' : 'error';
       }
       return 'failed';
     } finally {
-      if (current()) {
+      if (active.get(ref) === job) {
         active.delete(ref);
         ref.current.mp.refreshing = false;
         render();

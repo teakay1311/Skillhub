@@ -1,0 +1,10 @@
+{
+  "checked_at": "2026-12-19T04:46:09.730004+00:00",
+  "qa_preference_exists": true,
+  "qa_preference": "enabled",
+  "qa_keychain_metadata_exit": 0,
+  "qa_keychain_item_exists": true,
+  "secret_value_read": false,
+  "preference_inode": 122501067,
+  "preference_mtime_ns": 1797655557407928579
+}

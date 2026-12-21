@@ -1,0 +1,394 @@
+[
+  {
+    "case": "R1-probe-page",
+    "before": "unknown",
+    "after": "anonymous/0",
+    "timerRetained": true,
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-probe-provider",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T1",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 5000,
+    "callbackAt": 10050,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T2",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10025,
+    "callbackAt": 10050,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T3",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10049,
+    "callbackAt": 10050,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T4",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10200,
+    "callbackAt": 10200,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T6",
+    "t0": 0,
+    "T": 100,
+    "D": 250,
+    "acceptedAt": 150,
+    "callbackAt": 250,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T5",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10051,
+    "callbackAt": 10050,
+    "afterRecovery": {
+      "N": 0,
+      "S": 1,
+      "R": 1
+    },
+    "totalN": 1,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-unknown-to-1",
+    "oldGeneration": "unknown",
+    "newGeneration": 1,
+    "oldCallback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "newCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-0-to-1",
+    "oldGeneration": 0,
+    "newGeneration": 1,
+    "oldCallback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "newCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-1-to-2",
+    "oldGeneration": 1,
+    "newGeneration": 2,
+    "oldCallback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "newCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-owner-root",
+    "oldTimerActive": false,
+    "oldListenerActive": false,
+    "oldCallbacks": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "currentCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-owner-workspace",
+    "oldTimerActive": false,
+    "oldListenerActive": false,
+    "oldCallbacks": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "currentCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-owner-remount",
+    "oldTimerActive": false,
+    "oldListenerActive": false,
+    "oldCallbacks": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "currentCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-disabled",
+    "gate": "disabled",
+    "needsLiveIndex": false,
+    "enabled": false,
+    "nextRefreshAt": "2026-12-21T00:00:10.000Z",
+    "now": 1797811210050,
+    "seededAttempt": false,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-future",
+    "gate": "future",
+    "needsLiveIndex": false,
+    "enabled": true,
+    "nextRefreshAt": "2026-12-21T00:01:00.000Z",
+    "now": 1797811210050,
+    "seededAttempt": false,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-quota",
+    "gate": "quota",
+    "needsLiveIndex": false,
+    "enabled": true,
+    "nextRefreshAt": "2026-12-21T00:01:00.000Z",
+    "lastErrorCode": "RATE_LIMITED",
+    "now": 1797811210050,
+    "seededAttempt": false,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-throttle",
+    "gate": "throttle",
+    "needsLiveIndex": false,
+    "enabled": true,
+    "nextRefreshAt": "2026-12-21T00:00:10.000Z",
+    "now": 1797811210050,
+    "seededAttempt": true,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-single-flight",
+    "totalN": 1,
+    "extraTriggerN": 0,
+    "completion": {
+      "N": 0,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  }
+]

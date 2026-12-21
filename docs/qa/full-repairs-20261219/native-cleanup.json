@@ -1,0 +1,6 @@
+{
+  "pid": 57397,
+  "expected": "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app/Contents/MacOS/skill-manager",
+  "actual": "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app/Contents/MacOS/skill-manager",
+  "action": "SIGTERM exact QA executable only"
+}

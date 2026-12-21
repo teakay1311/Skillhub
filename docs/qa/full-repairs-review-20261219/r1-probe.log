@@ -1,0 +1,41 @@
+
+> skill-manager@0.1.6 test
+> vitest run --run tests/review-new-r1.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-full-review-20261219/probe-source
+
+stdout | tests/review-new-r1.test.tsx > R1 cancelling an in-flight discard must preserve recovery for newer edits
+R1_PROBE {"calls":["discard","save"],"editorStillOpen":true,"visibleText":"new text after cancelling discard","recoveryDraft":null}
+
+ ❯ tests/review-new-r1.test.tsx (1 test | 1 failed) 119ms
+   × R1 cancelling an in-flight discard must preserve recovery for newer edits 119ms
+     → expected null to be 'new text after cancelling discard' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-new-r1.test.tsx > R1 cancelling an in-flight discard must preserve recovery for newer edits
+AssertionError: expected null to be 'new text after cancelling discard' // Object.is equality
+
+- Expected: 
+"new text after cancelling discard"
+
++ Received: 
+null
+
+ ❯ tests/review-new-r1.test.tsx:47:20
+     45|  console.log('R1_PROBE',JSON.stringify({calls,editorStillOpen:!!state.…
+     46|  expect(state.editor?.text).toBe('new text after cancelling discard');
+     47|  expect(persisted).toBe('new text after cancelling discard');
+       |                    ^
+     48| });
+     49| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  12:56:23
+   Duration  488ms (transform 138ms, setup 0ms, collect 190ms, tests 119ms, environment 0ms, prepare 51ms)
+

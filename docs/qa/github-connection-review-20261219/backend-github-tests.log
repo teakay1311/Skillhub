@@ -1,0 +1,83 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.42s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 11 tests
+test core::validation::tests::test_github_url_parsing_ac35 ... ok
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... FAILED
+test services::github_auth::tests::callback_validates_state_host_path_duplicates_and_denial ... ok
+test services::github_auth::tests::exchange_diagnostics_never_echo_untrusted_provider_values ... ok
+test services::github_runtime::body_retry_test::truncated_body_retries_once_without_returning_partial_content ... FAILED
+test services::github_runtime::tests::ag_03_permission_denial_does_not_set_quota_cooldown ... FAILED
+test services::github_runtime::tests::credentials_are_only_allowed_on_the_official_api_and_approved_paths ... ok
+test services::github_runtime::tests::secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden ... FAILED
+test services::github_runtime::tests::system_consistency_transport_cooldown_prevents_early_http_and_caps_metadata ... FAILED
+test services::github_runtime::tests::system_consistency_transport_limits_api_and_background_slots ... FAILED
+test services::tests_gate_c::test_marketplace_github_mock_index_branch_slash_status_and_download ... FAILED
+
+failures:
+
+---- services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process stdout ----
+
+thread 'services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process' (4399314) panicked at src/services/github_auth.rs:776:13:
+
+running 1 test
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... FAILED
+
+failures:
+
+failures:
+    services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 274 filtered out; finished in 0.02s
+
+
+
+thread 'services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process' (4399322) panicked at src/services/github_auth.rs:785:63:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- services::github_runtime::body_retry_test::truncated_body_retries_once_without_returning_partial_content stdout ----
+
+thread 'services::github_runtime::body_retry_test::truncated_body_retries_once_without_returning_partial_content' (4399328) panicked at src/services/github_runtime.rs:590:63:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- services::github_runtime::tests::ag_03_permission_denial_does_not_set_quota_cooldown stdout ----
+
+thread 'services::github_runtime::tests::ag_03_permission_denial_does_not_set_quota_cooldown' (4399329) panicked at src/services/github_runtime.rs:438:63:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- services::github_runtime::tests::secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden stdout ----
+
+thread 'services::github_runtime::tests::secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden' (4399331) panicked at src/services/github_runtime.rs:438:63:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- services::github_runtime::tests::system_consistency_transport_cooldown_prevents_early_http_and_caps_metadata stdout ----
+
+thread 'services::github_runtime::tests::system_consistency_transport_cooldown_prevents_early_http_and_caps_metadata' (4399332) panicked at src/services/github_runtime.rs:438:63:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- services::github_runtime::tests::system_consistency_transport_limits_api_and_background_slots stdout ----
+
+thread 'services::github_runtime::tests::system_consistency_transport_limits_api_and_background_slots' (4399333) panicked at src/services/github_runtime.rs:438:63:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+---- services::tests_gate_c::test_marketplace_github_mock_index_branch_slash_status_and_download stdout ----
+
+thread 'services::tests_gate_c::test_marketplace_github_mock_index_branch_slash_status_and_download' (4399334) panicked at src/services/mod.rs:3629:63:
+called `Result::unwrap()` on an `Err` value: Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+
+
+failures:
+    services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process
+    services::github_runtime::body_retry_test::truncated_body_retries_once_without_returning_partial_content
+    services::github_runtime::tests::ag_03_permission_denial_does_not_set_quota_cooldown
+    services::github_runtime::tests::secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden
+    services::github_runtime::tests::system_consistency_transport_cooldown_prevents_early_http_and_caps_metadata
+    services::github_runtime::tests::system_consistency_transport_limits_api_and_background_slots
+    services::tests_gate_c::test_marketplace_github_mock_index_branch_slash_status_and_download
+
+test result: FAILED. 4 passed; 7 failed; 0 ignored; 0 measured; 264 filtered out; finished in 0.10s
+
+error: test failed, to rerun pass `--lib`

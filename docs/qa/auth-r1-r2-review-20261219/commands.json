@@ -1,0 +1,51 @@
+{
+  "frontend": {
+    "cmd": "npm test",
+    "exit_code": 0,
+    "log": "frontend.log",
+    "passed": 150,
+    "test_files": 14
+  },
+  "build": {
+    "cmd": "npm run build",
+    "exit_code": 0,
+    "log": "build.log"
+  },
+  "auth": {
+    "cmd": "SKILLHUB_AUTH_FOLLOWUP_EVIDENCE=/private/tmp/skillhub-auth-r1-r2-review-20261219 cargo test --locked --lib github_auth -- --nocapture",
+    "exit_code": 0,
+    "log": "auth.log",
+    "passed": 14
+  },
+  "runtime": {
+    "cmd": "cargo test --locked --lib github_runtime -- --nocapture",
+    "exit_code": 0,
+    "log": "runtime.log",
+    "passed": 8
+  },
+  "cargo_check": {
+    "cmd": "cargo check --locked --all-targets",
+    "exit_code": 0,
+    "log": "cargo-check.log"
+  },
+  "diff_check": {
+    "cmd": "git --no-pager diff --check",
+    "exit_code": 0,
+    "log": "diff-check.log"
+  },
+  "independent_current": {
+    "cwd": "/private/tmp/skillhub-auth-r1-r2-review-20261219/probe-source",
+    "cmd": "npx vitest run tests/review-ordering.test.tsx",
+    "exit_code": 1,
+    "log": "ordering-probes.log",
+    "failed": 2,
+    "expected_review_reproductions": true
+  },
+  "independent_before": {
+    "cwd": "/private/tmp/skillhub-auth-r1-r2-review-20261219/baseline-source",
+    "cmd": "npx vitest run tests/review-ordering.test.tsx",
+    "exit_code": 0,
+    "log": "baseline-ordering-probes.log",
+    "passed": 2
+  }
+}

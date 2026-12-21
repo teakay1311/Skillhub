@@ -1,0 +1,34 @@
+{
+  "harness": "SSR AppProvider with retained refs and recorded effects; real Settings rendering; actual Marketplace useEffect callback invoked only when dependencies changed; native IPC mocked. Not mounted DOM or native UI.",
+  "identical_probe_sha256": "d4c5b39e21f1f953d36d171d86f992cd90cf700b96e3a9eda4d9f3bad7500421",
+  "before": {
+    "passed": 2,
+    "failed": 0,
+    "same_generation": {
+      "read_error": "",
+      "native_reason_visible": true
+    },
+    "catalog": {
+      "initial": 1,
+      "after_readback": 1,
+      "after_page_effect": 1,
+      "dependencies_changed": false
+    }
+  },
+  "current": {
+    "passed": 0,
+    "failed": 2,
+    "same_generation": {
+      "canonical": "reconnect/2",
+      "read_error": "Chưa xác nhận được trạng thái GitHub mới. Có thể tiếp tục dùng danh mục đã lưu.",
+      "native_reason_visible": false
+    },
+    "catalog": {
+      "initial": 1,
+      "after_readback": 1,
+      "after_page_effect": 2,
+      "dependencies_changed": true
+    }
+  },
+  "http_requests_to_github_measured": false
+}

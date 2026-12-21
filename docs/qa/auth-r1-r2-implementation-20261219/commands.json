@@ -1,0 +1,50 @@
+{
+  "frontend_all": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh",
+    "cmd": "npm test",
+    "log": "frontend-all.log",
+    "exit_code": 0
+  },
+  "frontend_build": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh",
+    "cmd": "npm run build",
+    "log": "build-verified.log",
+    "exit_code": 0
+  },
+  "auth": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "cmd": "SKILLHUB_AUTH_FOLLOWUP_EVIDENCE=/private/tmp/skillhub-auth-r1-r2-implementation-20261219 cargo test --locked --lib github_auth -- --nocapture",
+    "log": "auth-verified.log",
+    "exit_code": 0,
+    "native_permissions": true
+  },
+  "runtime": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "cmd": "cargo test --locked --lib github_runtime -- --nocapture",
+    "log": "runtime-verified.log",
+    "exit_code": 0,
+    "native_permissions": true
+  },
+  "rust_check": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "cmd": "cargo check --locked --all-targets",
+    "log": "cargo-check.log",
+    "exit_code": 0
+  },
+  "diff_check": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh",
+    "cmd": "git --no-pager diff --check",
+    "log": "diff-check.log",
+    "exit_code": 0
+  },
+  "r1_red_before": {
+    "cmd": "cargo test --locked --lib followup_review_probe -- --nocapture",
+    "log": "r1-before.log",
+    "exit_code": 101
+  },
+  "r2_red_before": {
+    "cmd": "npm test -- tests/github-followup.test.tsx -t 'R2 readback reconciles'",
+    "log": "r2-before.log",
+    "exit_code": 1
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "baseline_head": "18e2f1e69872782c64e7d5273247141184971b03",
+  "baseline_files": 722,
+  "changed_tracked": [
+    ".gitignore",
+    "docs/privacy.md",
+    "src-tauri/Cargo.lock",
+    "src-tauri/Cargo.toml",
+    "src-tauri/src/commands.rs",
+    "src-tauri/src/core/mod.rs",
+    "src-tauri/src/core/models.rs",
+    "src-tauri/src/lib.rs",
+    "src-tauri/src/services/catalog_ready_tests.rs",
+    "src-tauri/src/services/github_runtime.rs",
+    "src-tauri/src/services/marketplace.rs",
+    "src-tauri/src/services/mod.rs",
+    "src/components/modals/MarketplaceModals.tsx",
+    "src/components/pages/MarketplacePage.tsx",
+    "src/components/pages/SettingsPage.tsx",
+    "src/services/tauri/catalogService.ts",
+    "src/services/tauri/stateBridge.ts",
+    "src/services/tauri/tauriBackend.ts",
+    "src/state/AppContext.tsx",
+    "src/types/models.ts",
+    "tests/catalog-refresh.test.tsx",
+    "tests/state-bridge.test.ts"
+  ],
+  "new_source_docs_tests": [
+    "services/github-oauth/README.md",
+    "services/github-oauth/worker.mjs",
+    "services/github-oauth/worker.test.mjs",
+    "services/github-oauth/wrangler.jsonc",
+    "src-tauri/resources/github-oauth.json",
+    "src-tauri/src/core/github_credentials.rs",
+    "src-tauri/src/services/github_auth.rs",
+    "src/components/pages/GitHubConnectionSettings.tsx",
+    "src/services/tauri/marketplaceConnection.ts",
+    "tests/marketplace-connection.test.ts"
+  ],
+  "unchanged_tracked": 700,
+  "missing": [],
+  "main_tracked_unchanged": true,
+  "real_auth_verified": true,
+  "pending": [],
+  "oauth_registration_configured": true,
+  "worker_secret_configured": true,
+  "exchange_reaches_github_verified_with_fake_code": true,
+  "real_signin_keychain_save_verified": true,
+  "real_keychain_restore_verified": true,
+  "real_local_disconnect_verified": true,
+  "native_ui_after_restart_observed_by_tool": false,
+  "verification_method": "owner actions plus independently checked Keychain metadata, cold process restart, atomic preference rewrite and SQL snapshots",
+  "not_in_scope": [
+    "commit/merge/push/release",
+    "installed app replacement"
+  ],
+  "limitations": [
+    "arm64 debug ad-hoc native QA only",
+    "actual token expiry/remote revocation not forced"
+  ]
+}

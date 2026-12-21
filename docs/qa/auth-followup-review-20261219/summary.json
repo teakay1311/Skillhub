@@ -1,0 +1,53 @@
+{
+  "mode": "delegation",
+  "ocr_version": "open-code-review v1.14.10 (30b06060) darwin/arm64\nbuilt at: 2026-12-09T10:10:00Z\nhttps://github.com/alibaba/open-code-review",
+  "head": "18e2f1e69872782c64e7d5273247141184971b03",
+  "total_files": 13,
+  "reviewed_files": 13,
+  "skipped_files": 0,
+  "coverage_rate": 100,
+  "detected_workspace_entries": 140,
+  "excluded_files": 127,
+  "fresh_preview_matches_reviewed_checklist": true,
+  "source_files_unchanged": 351,
+  "source_files_changed": 0,
+  "confirmed_findings": {
+    "critical": 0,
+    "high": 0,
+    "medium": 2,
+    "low": 0
+  },
+  "baseline_probes": {
+    "passed": 2,
+    "failed": 0
+  },
+  "current_review_probes": {
+    "passed": 0,
+    "failed": 2
+  },
+  "frontend": {
+    "passed": 137,
+    "files": 14
+  },
+  "backend": {
+    "passed": 288,
+    "failed": 0,
+    "ignored": 4,
+    "filtered": 0,
+    "includes_100MiB_case": true
+  },
+  "maintenance_final": {
+    "passed": 8,
+    "failed": 0,
+    "initial_failure_preserved": "maintenance.log"
+  },
+  "worker": {
+    "passed": 5,
+    "failed": 0
+  },
+  "frontend_build": "pass",
+  "cargo_all_targets_check": "pass",
+  "native_ui_smoke_runs": 0,
+  "live_accounts_or_real_keychain_used": false,
+  "plan_page": "page_read_forbidden"
+}

@@ -2536,7 +2536,8 @@ fn backup_rows(conn: &rusqlite::Connection) -> AppResult<Vec<(ConflictBackupDto,
 }
 
 pub fn sync_restore_conflict_backup(db: &Database, backup_id: &str) -> AppResult<String> {
-    let conn = db.conn.lock().unwrap();
+    let mut connection = db.conn.lock().unwrap();
+    let conn = connection.transaction()?;
     let row: Option<(String, Option<String>, String)> = conn
         .query_row(
             "SELECT display_name, package_hash, metadata_snapshot_json FROM conflict_backups WHERE backup_id = ?1 AND store_uuid IN (SELECT store_uuid FROM sync_stores)",
@@ -2551,6 +2552,10 @@ pub fn sync_restore_conflict_backup(db: &Database, backup_id: &str) -> AppResult
     let hash = phash.as_deref().filter(|h|h.len()==64 && h.bytes().all(|b|b.is_ascii_hexdigit())).ok_or_else(||AppError::validation("Bản sao không có gói hợp lệ."))?;
     let inspected = crate::core::cas::inspect_package_dir(&db.cas()?.package_dir(hash),false)?;
     if inspected.package_hash != hash { return Err(AppError::validation("Gói sao lưu sai mã băm.")); }
+    if !inspected.safety_reasons.is_empty() || inspected.validation_error.is_some() {
+        return Err(AppError::security_blocked("Không thể khôi phục", "Gói sao lưu không hợp lệ hoặc có cảnh báo an toàn."));
+    }
+    store_package_metadata_tx(&conn, &inspected)?;
     let slug = inspected.parsed.ok_or_else(||AppError::validation("Không đọc được gói sao lưu."))?.name;
     let desc = snap["description_override"].as_str();
     let src = snap.get("source").filter(|v|!v.is_null()).map(|v|v.to_string());
@@ -2575,6 +2580,7 @@ pub fn sync_restore_conflict_backup(db: &Database, backup_id: &str) -> AppResult
         )
         .unwrap_or_default();
     Database::upsert_skill_fts(&conn, &new_uuid, &restored_name, desc.unwrap_or(&pkg_desc), &pkg_md, true)?;
+    conn.commit()?;
     Ok(new_uuid)
 }
 

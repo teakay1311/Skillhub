@@ -1,3 +1,4 @@
+import { marketplaceConnection, marketplaceRetryAt } from '../../services/tauri/marketplaceConnection';
 import React, { useEffect, useRef, useState } from 'react';
 import { useApp } from '../../state/AppContext';
 import { mpGet, mpStatus, mpVisible } from '../../services/mock/marketplaceService';
@@ -16,6 +17,8 @@ export const MarketplacePage: React.FC = () => {
     mpAction,
     mpRefresh,
     mpEnsureCatalog,
+    catalogScheduleRevision,
+    getRawState,
     mpFilter,
     mpResetFilter,
     notify,
@@ -23,7 +26,7 @@ export const MarketplacePage: React.FC = () => {
 
   const [discovering,setDiscovering]=useState(false);
   const discoveryEpoch=useRef(0);
-  useEffect(()=>{discoveryEpoch.current++;setDiscovering(false);return()=>{discoveryEpoch.current++;};},[s.backendMeta?.workspaceUuid,s.library,s.mp.q]);
+  useEffect(()=>{discoveryEpoch.current++;setDiscovering(false);return()=>{discoveryEpoch.current++;};},[s.backendMeta?.workspaceUuid,s.library,s.mp.q,s.githubConnection?.generation]);
   const discover=async(page=1,resume=false)=>{
     const epoch=++discoveryEpoch.current;const query=s.mp.q;setDiscovering(true);
     try{
@@ -35,25 +38,45 @@ export const MarketplacePage: React.FC = () => {
         st.mp.discovery=result.entries.map(e=>({key:e.key,entryId:e.entry_id,n:e.name,d:e.description,repo:e.repo,g:e.category,path:e.path,date:e.date,license:e.license,req:e.requirements,rev:e.rev,commitSha:e.commit_sha,md:e.skill_md,files:e.files,risk:e.risk,backendStatus:e.status,statusNote:e.status_note,localSkillUuid:e.local_skill_uuid,packageHash:e.package_hash,contentLoaded:false}));
         st.mp.limit=20;st.mp.selected=null;
       });
-    }catch(error){if(epoch===discoveryEpoch.current)notify(extractErrorMessage(error).message);}
+    }catch(error){if(epoch===discoveryEpoch.current){const info=extractErrorMessage(error);notify(info.message+(info.retryAfterSecs ? ` Có thể thử tìm lại từ ${new Date(Date.now()+info.retryAfterSecs*1000).toLocaleTimeString()}.` : ''));}}
     finally{if(epoch===discoveryEpoch.current)setDiscovering(false);}
   };
   const m = s.mp;
+  const [clock, setClock] = useState(Date.now);
+  const retryAt = marketplaceRetryAt(m.repos) ?? (m.networkError?.retryAt && m.networkError.retryAt > Date.now() ? m.networkError.retryAt : undefined);
+  useEffect(() => {
+    if (!retryAt) return;
+    const timer = window.setTimeout(() => setClock(Date.now()), Math.min(2_147_000_000, Math.max(50, retryAt - Date.now() + 50)));
+    return () => window.clearTimeout(timer);
+  }, [retryAt, clock]);
+  const connection = s.productionMode ? m.networkError ? m.networkError.code === 'RATE_LIMITED' && retryAt ? 'rate' : m.networkError.code === 'GITHUB_OFFLINE' ? 'offline' : 'error' : marketplaceConnection(m.repos) : m.connection;
   const vs = mpVisible(s);
   const selectedSkill = mpGet(s, m.selected);
-  const sourceSchedule = m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}:${r.nextRefreshAt || ''}`).join('|');
+  const sourceSchedule = `${s.githubConnection?.generation ?? 0}:` + m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}:${r.nextRefreshAt || ''}`).join('|');
+  const sourceConfig = m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}`).sort().join('|');
   useEffect(() => {
     if (!s.productionMode) return;
-    mpEnsureCatalog?.();
-    const online = () => mpEnsureCatalog?.();
+    let active = true;
+    const workspace = s.backendMeta?.workspaceUuid, root = s.library;
+    const online = () => {
+      const current = getRawState();
+      if (active && current.backendMeta?.workspaceUuid === workspace && current.library === root) mpEnsureCatalog?.();
+    };
+    online();
     window.addEventListener('online', online);
-    return () => window.removeEventListener('online', online);
-  }, [s.productionMode, s.backendMeta?.workspaceUuid, s.library, sourceSchedule]);
+    return () => { active = false; window.removeEventListener('online', online); };
+  }, [s.productionMode, s.backendMeta?.workspaceUuid, s.library, sourceConfig, catalogScheduleRevision]);
   useEffect(()=>{
     if(!s.productionMode||m.refreshing)return;
     const future=m.repos.filter(r=>r.enabled).map(r=>Date.parse(r.nextRefreshAt||'')).filter(t=>Number.isFinite(t)&&t>Date.now());
-    if(!future.length)return;const timer=window.setTimeout(()=>mpEnsureCatalog?.(),Math.min(2_147_000_000,Math.max(250,Math.min(...future)-Date.now()+50)));
-    return()=>window.clearTimeout(timer);
+    if(!future.length)return;
+    let active = true;
+    const workspace = s.backendMeta?.workspaceUuid, root = s.library, generation = s.githubConnection?.generation ?? 0;
+    const timer=window.setTimeout(()=>{
+      const current = getRawState();
+      if(active && current.backendMeta?.workspaceUuid === workspace && current.library === root && (current.githubConnection?.generation ?? 0) === generation) mpEnsureCatalog?.();
+    },Math.min(2_147_000_000,Math.max(250,Math.min(...future)-Date.now()+50)));
+    return()=>{active=false;window.clearTimeout(timer);};
   },[s.productionMode,s.backendMeta?.workspaceUuid,s.library,sourceSchedule,m.refreshing]);
   useEffect(() => {
     if (!s.productionMode || !m.q.trim() || m.discoveryActive) return;
@@ -70,9 +93,9 @@ export const MarketplacePage: React.FC = () => {
     m.category !== 'Tất cả' || m.status !== 'Tất cả' || m.sort !== 'Mặc định';
 
   const bannerText =
-    m.connection === 'rate'
+    connection === 'rate'
       ? 'Đã chạm giới hạn truy cập GitHub. Hiển thị danh mục đã lưu.'
-      : m.connection === 'error'
+      : connection === 'error'
         ? 'Không thể làm mới danh mục. Hiển thị dữ liệu đã lưu.'
         : 'Không có kết nối. Hiển thị danh mục đã lưu.';
 
@@ -144,13 +167,13 @@ export const MarketplacePage: React.FC = () => {
           </div>
         ) : null}
 
-        {m.connection !== 'ready' ? (
+        {connection !== 'ready' ? (
           <div className="mp-notice" role="status">
             <Icon name="info" />
-            <span>{bannerText}</span>
+            <span>{bannerText}{retryAt ? ` Có thể thử lại từ ${new Date(retryAt).toLocaleTimeString()}.` : ''}</span>
             <Button
               label="Chi tiết"
-              onClick={() => openModal('mpNetwork', { reason: m.connection })}
+              onClick={() => openModal('mpNetwork', { reason: connection })}
             />
           </div>
         ) : null}

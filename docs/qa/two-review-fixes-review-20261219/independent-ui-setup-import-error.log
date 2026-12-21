@@ -1,0 +1,31 @@
+
+> skill-manager@0.1.6 test
+> vitest run
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-two-fixes-review-20261219/ui-probe
+
+
+⎯⎯⎯⎯⎯⎯ Failed Suites 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-r1.test.tsx [ tests/review-r1.test.tsx ]
+Error: Cannot find module '../../src/state/AppContext' imported from '/private/tmp/skillhub-two-fixes-review-20261219/ui-probe/tests/review-r1.test.tsx'
+ ❯ tests/review-r1.test.tsx:6:1
+      4| const hooks=vi.hoisted(()=>({effects:[] as Array<()=>unknown>}));
+      5| vi.mock('react',async original=>{const actual=await original<typeof im…
+      6| import {AppProvider,useApp,type AppActions} from '../../src/state/AppC…
+       | ^
+      7| import {tauriBackend,type AppBootstrapDto} from '../../src/services/ta…
+      8| afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();hooks.effect…
+
+Caused by: Error: Failed to load url ../../src/state/AppContext (resolved id: ../../src/state/AppContext) in /private/tmp/skillhub-two-fixes-review-20261219/ui-probe/tests/review-r1.test.tsx. Does the file exist?
+ ❯ loadAndTransform ../../../../Users/teakay/Downloads/U%CC%9B%CC%81NG%20DU%CC%A3NG%20+%20EXTENSIONS/Skill%20Hub/node_modules/.pnpm/vite@6.4.6_@types+node@22.20.8/node_modules/vite/dist/node/chunks/dep-Cohbwjf9.js:36049:17
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  no tests
+   Start at  17:38:37
+   Duration  212ms (transform 25ms, setup 0ms, collect 0ms, tests 0ms, environment 0ms, prepare 41ms)
+

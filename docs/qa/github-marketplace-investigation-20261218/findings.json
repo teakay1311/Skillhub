@@ -1,0 +1,50 @@
+{
+  "commit": "18e2f1e69872782c64e7d5273247141184971b03",
+  "installed_version": "0.1.6",
+  "scope": "read-only investigation; no production code/config/database writes",
+  "observed_counts": {
+    "total": 646,
+    "live_sources": {
+      "anthropics/skills": 20,
+      "vercel-labs/agent-skills": 9
+    },
+    "bundled_rate_limited_sources": {
+      "openai/plugins": 131,
+      "github/awesome-copilot": 486
+    }
+  },
+  "confirmed_application_findings": [
+    {
+      "id": "GH-01",
+      "severity": "medium",
+      "path": "src/services/tauri/catalogService.ts",
+      "line": 43,
+      "related_path": "src-tauri/src/services/marketplace.rs:373",
+      "problem": "Auto refresh is triggered by any due source but invokes all enabled sources. An already-fresh source costs two additional API requests.",
+      "evidence": "ui-probes-result.json; mixed-due-refresh.log"
+    },
+    {
+      "id": "GH-02",
+      "severity": "low",
+      "path": "src/services/tauri/stateBridge.ts",
+      "line": 317,
+      "related_paths": [
+        "src/services/tauri/tauriBackend.ts:416",
+        "src/components/modals/MarketplaceModals.tsx:494"
+      ],
+      "problem": "UI connection is rate whenever a persisted RATE_LIMITED exists, even after its deadline. Error adapter drops retry_after_secs and modal shows no retry deadline.",
+      "evidence": "ui-probes-result.json; local-catalog-state.json"
+    }
+  ],
+  "not_application_bugs": [
+    "GitHub anonymous primary/IP quota and independent search quota",
+    "GitHub search API 1000-result cap",
+    "646 equals the currently saved four-source catalog, not a hardcoded maximum"
+  ],
+  "unproven": [
+    "Exact upstream HTTP status/body/rate bucket at screenshot time; only RATE_LIMITED metadata persists",
+    "Whether all observed IP quota use originated in this application",
+    "Whether primary reset alone resolves a separate raw-content or secondary limit"
+  ],
+  "tracked_files_unchanged": 722
+}

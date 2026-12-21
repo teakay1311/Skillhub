@@ -1,0 +1,14 @@
+
+> skill-manager@0.1.6 build
+> tsc -b && vite build
+
+vite v6.4.6 building for production...
+transforming...
+✓ 80 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                    0.46 kB │ gzip:   0.29 kB
+dist/assets/index-Dul4JONs.css    16.91 kB │ gzip:   4.07 kB
+dist/assets/webview-DjrAkctU.js   16.91 kB │ gzip:   3.66 kB
+dist/assets/index-DswdFlVI.js    461.31 kB │ gzip: 140.25 kB
+✓ built in 683ms

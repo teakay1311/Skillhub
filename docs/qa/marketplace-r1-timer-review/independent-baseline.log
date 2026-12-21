@@ -1,0 +1,64 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-r1-timer-review/baseline-source
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 fence unknown-to-1 blocks the stale closure
+INDEPENDENT_R1_FENCE {"name":"unknown-to-1","oldN":0,"newN":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 fence 0-to-1 blocks the stale closure
+INDEPENDENT_R1_FENCE {"name":"0-to-1","oldN":0,"newN":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 fence 1-to-2 blocks the stale closure
+INDEPENDENT_R1_FENCE {"name":"1-to-2","oldN":0,"newN":1}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 root rejects callbacks even before effect cleanup
+INDEPENDENT_R1_OWNER {"name":"root","N":0,"readbacks":0}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 workspace rejects callbacks even before effect cleanup
+INDEPENDENT_R1_OWNER {"name":"workspace","N":0,"readbacks":0}
+
+stdout | tests/review-r1-independent.test.tsx > independent R1 unmount rejects callbacks even before effect cleanup
+INDEPENDENT_R1_OWNER {"name":"unmount","N":0,"readbacks":0}
+
+ ❯ tests/review-r1-independent.test.tsx (12 tests | 5 failed) 39ms
+   × independent R1 early preserves a single original timer 13ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+   × independent R1 after-T preserves a single original timer 3ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+   × independent R1 edge preserves a single original timer 3ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+   × independent R1 late-dispatch preserves a single original timer 3ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+   × independent R1 minimum preserves a single original timer 3ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+   ✓ independent R1 fence unknown-to-1 blocks the stale closure 4ms
+   ✓ independent R1 fence 0-to-1 blocks the stale closure 3ms
+   ✓ independent R1 fence 1-to-2 blocks the stale closure 3ms
+   ✓ independent R1 root rejects callbacks even before effect cleanup 1ms
+   ✓ independent R1 workspace rejects callbacks even before effect cleanup 1ms
+   ✓ independent R1 unmount rejects callbacks even before effect cleanup 1ms
+   ✓ independent R1 does not schedule an auth-only immediate refresh after the due job settled 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 5 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-r1-independent.test.tsx > independent R1 early preserves a single original timer
+ FAIL  tests/review-r1-independent.test.tsx > independent R1 after-T preserves a single original timer
+ FAIL  tests/review-r1-independent.test.tsx > independent R1 edge preserves a single original timer
+ FAIL  tests/review-r1-independent.test.tsx > independent R1 late-dispatch preserves a single original timer
+ FAIL  tests/review-r1-independent.test.tsx > independent R1 minimum preserves a single original timer
+AssertionError: expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+ ❯ tests/review-r1-independent.test.tsx:73:35
+     71|   if (name === 'late-dispatch') h.dispatch(id);
+     72|   else {await vi.advanceTimersByTimeAsync(fireAt - recovery - 1); expe…
+     73|   await h.flush(); expect(h.jobs).toHaveBeenCalledTimes(1); expect(h.j…
+       |                                   ^
+     74|   expect(h.scheduled[0].firedAt).toBe(fireAt); await vi.advanceTimersB…
+     75|   console.log('INDEPENDENT_R1', JSON.stringify({name, T, acceptedAt: r…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/5]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  5 failed | 7 passed (12)
+   Start at  10:47:40
+   Duration  523ms (transform 148ms, setup 0ms, collect 203ms, tests 39ms, environment 0ms, prepare 41ms)
+

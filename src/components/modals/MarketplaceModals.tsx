@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
+import { marketplaceRetryAt } from '../../services/tauri/marketplaceConnection';
 import type { MarketplaceSkill, ModalType } from '../../types/models';
 import { MP_CATEGORIES } from '../../data/fixtures';
 import { useApp } from '../../state/AppContext';
@@ -43,6 +44,13 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
     mpRefresh,
   } = useApp();
 
+  const [clock, setClock] = useState(Date.now);
+  const retryAt = marketplaceRetryAt(s.mp.repos) ?? (s.mp.networkError?.retryAt && s.mp.networkError.retryAt > Date.now() ? s.mp.networkError.retryAt : undefined);
+  useEffect(() => {
+    if (m !== 'mpNetwork' || !retryAt) return;
+    const timer = window.setTimeout(() => setClock(Date.now()), Math.min(2_147_000_000, Math.max(50, retryAt - Date.now() + 50)));
+    return () => window.clearTimeout(timer);
+  }, [m, retryAt, clock]);
   const d = s.draft;
   const p: MarketplaceSkill | undefined = d.snapshot ?? mpGet(s, d.key);
 
@@ -180,7 +188,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
                 checked={r.enabled}
                 onChange={() => {
                   if (s.productionMode && r.repoId) {
-                    void runBackend(() => tauriBackend.marketplaceToggleRepo(r.repoId!, !r.enabled));
+                    void runBackend(() => tauriBackend.marketplaceToggleRepo(r.repoId!, !r.enabled), { actionKey: `repo:${r.repoId}` });
                     return;
                   }
                   update((st) => {
@@ -396,6 +404,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
           const repoObj = s.mp.repos.find((r) => r.repo === d.repo);
           if (repoObj?.repoId) {
             void runBackend(() => tauriBackend.marketplaceRemoveRepo(repoObj.repoId!), {
+              actionKey: `repo:${repoObj.repoId}`,
               toast: `Đã xóa kho ${d.repo}.`,
               onSuccess: () => openModal('mpRepos'),
             });
@@ -503,7 +512,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
         <>
           <Para>
             {d.reason === 'rate'
-              ? 'Hãy thử lại khi hết thời gian chờ do GitHub cung cấp.'
+              ? !s.productionMode ? 'Hãy thử lại khi hết thời gian chờ do GitHub cung cấp.' : retryAt ? `GitHub cho phép thử lại từ ${new Date(retryAt).toLocaleString()}. Các nguồn khác và danh mục đã lưu vẫn dùng được.` : 'Thời gian chờ đã hết hoặc chưa được GitHub cung cấp. Có thể thử kiểm tra lại.'
               : 'Danh mục đã lưu vẫn xem được. Thao tác tải cần kết nối GitHub.'}
           </Para>
           <Muted>
@@ -518,6 +527,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
           {cancelBtn}
           <Button
             label={s.productionMode ? 'Thử lại' : 'Thử lại mẫu'}
+            disabled={s.productionMode && !p && s.mp.repos.some(r => r.enabled) && s.mp.repos.filter(r => r.enabled).every(r => r.lastErrorCode === 'RATE_LIMITED' && Date.parse(r.nextRefreshAt || '') > Date.now())}
             className="primary"
             onClick={() => {
               update((st) => {
@@ -569,7 +579,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
   if (m === 'mpUpdate' && p) {
     const v = mpLocal(s, p);
     const dirty = Boolean(v && v.source && (v.source.locallyModified ?? v.md !== v.source.baseMD));
-    const review = d.requiresReview || p.risk === 'review' || ['Chưa đối chiếu', 'Unspecified', ''].includes(p.license);
+    const review = d.requiresReview || p.risk === 'review' || ['Chưa đối chiếu', 'Unspecified', 'NOASSERTION', ''].includes(p.license);
     return {
       title: 'Cập nhật Skill',
       body: (

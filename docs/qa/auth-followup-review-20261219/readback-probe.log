@@ -1,0 +1,38 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/review-auth-readback.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-auth-followup-review-20261219/probe-source
+
+stdout | tests/review-auth-readback.test.tsx > review: CANCELLED catalog readback must reconcile a native reconnect even before its status event arrives
+REVIEW_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"connected","generation":1,"subject":42,"login":"qa-user"},"nativeStatusReads":1,"libraryReadbacks":1}
+
+ ❯ tests/review-auth-readback.test.tsx (1 test | 1 failed) 10ms
+   × review: CANCELLED catalog readback must reconcile a native reconnect even before its status event arrives 10ms
+     → expected 'connected' to be 'reconnect' // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-auth-readback.test.tsx > review: CANCELLED catalog readback must reconcile a native reconnect even before its status event arrives
+AssertionError: expected 'connected' to be 'reconnect' // Object.is equality
+
+Expected: "reconnect"
+Received: "connected"
+
+ ❯ tests/review-auth-readback.test.tsx:24:52
+     22|  await refreshMarketplaceCatalog(ref,()=>app.refreshFromBackend(),()=>…
+     23|  console.log('REVIEW_READBACK',JSON.stringify({native,visible:app.getR…
+     24|  expect(app.getRawState().githubConnection?.state).toBe('reconnect');e…
+       |                                                    ^
+     25| });
+     26| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  20:08:38
+   Duration  470ms (transform 143ms, setup 0ms, collect 190ms, tests 10ms, environment 0ms, prepare 62ms)
+

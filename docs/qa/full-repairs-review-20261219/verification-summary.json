@@ -1,0 +1,24 @@
+{
+  "review_mode": "delegation",
+  "findings_high": 1,
+  "findings_medium": 1,
+  "coverage_reviewable": 43,
+  "reviewed": 43,
+  "skipped": 0,
+  "excluded": 92,
+  "preview_selection_stable": true,
+  "source_hashes_unchanged": 737,
+  "git_diff_check_exit": 0,
+  "frontend": "108 passed",
+  "backend": "281 passed, 4 ignored, 2 filtered",
+  "maintenance": "6 passed serial",
+  "worker": "5 passed",
+  "frontend_build": "passed",
+  "new_probes": {
+    "R1_frontend": "expected failure; no recovery for newer edit after resuming pending discard",
+    "R1_SQL": "pass observational check of actual native semantics; save ok with 0 rows",
+    "R2_maintenance": "expected failure; Rename internally invalidates pinned revision for RepairSlug"
+  },
+  "native_smoke_this_review": false,
+  "production_code_fixed": false
+}

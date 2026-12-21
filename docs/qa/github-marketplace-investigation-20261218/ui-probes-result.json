@@ -1,0 +1,14 @@
+{
+  "expired_rate_metadata": {
+    "next_refresh_at": "2026-12-18T16:54:25.406Z",
+    "ui_connection": "rate",
+    "deadline_has_passed": true
+  },
+  "mixed_fresh_due": {
+    "refresh_result": "updated",
+    "backend_arguments": [
+      []
+    ],
+    "targets": "all enabled sources because no repoId supplied"
+  }
+}

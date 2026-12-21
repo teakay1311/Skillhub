@@ -7,3 +7,5 @@ pub mod ops;
 pub mod validation;
 
 pub mod sync_migration;
+
+pub mod github_credentials;

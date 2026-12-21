@@ -152,7 +152,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
             checked={c.auto}
             onChange={() => {
               if (s.productionMode) {
-                void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }));
+                void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }), { actionKey: 'sync-auto' });
                 return;
               }
               update((st) => {
@@ -1120,6 +1120,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                         disabled={b.availableOffline === false}
                         onClick={() => {
                           void runBackend(() => tauriBackend.syncRestoreConflictBackup(b.key), {
+                            actionKey: `backup:${b.key}`,
                             toast: 'Đã khôi phục bản sao thành Skill mới trong Thư viện.',
                           });
                         }}
@@ -1130,6 +1131,7 @@ export function useCloudModalContent(m: ModalType): ModalContentResult | null {
                         className="ghost danger"
                         onClick={() => {
                           void runBackend(() => tauriBackend.syncDeleteConflictBackup(b.key), {
+                            actionKey: `backup:${b.key}`,
                             toast: 'Đã xóa bản sao xung đột.',
                           });
                         }}

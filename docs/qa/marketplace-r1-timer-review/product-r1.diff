@@ -1,0 +1,15 @@
+--- before/MarketplacePage.tsx
++++ after/MarketplacePage.tsx
+@@ -71,10 +71,10 @@
+     const future=m.repos.filter(r=>r.enabled).map(r=>Date.parse(r.nextRefreshAt||'')).filter(t=>Number.isFinite(t)&&t>Date.now());
+     if(!future.length)return;
+     let active = true;
+-    const workspace = s.backendMeta?.workspaceUuid, root = s.library, generation = s.githubConnection?.generation;
++    const workspace = s.backendMeta?.workspaceUuid, root = s.library, generation = s.githubConnection?.generation ?? 0;
+     const timer=window.setTimeout(()=>{
+       const current = getRawState();
+-      if(active && current.backendMeta?.workspaceUuid === workspace && current.library === root && current.githubConnection?.generation === generation) mpEnsureCatalog?.();
++      if(active && current.backendMeta?.workspaceUuid === workspace && current.library === root && (current.githubConnection?.generation ?? 0) === generation) mpEnsureCatalog?.();
+     },Math.min(2_147_000_000,Math.max(250,Math.min(...future)-Date.now()+50)));
+     return()=>{active=false;window.clearTimeout(timer);};
+   },[s.productionMode,s.backendMeta?.workspaceUuid,s.library,sourceSchedule,m.refreshing]);

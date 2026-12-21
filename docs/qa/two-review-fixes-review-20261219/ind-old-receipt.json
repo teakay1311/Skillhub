@@ -1,0 +1,41 @@
+{
+  "plan": {
+    "version": 1,
+    "root": "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+    "root_identity": "16777231:122803180",
+    "workspace": "2e24ba3c-1219-44e0-8b5b-10207f5d8f0f",
+    "fingerprint": "d8c8ed4c85ce826add97975da7661abf351d09b3d5dc0f7ecf0d3e8f3980e695",
+    "approved_names": {
+      "legacy-a": "Approved A"
+    },
+    "changes": [
+      {
+        "kind": "rename",
+        "uuid": "legacy-a",
+        "before": "Old legacy-a",
+        "after": "Approved A"
+      },
+      {
+        "kind": "repair_slug",
+        "uuid": "legacy-b",
+        "before": "stale-slug",
+        "after": "legacy-b",
+        "hash": "640baaf842ea2ed3a038997340719662d6aaaf0e27997c4ae75c04bfa9ed52c6",
+        "revision": 3
+      },
+      {
+        "kind": "reindex",
+        "uuid": "legacy-a"
+      },
+      {
+        "kind": "reindex",
+        "uuid": "legacy-b"
+      }
+    ],
+    "review": []
+  },
+  "backup": "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-receipt.before.sqlite",
+  "backup_sha256": "74e14f635311e811bcc622a54d3da6794f59bcbede0e4d8bbdfa0d1af302c87e",
+  "after_fingerprint": "1f2f61ce3262abb1bbe52e49bc5a3a4ad8ab9a29e64867d7177babbf8715241b",
+  "status": "prepared"
+}

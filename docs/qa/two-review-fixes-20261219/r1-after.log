@@ -1,0 +1,15 @@
+
+> skill-manager@0.1.6 test
+> vitest run --run tests/discard-lifecycle.test.tsx tests/full-repairs.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ✓ tests/full-repairs.test.tsx (12 tests) 306ms
+ ✓ tests/discard-lifecycle.test.tsx (10 tests) 640ms
+
+ Test Files  2 passed (2)
+      Tests  22 passed (22)
+   Start at  17:18:54
+   Duration  1.16s (transform 324ms, setup 0ms, collect 601ms, tests 946ms, environment 0ms, prepare 103ms)
+

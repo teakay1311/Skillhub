@@ -1,0 +1,13 @@
+{
+  "changed": [
+    "src/components/pages/MarketplacePage.tsx",
+    "src/services/tauri/catalogService.ts",
+    "src/state/AppContext.tsx"
+  ],
+  "added": [
+    "tests/github-marketplace-lifecycle.test.tsx",
+    "tests/github-marketplace-ordering.test.tsx"
+  ],
+  "unchanged_before_files": 348,
+  "native_dependency_schema_worker_changes": []
+}

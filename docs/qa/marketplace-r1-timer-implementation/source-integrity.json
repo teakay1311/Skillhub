@@ -1,0 +1,11 @@
+{
+  "files": 353,
+  "unchanged": 351,
+  "changed": [
+    "src/components/pages/MarketplacePage.tsx",
+    "tests/github-marketplace-lifecycle.test.tsx"
+  ],
+  "added": [],
+  "deleted": [],
+  "changesOutsidePlannedFiles": []
+}

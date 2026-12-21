@@ -1,0 +1,22 @@
+{
+  "probe_sha256": "aab8456c15edad73a90abd0bfecc8d3d24988ea35d60a41288dffc146402a1b4",
+  "identical_probe_both_sources": true,
+  "before_implementation": {
+    "tests": 2,
+    "passed": 2,
+    "exit_code": 0,
+    "refresh_at_deadline": 1,
+    "log": "generation-zero-baseline.log"
+  },
+  "after_implementation": {
+    "tests": 2,
+    "failed": 2,
+    "exit_code": 1,
+    "refresh_at_deadline": 0,
+    "canonical": "anonymous/0",
+    "status_reads_in_provider_probe": 2,
+    "available_repos": 1,
+    "log": "generation-zero-integrated.log"
+  },
+  "harness": "SSR; real Marketplace effect callbacks with dependency comparison/cleanup, fake clock, real AppProvider bootstrap/event and catalogService; only native IPC mocked. Not DOM/native UI/live GitHub."
+}

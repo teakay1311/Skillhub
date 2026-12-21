@@ -349,6 +349,9 @@ pub(crate) fn protection_reason_with_context(conn:&Connection,target:&Path,conte
     Ok(protection_reason_in(view(conn)?.values(),target,context))
 }
 fn protection_reason_in<'a>(records:impl IntoIterator<Item=&'a RootSources>,target:&Path,context:&source_policy::ContextIndex)->Option<String> {
+    if target.canonicalize().is_err() && target.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Some("Đường dẫn chứa .. chưa xác minh được. Hãy chọn lại nguồn.".into());
+    }
     for record in records {
         if record.version != 1
             && (target.parent() == Some(record.root.root_path.as_path())

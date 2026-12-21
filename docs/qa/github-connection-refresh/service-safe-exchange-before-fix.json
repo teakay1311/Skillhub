@@ -1,0 +1,7 @@
+{
+  "http_status": 502,
+  "error": "provider_unavailable",
+  "phase": "redirect_mode",
+  "request_used_fake_code": true,
+  "user_token_received": false
+}

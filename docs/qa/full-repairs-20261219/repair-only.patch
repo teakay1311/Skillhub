@@ -1,0 +1,1676 @@
+--- a/src-tauri/examples/repair_local_data.rs
++++ b/src-tauri/examples/repair_local_data.rs
+@@ -18,6 +18,7 @@
+ #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+ #[serde(tag = "kind", rename_all = "snake_case")]
+ enum Change {
++    RepairSlug { uuid: String, before: String, after: String, hash: String, revision: i64 },
+     Rename {
+         uuid: String,
+         before: String,
+@@ -252,6 +253,15 @@
+         && pkg.safety_reasons.is_empty()
+         && md.as_deref() == Some(&pkg.skill_md_text))
+ }
++// A slug repair trusts immutable package bytes, never a guessed display name.
++fn verified_slug(root: &Path, hash: &str) -> Result<Option<String>> {
++    if hash.len()!=64 || !hash.bytes().all(|b|b.is_ascii_hexdigit()) { return Ok(None); }
++    let dir=root.canonicalize()?.join("packages").join(&hash[..2]).join(hash);
++    if dir.canonicalize().ok().as_ref()!=Some(&dir) { return Ok(None); }
++    let Ok(pkg)=skill_manager_lib::core::cas::inspect_package_dir(&dir,false) else { return Ok(None); };
++    if pkg.package_hash!=hash || pkg.validation_error.is_some() || !pkg.safety_reasons.is_empty() { return Ok(None); }
++    Ok(pkg.parsed.map(|p|p.name))
++}
+ fn make_plan(root: &Path, conn: &Connection, names: BTreeMap<String, String>) -> Result<Plan> {
+     let (root, root_identity) = root_info(root)?;
+     let workspace = conn.query_row(
+@@ -285,6 +295,13 @@
+         if validate_display_name(&name).is_err() && !names.contains_key(&id) {
+             review.push(format!("Invalid display name: {id}; explicit --name UUID=VALUE required, no suffix inference"));
+         }
++    }
++    let mut slugs=conn.prepare("SELECT s.skill_uuid,s.slug,p.slug,s.package_hash,s.revision FROM skills s JOIN packages p ON p.package_hash=s.package_hash WHERE s.state IN ('active','trash') AND s.slug<>p.slug ORDER BY s.skill_uuid")?;
++    for row in slugs.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?)))? {
++        let (uuid,before,after,hash,revision)=row?;
++        if verified_slug(&root,&hash)?.as_deref()==Some(after.as_str()) {
++            changes.push(Change::RepairSlug{uuid,before,after,hash,revision});
++        } else { review.push(format!("Cannot verify slug/package: {uuid}; retain data and inspect trusted backup")); }
+     }
+     let mut stmt = conn.prepare(
+         "SELECT skill_uuid FROM skills UNION SELECT skill_uuid FROM skills_fts ORDER BY 1",
+@@ -368,6 +385,11 @@
+ fn execute(root: &Path, conn: &Connection, changes: &[Change]) -> Result<()> {
+     for c in changes {
+         match c {
++            Change::RepairSlug {uuid,before,after,hash,revision} => {
++                if verified_slug(root,hash)?.as_deref()!=Some(after.as_str()) { return Err("Package changed; refusing slug repair".into()); }
++                let changed=conn.execute("UPDATE skills SET slug=?2,revision=revision+1,updated_at=?3 WHERE skill_uuid=?1 AND slug=?4 AND package_hash=?5 AND revision=?6 AND state IN ('active','trash')",params![uuid,after,chrono::Utc::now().to_rfc3339(),before,hash,revision])?;
++                if changed!=1 { return Err("Skill changed; refusing slug repair".into()); }
++            }
+             Change::Rename { uuid, after, .. } => {
+                 conn.execute("UPDATE skills SET display_name=?2,revision=revision+1,updated_at=?3 WHERE skill_uuid=?1", params![uuid,after,chrono::Utc::now().to_rfc3339()])?;
+             }
+@@ -392,7 +414,7 @@
+             }
+         }
+     }
+-    if changes.iter().any(|c| matches!(c, Change::Rename { .. })) {
++    if changes.iter().any(|c| matches!(c, Change::Rename { .. } | Change::RepairSlug { .. })) {
+         conn.execute("UPDATE sync_stores SET paused=1,dirty_pending=1", [])?;
+         conn.execute("INSERT INTO app_meta(key,value) VALUES ('sync_dirty_since',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [chrono::Utc::now().timestamp().to_string()])?;
+     }
+@@ -473,6 +495,9 @@
+     }
+     for c in receipt.plan.changes.iter().rev() {
+         match c {
++            Change::RepairSlug {uuid,..} => {
++                tx.execute("UPDATE skills SET (slug,revision,updated_at)=(SELECT slug,revision,updated_at FROM prior.skills WHERE skill_uuid=?1) WHERE skill_uuid=?1",[uuid])?;
++            }
+             Change::Rename { uuid, .. } => {
+                 tx.execute("UPDATE skills SET (display_name,revision,updated_at)=(SELECT display_name,revision,updated_at FROM prior.skills WHERE skill_uuid=?1) WHERE skill_uuid=?1",[uuid])?;
+             }
+@@ -499,7 +524,7 @@
+         .plan
+         .changes
+         .iter()
+-        .any(|c| matches!(c, Change::Rename { .. }))
++        .any(|c| matches!(c, Change::Rename { .. } | Change::RepairSlug { .. }))
+     {
+         tx.execute("DELETE FROM sync_stores", [])?;
+         tx.execute(
+@@ -593,6 +618,31 @@
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn repair_ag01_slug_plan_is_verified_atomic_and_reversible_without_touching_package() {
++        let (t,root)=fixture();
++        let db=Database::open(&root).unwrap();
++        let source=t.path().join("package");fs::create_dir(&source).unwrap();
++        fs::write(source.join("SKILL.md"),"---\nname: correct-slug\ndescription: Original description\n---\n\nOriginal bytes\n").unwrap();
++        let pkg=db.cas().unwrap().store_package(&source,false).unwrap();
++        {let conn=db.conn.lock().unwrap();
++        skill_manager_lib::services::library::store_package_metadata_tx(&conn,&pkg).unwrap();
++        conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES ('slug-qa','Keep label','Keep override',?1,'old-slug',?2,3,'active',?3,?3)",params![skill_manager_lib::core::models::UNGROUPED_UUID,pkg.package_hash,chrono::Utc::now().to_rfc3339()]).unwrap();}
++        let package_file=db.cas().unwrap().package_dir(&pkg.package_hash).join("SKILL.md");let bytes=fs::read(&package_file).unwrap();drop(db);
++        let conn=connection(&root,false).unwrap();let plan=make_plan(&root,&conn,BTreeMap::new()).unwrap();drop(conn);
++        assert!(plan.changes.iter().any(|c|matches!(c,Change::RepairSlug{uuid,after,..} if uuid=="slug-qa" && after=="correct-slug")));
++        assert_eq!(connection(&root,false).unwrap().query_row("SELECT slug FROM skills WHERE skill_uuid='slug-qa'",[],|r|r.get::<_,String>(0)).unwrap(),"old-slug");
++        let out=t.path().join("slug-receipt.json");apply(&root,&plan,&out).unwrap();let receipt:Receipt=read_json(&out).unwrap();
++        let conn=connection(&root,false).unwrap();
++        let row:(String,String,String,i64)=conn.query_row("SELECT slug,display_name,description_override,revision FROM skills WHERE skill_uuid='slug-qa'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
++        assert_eq!(row,("correct-slug".into(),"Keep label".into(),"Keep override".into(),4));
++        assert!(!make_plan(&root,&conn,BTreeMap::new()).unwrap().changes.iter().any(|c|matches!(c,Change::RepairSlug{..})));drop(conn);
++        assert!(apply(&root,&plan,&t.path().join("repeat.json")).is_err());
++        assert_eq!(fs::read(&package_file).unwrap(),bytes);
++        rollback(&root,&receipt).unwrap();assert_eq!(connection(&root,false).unwrap().query_row("SELECT slug FROM skills WHERE skill_uuid='slug-qa'",[],|r|r.get::<_,String>(0)).unwrap(),"old-slug");
++        let conn=connection(&root,true).unwrap();conn.execute("UPDATE skills SET revision=revision+1 WHERE skill_uuid='slug-qa'",[]).unwrap();drop(conn);
++        assert!(apply(&root,&plan,&t.path().join("stale.json")).is_err());
++    }
+     fn fixture() -> (tempfile::TempDir, PathBuf) {
+         let mut t = if let Ok(dir) = std::env::var("SKILLHUB_REPAIR_EVIDENCE") {
+             fs::create_dir_all(&dir).unwrap();
+@@ -775,7 +825,7 @@
+         assert!(!audit
+             .changes
+             .iter()
+-            .any(|c| matches!(c, Change::Rename { .. })));
++            .any(|c| matches!(c, Change::Rename { .. } | Change::RepairSlug { .. })));
+         assert!(audit.review.iter().any(|s| s.contains("explicit --name")));
+         let names = BTreeMap::from([("draft".into(), "Tên đã duyệt (bản nháp)".into())]);
+         let plan = make_plan(&root, &conn, names).unwrap();
+--- a/src-tauri/examples/seed_repair_smoke.rs
++++ b/src-tauri/examples/seed_repair_smoke.rs
+@@ -0,0 +1,22 @@
++//! Small, explicitly isolated native smoke fixture. No network or real Agent roots.
++use skill_manager_lib::{core::{db::Database,models::UNGROUPED_UUID},services::{agents,transfer}};
++use std::{fs,path::PathBuf};
++fn main()->Result<(),Box<dyn std::error::Error>> {
++ let base=PathBuf::from(std::env::args().nth(1).ok_or("Explicit QA root required")?);
++ if !base.is_absolute() || base.exists() || !base.file_name().unwrap().to_string_lossy().starts_with("Skillhub-QA-system-") {return Err("Fresh isolated QA root required".into());}
++ let db=Database::open(&base.join("library"))?;
++ fs::create_dir_all(base.join("empty"))?;
++ db.conn.lock().unwrap().execute("UPDATE agents SET adapter_key='qa:'||agent_uuid,global_root=?1",[base.join("empty").to_string_lossy().as_ref()])?;
++ db.conn.lock().unwrap().execute("UPDATE catalog_repos SET enabled=0",[])?;
++ db.set_meta("watch_enabled","0")?;
++ fs::create_dir_all(base.join("agent"))?;
++ agents::agent_save(&db,agents::AgentSaveInput{agent_uuid:None,display_name:"QA Agent".into(),global_root:base.join("agent").to_string_lossy().into_owned(),supports_project:false,project_subdir:None})?;
++ for name in ["qa-edit-skill","qa-other-skill"] {
++  let source=base.join("source").join(name);fs::create_dir_all(&source)?;
++  fs::write(source.join("SKILL.md"),format!("---\nname: {name}\ndescription: Native repair smoke\n---\n\nOriginal QA body\n"))?;
++  let preview=transfer::import_inspect(&db,&[source.to_string_lossy().into_owned()])?;
++  transfer::import_commit(&db,&preview.staging_id,UNGROUPED_UUID,&preview.candidates,&[transfer::ImportDecisionInput{candidate_id:preview.candidates[0].candidate_id.clone(),action:"import".into()}])?;
++ }
++ println!("{}",base.join("library").canonicalize()?.display());
++ Ok(())
++}
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -614,8 +614,9 @@
+ }
+ 
+ #[tauri::command]
+-pub fn editor_discard_draft(state: State<'_, AppBackendState>, skill_uuid: String) -> AppResult<()> {
+-    let _dataset = state.dataset_read()?;
++pub fn editor_discard_draft(state: State<'_, AppBackendState>, skill_uuid: String, workspace_uuid: Option<String>) -> AppResult<()> {
++    let _dataset = state.dataset_read()?;
++    if workspace_uuid.is_some() && state.db.get_meta("workspace_uuid")? != workspace_uuid { return Err(AppError::cancelled()); }
+     svc_editor_discard_draft(&state.db, &skill_uuid)
+ }
+ 
+--- a/src-tauri/src/core/fs_atomic.rs
++++ b/src-tauri/src/core/fs_atomic.rs
+@@ -84,14 +84,14 @@
+     let mut cur = path.to_path_buf();
+     let mut tail = Vec::new();
+     while !cur.exists() {
+-        if let Some(name) = cur.file_name() {
+-            tail.push(name.to_os_string());
+-        } else {
+-            break;
+-        }
+-        if !cur.pop() {
+-            break;
+-        }
++        // Preserve unresolved ParentDir rather than stopping early or guessing through a future symlink.
++        match cur.components().next_back() {
++            Some(Component::Normal(name)) => tail.push(name.to_os_string()),
++            Some(Component::ParentDir) => tail.push("..".into()),
++            Some(Component::CurDir) => tail.push(".".into()),
++            _ => break,
++        }
++        if !cur.pop() { break; }
+     }
+     let mut base = fs::canonicalize(&cur).unwrap_or(cur);
+     for seg in tail.into_iter().rev() {
+@@ -125,7 +125,32 @@
+     }
+     let canon_root = canonicalize_best_effort(authorized_root);
+     let canon_target = canonicalize_best_effort(target);
+-    !canon_target.starts_with(&canon_root)
++    canon_target.components().any(|c| matches!(c, Component::ParentDir))
++        || !canon_target.starts_with(&canon_root)
++}
++
++#[cfg(test)]
++mod repair_path_tests {
++    use super::*;
++    #[test]
++    fn repair_ag05_unresolved_parent_is_denied_without_changing_existing_symlink_semantics() {
++        let dir=tempfile::tempdir().unwrap();
++        let root=dir.path().canonicalize().unwrap().join("authorized");fs::create_dir(&root).unwrap();
++        let outside=dir.path().join("outside");fs::create_dir(&outside).unwrap();
++        let unresolved=root.join("missing/../../outside/file");
++        assert!(is_symlink_or_escapes_root(&unresolved,&root));
++        assert!(canonicalize_best_effort(&unresolved).components().any(|c|matches!(c,Component::ParentDir)));
++        let db=crate::core::db::Database::open(&dir.path().join("library")).unwrap();
++        let conn=db.conn.lock().unwrap();
++        let context=crate::services::source_registry::projection_context(&conn,&[]).unwrap();
++        assert!(context.protects(&unresolved));
++        assert!(crate::services::source_registry::protection_reason_with_context(&conn,&unresolved,&context.namespace).unwrap().is_some());
++        assert!(!is_symlink_or_escapes_root(&root.join("new/file"),&root));
++        std::os::unix::fs::symlink(&outside,root.join("alias")).unwrap();
++        let path=root.join("alias/..");
++        assert_eq!(canonicalize_best_effort(&path),fs::canonicalize(path).unwrap());
++        assert!(is_symlink_or_escapes_root(&root.join("alias"),&root));
++    }
+ }
+ 
+ /// Ensures at least `required_bytes + DISK_HEADROOM_BYTES` (256 MiB) are available on target volume (§16.1).
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -10,7 +10,7 @@
+ use crate::core::db::Database;
+ 
+ fn validate_qa_storage(identifier:&str,configured:Option<&std::path::Path>,root:&std::path::Path)->Result<(),std::io::Error>{
+-    if identifier!="com.skillhub.system-consistency.qa"{return Ok(());}
++    if identifier!="com.skillhub.system-consistency.qa" && !identifier.starts_with("com.skillhub.system-consistency.qa."){return Ok(());}
+     let valid=configured.is_some_and(|p|p.is_absolute()&&p==root&&p.canonicalize().ok().as_deref()==Some(p)&&p.parent().and_then(|p|p.file_name()).is_some_and(|n|n.to_string_lossy().starts_with("Skillhub-QA-system-")));
+     if valid{Ok(())}else{Err(std::io::Error::other("QA app requires an explicit isolated SKILL_MANAGER_DATA_DIR; default library is blocked"))}
+ }
+@@ -173,6 +173,10 @@
+             let auth_path = app.path().app_local_data_dir()?.join("github-connection.state");
+             let auth_namespace = app.config().identifier.clone();
+             // Keychain restore never blocks bootstrap and is forbidden from showing UI.
++            let auth_events=app.handle().clone();
++            crate::services::github_auth::set_status_callback(Arc::new(move |status| {
++                let _=auth_events.emit("github-connection-changed",status);
++            }));
+             let auth_app=app.handle().clone();
+             tauri::async_runtime::spawn_blocking(move || {
+                 crate::services::github_auth::initialize(auth_path, auth_namespace);
+--- a/src-tauri/src/services/catalog_ready_tests.rs
++++ b/src-tauri/src/services/catalog_ready_tests.rs
+@@ -309,6 +309,57 @@
+     hold_commit: Arc<AtomicBool>,
+     entered: Arc<Notify>,
+     release: Arc<Notify>,
++}
++
++fn repair_seed_skill(db: &Database, slug: &str) -> (String, String) {
++    let stage = tempfile::tempdir().unwrap();
++    std::fs::write(stage.path().join("SKILL.md"), format!("---\nname: {slug}\ndescription: Original description\n---\n\nOriginal body\n")).unwrap();
++    let stored = db.cas().unwrap().store_package(stage.path(), false).unwrap();
++    let uuid = uuid::Uuid::new_v4().to_string();
++    let conn = db.conn.lock().unwrap();
++    crate::services::library::store_package_metadata_tx(&conn, &stored).unwrap();
++    conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES (?1,'My label','My override',?2,?3,?4,1,'active','2026-12-19T00:00:00Z','2026-12-19T00:00:00Z')",params![uuid,crate::core::models::UNGROUPED_UUID,slug,stored.package_hash]).unwrap();
++    (uuid, stored.package_hash)
++}
++
++fn repair_download_request() -> MarketplaceDownloadRequest {
++    MarketplaceDownloadRequest { repo:"qa/catalog".into(),path:"skills/catalog-qa".into(),commit_sha:"1".repeat(40),files:vec!["SKILL.md".into()],license:"MIT".into(),requirements:String::new(),group_uuid:None,accept_review_risk:false,conflict_action:None,git_ref:Some("main".into()),target_skill_uuid:None }
++}
++
++#[tokio::test]
++async fn repair_ag01_replace_renamed_package_preserves_identity_and_backup_restore() {
++    let dir=tempfile::tempdir().unwrap(); let db=Database::open(&dir.path().join("library")).unwrap();
++    let (id,old_hash)=repair_seed_skill(&db,"old-slug"); let server=server().await;
++    let mut req=repair_download_request();req.target_skill_uuid=Some(id.clone());req.conflict_action=Some("replace".into());
++    let skill=marketplace_download(&db,req,Some(server.config)).await.unwrap();
++    assert_eq!(skill.skill_uuid,id);assert_ne!(skill.package_hash,old_hash);
++    let conn=db.conn.lock().unwrap();
++    let row:(String,String,String)=conn.query_row("SELECT slug,display_name,description_override FROM skills WHERE skill_uuid=?1",[&id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
++    assert_eq!(row,("catalog-qa".into(),"My label".into(),"My override".into()));drop(conn);
++    let (zip,_)=crate::services::transfer::create_local_backup(&db,&dir.path().join("exports").to_string_lossy(),"ag01").unwrap();
++    let other=Database::open(&dir.path().join("restored")).unwrap();
++    crate::services::transfer::restore_local_backup(&other,&zip.to_string_lossy(),"merge").unwrap();
++    integrity(&db);integrity(&other);
++}
++
++#[tokio::test]
++async fn repair_ag02_deleted_group_is_validation_and_does_not_publish() {
++    let dir=tempfile::tempdir().unwrap();let db=Database::open(&dir.path().join("library")).unwrap();let server=server().await;
++    db.conn.lock().unwrap().execute("INSERT INTO groups(group_uuid,name,normalized_name,sort_order,is_system,revision,updated_at,deleted_at) VALUES ('deleted-qa','Deleted','deleted',1,0,1,'2026-12-19T00:00:00Z','2026-12-19T00:00:00Z')",[]).unwrap();
++    let mut req=repair_download_request();req.group_uuid=Some("deleted-qa".into());
++    let result=marketplace_download(&db,req,Some(server.config)).await;
++    assert!(result.is_err(),"must not publish into a deleted group");
++    assert_eq!(db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM skills",[],|r|r.get::<_,i64>(0)).unwrap(),0);integrity(&db);
++}
++
++#[tokio::test]
++async fn repair_ag03_slug_collision_replace_has_verified_backup() {
++    let dir=tempfile::tempdir().unwrap();let db=Database::open(&dir.path().join("library")).unwrap();
++    let (id,_)=repair_seed_skill(&db,"catalog-qa");let server=server().await;
++    let mut req=repair_download_request();req.conflict_action=Some("replace".into());
++    let result=marketplace_download(&db,req,Some(server.config)).await.unwrap();assert_eq!(result.skill_uuid,id);
++    let count=db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM local_backups",[],|r|r.get::<_,i64>(0)).unwrap();
++    assert_eq!(count,1,"collision replacement must preserve one old backup");integrity(&db);
+ }
+ 
+ async fn server() -> Server {
+--- a/src-tauri/src/services/cloud_sync.rs
++++ b/src-tauri/src/services/cloud_sync.rs
+@@ -2536,7 +2536,8 @@
+ }
+ 
+ pub fn sync_restore_conflict_backup(db: &Database, backup_id: &str) -> AppResult<String> {
+-    let conn = db.conn.lock().unwrap();
++    let mut connection = db.conn.lock().unwrap();
++    let conn = connection.transaction()?;
+     let row: Option<(String, Option<String>, String)> = conn
+         .query_row(
+             "SELECT display_name, package_hash, metadata_snapshot_json FROM conflict_backups WHERE backup_id = ?1 AND store_uuid IN (SELECT store_uuid FROM sync_stores)",
+@@ -2551,6 +2552,10 @@
+     let hash = phash.as_deref().filter(|h|h.len()==64 && h.bytes().all(|b|b.is_ascii_hexdigit())).ok_or_else(||AppError::validation("Bản sao không có gói hợp lệ."))?;
+     let inspected = crate::core::cas::inspect_package_dir(&db.cas()?.package_dir(hash),false)?;
+     if inspected.package_hash != hash { return Err(AppError::validation("Gói sao lưu sai mã băm.")); }
++    if !inspected.safety_reasons.is_empty() || inspected.validation_error.is_some() {
++        return Err(AppError::security_blocked("Không thể khôi phục", "Gói sao lưu không hợp lệ hoặc có cảnh báo an toàn."));
++    }
++    store_package_metadata_tx(&conn, &inspected)?;
+     let slug = inspected.parsed.ok_or_else(||AppError::validation("Không đọc được gói sao lưu."))?.name;
+     let desc = snap["description_override"].as_str();
+     let src = snap.get("source").filter(|v|!v.is_null()).map(|v|v.to_string());
+@@ -2575,6 +2580,7 @@
+         )
+         .unwrap_or_default();
+     Database::upsert_skill_fts(&conn, &new_uuid, &restored_name, desc.unwrap_or(&pkg_desc), &pkg_md, true)?;
++    conn.commit()?;
+     Ok(new_uuid)
+ }
+ 
+--- a/src-tauri/src/services/fix_regressions.rs
++++ b/src-tauri/src/services/fix_regressions.rs
+@@ -64,6 +64,60 @@
+ }
+ 
+ #[test]
++fn repair_ag01_scanner_rename_keeps_uuid_and_updates_slug_for_backup() {
++ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let s=import(&db,t.path());
++ let root=t.path().join("agent");copy(&t.path().join("probe-skill"),&root.join("probe-skill"));
++ let agent=qa_agent(&db,&root,"Repair Agent");
++ let first=scan(&db,vec![agent.agent_uuid.clone()]);adopt(&db,&first,"replace");
++ fs::write(root.join("probe-skill/SKILL.md"),"---\nname: renamed-skill\ndescription: New description\n---\n\nNew body\n").unwrap();
++ let current=scan(&db,vec![agent.agent_uuid]);
++ assert_eq!(current.observations[0].matched_skill_uuid.as_deref(),Some(s.skill_uuid.as_str()));
++ let result=adopt(&db,&current,"replace");assert_eq!(result.error_count,0);
++ let actual=library::get_skill_by_uuid(&db,&s.skill_uuid).unwrap();assert_eq!(actual.slug,"renamed-skill");
++ transfer::create_local_backup(&db,&t.path().join("exports").to_string_lossy(),"scanner_rename").unwrap();integrity(&db);
++}
++
++fn repair_conflict(db:&Database,hash:&str) {
++ let conn=db.conn.lock().unwrap();
++ conn.execute("INSERT INTO sync_stores(store_uuid,display_name,dataset_uuid,device_uuid,device_name) VALUES ('repair-store','QA','dataset','device','QA')",[]).unwrap();
++ conn.execute("INSERT INTO conflict_backups(backup_id,store_uuid,dataset_epoch,storage_scope,conflict_id,entity_type,entity_uuid,display_name,package_hash,metadata_snapshot_json,context,created_at) VALUES ('repair-backup','repair-store',1,'local','conflict','skill','old-skill','Restored',?1,'{}','qa','qa')",[hash]).unwrap();
++}
++
++#[test]
++fn repair_low02_oversized_standalone_is_invalid_without_staging_its_body() {
++ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let file=t.path().join("large.md");
++ std::fs::File::create(&file).unwrap().set_len(16*1024*1024).unwrap();
++ let result=transfer::import_inspect(&db,&[file.to_string_lossy().into_owned()]).unwrap();
++ assert_eq!(result.candidates[0].status,"invalid");assert!(result.candidates[0].reason.contains("1 MiB"));assert!(result.candidates[0].staging_dir.is_empty());
++}
++
++#[test]
++fn repair_low04_case_alias_and_missing_child_cannot_overlap_active_sync_store() {
++ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let store=t.path().join("SyncStore");fs::create_dir(&store).unwrap();
++ let conn=db.conn.lock().unwrap();
++ conn.execute("INSERT INTO sync_stores(store_uuid,folder_path,display_name,dataset_uuid,device_uuid,device_name) VALUES ('repair-overlap',?1,'QA','dataset','device','QA')",[store.to_string_lossy().as_ref()]).unwrap();
++ conn.execute("INSERT INTO app_meta(key,value) VALUES ('active_sync_store_uuid','repair-overlap') ON CONFLICT(key) DO UPDATE SET value=excluded.value",[]).unwrap();
++ assert!(folder_store::reject_active_overlap(&conn,&store.join("new-agent")).is_err());
++ let alias=t.path().join("syncstore");
++ if alias.exists() { assert!(folder_store::reject_active_overlap(&conn,&alias.join("new-agent")).is_err());println!("LOW04: case-insensitive alias verified"); }
++ else { println!("LOW04: volume is case-sensitive; distinct spelling is correctly independent");assert!(folder_store::reject_active_overlap(&conn,&alias.join("new-agent")).is_ok()); }
++ assert!(folder_store::reject_active_overlap(&conn,&t.path().join("IndependentAgent")).is_ok());
++}
++
++#[test]
++fn repair_ag06_conflict_restore_rebuilds_missing_package_metadata_and_rolls_back_partial_sql() {
++ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let skill=import(&db,t.path());repair_conflict(&db,&skill.package_hash);
++ {let conn=db.conn.lock().unwrap();conn.execute("DELETE FROM skills WHERE skill_uuid=?1",[&skill.skill_uuid]).unwrap();conn.execute("DELETE FROM packages WHERE package_hash=?1",[&skill.package_hash]).unwrap();}
++ let id=cloud_sync::sync_restore_conflict_backup(&db,"repair-backup").unwrap();
++ assert_eq!(library::get_skill_by_uuid(&db,&id).unwrap().package_hash,skill.package_hash);
++ let before=library::fetch_skills_by_state(&db,"active").unwrap().len();
++ db.conn.lock().unwrap().execute_batch("CREATE TRIGGER repair_fail_restore BEFORE UPDATE OF description_override ON skills BEGIN SELECT RAISE(ABORT,'repair-injected'); END;").unwrap();
++ assert!(cloud_sync::sync_restore_conflict_backup(&db,"repair-backup").is_err());
++ assert_eq!(library::fetch_skills_by_state(&db,"active").unwrap().len(),before);
++ assert_eq!(db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM conflict_backups",[],|r|r.get::<_,i64>(0)).unwrap(),1);integrity(&db);
++}
++
++#[test]
+ fn bug46_deleting_auto_linked_agent_cleans_only_unshared_rows() {
+  for shared in [false,true] {
+  let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let s=import(&db,t.path());
+--- a/src-tauri/src/services/folder_store.rs
++++ b/src-tauri/src/services/folder_store.rs
+@@ -768,7 +768,12 @@
+     if let Some(folder)=folder {
+         let store=crate::core::fs_atomic::canonicalize_best_effort(&crate::core::fs_atomic::expand_user_path(&folder)?);
+         let candidate=crate::core::fs_atomic::canonicalize_best_effort(candidate);
+-        if candidate.starts_with(&store) || store.starts_with(&candidate) {return Err(AppError::validation("Đường dẫn trùng hoặc bao chứa kho iCloud đang liên kết."));}
++        use std::os::unix::fs::MetadataExt;
++        let contains_identity = |parent: &Path, child: &Path| {
++            let Ok(parent) = fs::metadata(parent) else { return false; };
++            child.ancestors().filter_map(|p| fs::metadata(p).ok()).any(|m| m.dev()==parent.dev() && m.ino()==parent.ino())
++        };
++        if candidate.starts_with(&store) || store.starts_with(&candidate) || contains_identity(&store,&candidate) || contains_identity(&candidate,&store) {return Err(AppError::validation("Đường dẫn trùng hoặc bao chứa kho iCloud đang liên kết."));}
+     }
+     Ok(())
+ }
+--- a/src-tauri/src/services/github_auth.rs
++++ b/src-tauri/src/services/github_auth.rs
+@@ -109,6 +109,11 @@
+         ..s.status.clone()
+     }
+ }
++type StatusCallback = Arc<dyn Fn(Status) + Send + Sync>;
++static STATUS_CALLBACK: OnceLock<StatusCallback> = OnceLock::new();
++pub fn set_status_callback(callback: StatusCallback) { let _ = STATUS_CALLBACK.set(callback); }
++fn publish_status() { if let Some(callback) = STATUS_CALLBACK.get() { callback(status()); } }
++
+ pub fn initialize(path: PathBuf, namespace: String) {
+     if STORE
+         .set((path, format!("{namespace}.github-public-marketplace")))
+@@ -215,6 +220,8 @@
+         s.status.message = Some("GitHub đã từ chối token. Hãy kết nối lại.".into());
+         let _ = preference(false);
+     }
++    drop(s);
++    publish_status();
+     unavailable()
+ }
+ pub fn cancel() {
+@@ -396,7 +403,8 @@
+     let (_, service) = STORE.get().ok_or_else(unavailable)?;
+     github_credentials::save(service, &serde_json::to_vec(tokens)?)
+ }
+-pub async fn authorization(epoch: &Lease) -> AppResult<Option<String>> {
++pub fn authorization(epoch: &Lease) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<Option<String>>> + Send + '_>> {
++    Box::pin(async move {
+     epoch.check()?;
+     let old = session().read().unwrap().tokens.clone();
+     let Some(old) = old else {
+@@ -408,6 +416,13 @@
+     {
+         return Ok(Some(old.access_token));
+     }
++    // Rotation owns its lifetime; dataset cancellation only drops the JoinHandle.
++    let epoch = epoch.clone();
++    tokio::spawn(async move { refresh_authorization(epoch).await }).await
++        .map_err(|_| transport_error())?
++    })
++}
++async fn refresh_authorization(epoch: Lease) -> AppResult<Option<String>> {
+     let _refresh = EXCLUSIVE.lock().await;
+     epoch.check()?;
+     let old = session()
+@@ -432,7 +447,7 @@
+         let refresh = old.refresh_token.as_ref().ok_or_else(unavailable)?;
+         preference(false)?;
+         let value = post("refresh", serde_json::json!({"refresh_token":refresh})).await?;
+-        let next = validate_token(value, Some(old.subject), epoch).await?;
++        let next = validate_token(value, Some(old.subject), &epoch).await?;
+         let mut s = session().write().unwrap();
+         if s.generation != epoch.generation {
+             return Err(AppError::cancelled());
+@@ -456,6 +471,7 @@
+             let _ = preference(false);
+         }
+     }
++    if result.is_err() { publish_status(); }
+     result
+ }
+ 
+@@ -948,3 +964,7 @@
+         println!("AUTH_QA: PKCE callback, exact-host header isolation, single-flight rotation, restore, Keychain-save failure, local disconnect/delete failure, stale-generation fence and secret-free status/storage passed");
+     }
+ }
++
++#[cfg(test)]
++#[path = "review_auth_probes.rs"]
++pub(crate) mod review_probes;
+--- a/src-tauri/src/services/github_runtime.rs
++++ b/src-tauri/src/services/github_runtime.rs
+@@ -69,7 +69,10 @@
+     pub fn get(&self, url: impl AsRef<str>) -> Request {
+         let parsed = url::Url::parse(url.as_ref()).ok();
+         Request {
+-            request: runtime().unwrap().client.get(url.as_ref()),
++            request: runtime().unwrap().client.get({
++                #[cfg(test)] { review_destination(url.as_ref()) }
++                #[cfg(not(test))] { url.as_ref().to_owned() }
++            }),
+             url: parsed,
+             background: self.background,
+             auth: self.auth.clone(),
+@@ -189,6 +192,7 @@
+                     .map_err(|_| AppError::cancelled())?,
+             );
+             check_quota()?;
++            self.auth.check()?;
+             if cfg!(test) && std::env::var_os("SKILLHUB_QA_HTTP_TRACE").is_some() {
+                 eprintln!("QA_HTTP request {}", url);
+             }
+@@ -616,3 +620,17 @@
+         assert_eq!(calls.load(Ordering::SeqCst), 2);
+     }
+ }
++
++#[cfg(test)]
++static REVIEW_LOOPBACK: OnceLock<String> = OnceLock::new();
++#[cfg(test)]
++fn review_destination(url: &str) -> String {
++    #[cfg(test)]
++    if let Some(base)=REVIEW_LOOPBACK.get() {
++        if let Some(path)=url.strip_prefix("https://api.github.com") { return format!("{base}{path}"); }
++    }
++    url.to_owned()
++}
++#[cfg(test)]
++#[path = "review_runtime_probes.rs"]
++mod review_probes;
+--- a/src-tauri/src/services/marketplace.rs
++++ b/src-tauri/src/services/marketplace.rs
+@@ -559,6 +559,7 @@
+             break;
+         }
+         if let Err(error) = result {
++            if error.code == "GITHUB_RECONNECT" { return Err(error); }
+             let _auth_publication = client.auth.publication()?;
+             if error.code == "CANCELLED" { return Err(error); }
+             if error.code == "RATE_LIMITED" && client.auth.subject != "anonymous" {
+@@ -1121,6 +1122,11 @@
+     download_checked(db, req, cfg, None).await
+ }
+ 
++// Pin the exact target before backup; a later collision cannot redirect replacement.
++fn download_target(conn: &rusqlite::Connection, explicit: Option<&str>, slug: &str) -> AppResult<Option<(String, String, i64)>> {
++    Ok(conn.query_row("SELECT skill_uuid,package_hash,revision FROM skills WHERE state='active' AND ((?1 IS NOT NULL AND skill_uuid=?1) OR (?1 IS NULL AND LOWER(slug)=LOWER(?2))) ORDER BY skill_uuid LIMIT 1", params![explicit,slug], |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional()?)
++}
++
+ async fn download_checked(
+     db: &Database,
+     req: MarketplaceDownloadRequest,
+@@ -1217,11 +1223,19 @@
+         let _ = fs::remove_dir_all(&stage_dir);
+         return Err(AppError::security_blocked("Gói bị chặn","Gói chứa tệp nhạy cảm."));
+     }
+-    if req.target_skill_uuid.is_some() && checked.validation_error.is_none() {
++    let parsed_name = &checked.parsed.as_ref().ok_or_else(|| AppError::validation("SKILL.md không hợp lệ."))?.name;
++    let target_before = download_target(&db.conn.lock().unwrap(), req.target_skill_uuid.as_deref(), parsed_name)?;
++    if req.target_skill_uuid.is_some() && target_before.is_none() {
++        return Err(AppError::validation("Skill không còn active. Hãy mở lại thao tác."));
++    }
++    if req.conflict_action.as_deref() == Some("replace") && target_before.is_some() {
++        if expected_hash.is_some_and(|hash| target_before.as_ref().unwrap().1 != hash) {
++            return Err(AppError::validation("Skill đã thay đổi. Hãy mở lại thao tác."));
++        }
+         let backup_dir = db.root_path().join("backups").join("pre-upstream-update");
+         create_local_backup(db, &backup_dir.to_string_lossy(), "pre_upstream_update")?;
+     }
+-    let _auth_publication = client.auth.publication()?;
++    client.auth.check()?;
+     let stored = cas.store_package(&stage_dir, false)?;
+     let _ = fs::remove_dir_all(&stage_dir);
+ 
+@@ -1252,26 +1266,17 @@
+     let now = Utc::now().to_rfc3339();
+     let target_group = req.group_uuid.unwrap_or_else(|| UNGROUPED_UUID.to_string());
+ 
++    let _auth_publication = client.auth.publication()?;
+     let skill_uuid = {
+         let mut conn = db.conn.lock().unwrap();
+         let tx = conn.transaction()?;
+         store_package_metadata_tx(&tx, &stored)?;
+ 
+-        let existing_target: Option<String> = if let Some(ref explicit_uuid) = req.target_skill_uuid {
+-            tx.query_row(
+-                "SELECT skill_uuid FROM skills WHERE skill_uuid = ?1 AND state = 'active'",
+-                params![explicit_uuid],
+-                |r| r.get(0),
+-            )
+-            .optional()?
+-        } else {
+-            tx.query_row(
+-                "SELECT skill_uuid FROM skills WHERE state = 'active' AND LOWER(slug) = LOWER(?1) LIMIT 1",
+-                params![parsed.name],
+-                |r| r.get(0),
+-            )
+-            .optional()?
+-        };
++        let target_now = download_target(&tx, req.target_skill_uuid.as_deref(), &parsed.name)?;
++        if target_now != target_before {
++            return Err(AppError::validation("Skill đích đã thay đổi trong lúc sao lưu. Hãy mở lại thao tác."));
++        }
++        let existing_target = target_now.map(|target| target.0);
+ 
+         if let Some(hash) = expected_hash {
+             let unchanged = tx.query_row(
+@@ -1285,8 +1290,8 @@
+         let chosen_uuid = match (existing_target, req.conflict_action.as_deref()) {
+             (Some(exist_id), Some("replace")) => {
+                 tx.execute(
+-                    "UPDATE skills SET package_hash = ?1, source_json = ?2, revision = revision + 1, updated_at = ?3 WHERE skill_uuid = ?4",
+-                    params![stored.package_hash, source_json, now, exist_id],
++                    "UPDATE skills SET package_hash = ?1, source_json = ?2, revision = revision + 1, updated_at = ?3, slug = ?5 WHERE skill_uuid = ?4",
++                    params![stored.package_hash, source_json, now, exist_id, parsed.name],
+                 )?;
+                 tx.execute("UPDATE physical_installations SET integrity=CASE WHEN observed_hash=?1 THEN 'same' ELSE 'old' END WHERE owner_skill_uuid=?2 AND presence='present' AND integrity IN ('same','old')", params![stored.package_hash,exist_id])?;
+                 let (name, desc): (String,String) = tx.query_row("SELECT display_name,COALESCE(description_override,?2) FROM skills WHERE skill_uuid=?1",params![exist_id,parsed.description],|r|Ok((r.get(0)?,r.get(1)?)))?;
+@@ -1305,6 +1310,9 @@
+                 ));
+             }
+             (existing_opt, _) => {
++                if !tx.query_row("SELECT EXISTS(SELECT 1 FROM groups WHERE group_uuid=?1 AND deleted_at IS NULL)", [&target_group], |r| r.get::<_, bool>(0))? {
++                    return Err(AppError::validation("Nhóm đã bị xóa hoặc không tồn tại. Hãy chọn nhóm khác."));
++                }
+                 let dname = if existing_opt.is_some() {
+                     format!("{} (GitHub)", parsed.name)
+                 } else {
+--- a/src-tauri/src/services/mod.rs
++++ b/src-tauri/src/services/mod.rs
+@@ -1199,7 +1199,7 @@
+         assert!(migrate(&db).is_err());
+         assert_eq!(fs::read(&temp).unwrap(), b"foreign");
+         fs::remove_file(temp).unwrap();
+-        migrate(&db).unwrap();
++        crate::core::db::retry_storage_busy(|| migrate(&db)).unwrap();
+         assert!(db.conn.lock().unwrap().prepare("SELECT 1 FROM op_journal WHERE operation_uuid=?1 AND staging_path=?2 AND status='needs_review' AND ended_at IS NOT NULL").unwrap().exists([id.as_str(),path.to_str().unwrap()]).unwrap());
+     }
+ 
+--- a/src-tauri/src/services/review_auth_probes.rs
++++ b/src-tauri/src/services/review_auth_probes.rs
+@@ -0,0 +1,92 @@
++// Review-only probes. This file exists only in a disposable source copy.
++use super::*;
++use std::sync::atomic::{AtomicUsize, Ordering};
++
++pub(crate) fn seed_review_session(path: std::path::PathBuf, expired: bool) {
++    initialize(path, "com.skillhub.disposable-review".into());
++    let tokens = Tokens {
++        access_token: "REVIEW-FAKE-ACCESS".into(),
++        refresh_token: Some("REVIEW-FAKE-OLD-REFRESH".into()),
++        expires_at: if expired { Some(0) } else { None },
++        refresh_expires_at: None,
++        subject: 42,
++        login: "review-fake-user".into(),
++    };
++    persist_tokens(&tokens).unwrap();
++    preference(true).unwrap();
++    install(&mut session().write().unwrap(), tokens);
++}
++
++pub(crate) fn isolated(name: &str) -> bool {
++    if std::env::var_os("SKILLHUB_AUTH_QA_CHILD").is_some() { return false; }
++    let output=std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact",name,"--nocapture"]).env("SKILLHUB_AUTH_QA_CHILD","1").output().unwrap();
++    assert!(output.status.success(),"{}\n{}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));
++    print!("{}",String::from_utf8_lossy(&output.stdout));true
++}
++
++#[tokio::test]
++async fn cancelled_rotation_must_not_retry_old_refresh() {
++    if isolated("services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh") { return; }
++    assert!(std::env::var_os("SKILLHUB_AUTH_QA_CHILD").is_some());
++    let dir = tempfile::tempdir().unwrap();
++    let pref = dir.path().join("auth.state");
++    seed_review_session(pref.clone(), true);
++    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++    QA_ENDPOINT.set(format!("http://{}", listener.local_addr().unwrap())).unwrap();
++    let started = Arc::new(Notify::new());
++    let count = Arc::new(AtomicUsize::new(0));
++    let release = Arc::new(Notify::new());
++    let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
++    let (ready, calls, bodies) = (started.clone(), count.clone(), seen.clone());
++    let server_release = release.clone();
++    let server = tokio::spawn(async move {
++        loop {
++            let (mut stream, _) = listener.accept().await.unwrap();
++            let (ready, calls, bodies) = (ready.clone(), calls.clone(), bodies.clone());
++            let release = server_release.clone();
++            tokio::spawn(async move {
++                let mut data = vec![];
++                let mut buf = [0u8; 8192];
++                let end = loop {
++                    let n = stream.read(&mut buf).await.unwrap();
++                    if n == 0 { return; }
++                    data.extend_from_slice(&buf[..n]);
++                    if let Some(i) = data.windows(4).position(|w| w == b"\r\n\r\n") { break i + 4; }
++                };
++                let header = String::from_utf8_lossy(&data[..end]).to_string();
++                let length = header.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").and_then(|v|v.trim().parse::<usize>().ok())).unwrap_or(0);
++                while data.len() < end + length {
++                    let n = stream.read(&mut buf).await.unwrap();
++                    if n == 0 { return; }
++                    data.extend_from_slice(&buf[..n]);
++                }
++                let body = if header.starts_with("POST /refresh ") {
++                    bodies.lock().unwrap().push(String::from_utf8_lossy(&data[end..]).to_string());
++                    if calls.fetch_add(1, Ordering::SeqCst) == 0 {
++                        // Remote rotation has consumed the old token; its reply is still pending.
++                        ready.notify_one();
++                        release.notified().await;
++                    }
++                    serde_json::json!({"access_token":"REVIEW-FAKE-NEW-ACCESS","refresh_token":"REVIEW-FAKE-NEW-REFRESH","token_type":"bearer","scope":"","expires_in":3600})
++                } else { serde_json::json!({"id":42,"login":"review-fake-user"}) };
++                let text = body.to_string();
++                let _=stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",text.len()).as_bytes()).await;
++            });
++        }
++    });
++    let ops = Arc::new(crate::core::ops::OperationManager::new());
++    let (work_ops, epoch) = (ops.clone(), lease());
++    let task = tokio::spawn(async move { work_ops.cloud_scope(authorization(&epoch)).await });
++    tokio::time::timeout(std::time::Duration::from_secs(5), started.notified()).await.unwrap();
++    ops.invalidate_cloud();
++    assert_eq!(task.await.unwrap().unwrap_err().code,"CANCELLED");
++    assert_eq!(std::fs::read(&pref).unwrap(), b"disabled");
++    let state_after_cancel = status().state;
++    release.notify_one();
++    let retried = authorization(&lease()).await;
++    let bodies = seen.lock().unwrap();
++    let reused = bodies.len() == 2 && bodies[0] == bodies[1];
++    println!("REVIEW_ROTATION: state_after_cancel={state_after_cancel}; refresh_posts={}; old_refresh_reused={reused}; next_request_succeeded={}",count.load(Ordering::SeqCst),retried.is_ok());
++    server.abort();
++    assert_eq!(count.load(Ordering::SeqCst),1,"cancelled ambiguous rotation must not resubmit the old refresh token");
++}
+--- a/src-tauri/src/services/review_runtime_probes.rs
++++ b/src-tauri/src/services/review_runtime_probes.rs
+@@ -0,0 +1,60 @@
++// Review-only loopback transport adapter; never included in the reviewed implementation.
++use super::*;
++use std::sync::atomic::{AtomicUsize, Ordering};
++use tokio::{net::TcpListener, io::{AsyncReadExt,AsyncWriteExt}};
++
++async fn server(status: u16) -> (String,Arc<AtomicUsize>,Arc<std::sync::atomic::AtomicBool>,tokio::task::JoinHandle<()>) {
++    let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
++    let base=format!("http://{}",listener.local_addr().unwrap());
++    let hits=Arc::new(AtomicUsize::new(0));
++    let old_auth=Arc::new(std::sync::atomic::AtomicBool::new(false));
++    let (count,auth)=(hits.clone(),old_auth.clone());
++    let task=tokio::spawn(async move {
++        while let Ok((mut stream,_))=listener.accept().await {
++            let mut buf=[0u8;8192];let n=stream.read(&mut buf).await.unwrap();
++            let text=String::from_utf8_lossy(&buf[..n]);
++            auth.store(text.contains("Bearer REVIEW-FAKE-ACCESS"),Ordering::SeqCst);
++            count.fetch_add(1,Ordering::SeqCst);
++            let body="{}";
++            let _=stream.write_all(format!("HTTP/1.1 {status} QA\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await;
++        }
++    });
++    (base,hits,old_auth,task)
++}
++
++#[tokio::test]
++async fn revoked_session_must_surface_reconnect_not_silent_cancel() {
++    if crate::services::github_auth::review_probes::isolated("services::github_runtime::review_probes::revoked_session_must_surface_reconnect_not_silent_cancel") { return; }
++    assert!(std::env::var_os("SKILLHUB_AUTH_QA_CHILD").is_some());
++    let dir=tempfile::tempdir().unwrap();
++    crate::services::github_auth::review_probes::seed_review_session(dir.path().join("auth.state"),false);
++    let (base,hits,_,task)=server(401).await;
++    REVIEW_LOOPBACK.set(base).unwrap();
++    let db=crate::core::db::Database::open(&dir.path().join("library")).unwrap();
++    let repo=crate::services::marketplace::marketplace_add_repo(&db,"review/catalog").unwrap();
++    let error=crate::services::marketplace::marketplace_refresh_index_mode(&db,Some(&repo.repo_id),None,false).await.unwrap_err();
++    println!("REVIEW_INVALIDATION: http_calls={}; native_error={}; backend_state={}; backend_generation={}",hits.load(Ordering::SeqCst),error.code,crate::services::github_auth::status().state,crate::services::github_auth::status().generation);
++    task.abort();
++    assert_eq!(error.code,"GITHUB_RECONNECT","401 must not be replaced by a silent cancellation that skips status readback");
++}
++
++#[tokio::test]
++async fn queued_request_must_not_send_after_disconnect() {
++    if crate::services::github_auth::review_probes::isolated("services::github_runtime::review_probes::queued_request_must_not_send_after_disconnect") { return; }
++    assert!(std::env::var_os("SKILLHUB_AUTH_QA_CHILD").is_some());
++    let dir=tempfile::tempdir().unwrap();
++    crate::services::github_auth::review_probes::seed_review_session(dir.path().join("auth.state"),false);
++    let (base,hits,old_auth,task)=server(200).await;
++    REVIEW_LOOPBACK.set(base).unwrap();
++    let permits=runtime().unwrap().api.clone().acquire_many_owned(2).await.unwrap();
++    let pending=client(false).unwrap().get("https://api.github.com/repos/review/catalog").send();
++    tokio::pin!(pending);
++    tokio::select! { biased; _=&mut pending=>panic!("must wait for API permit"), _=tokio::task::yield_now()=>{} }
++    assert_eq!(hits.load(Ordering::SeqCst),0);
++    crate::services::github_auth::disconnect().unwrap();
++    drop(permits);
++    let result=pending.await;
++    println!("REVIEW_QUEUED_LOGOUT: backend_state={}; requests_received_after_logout={}; prior_fake_authorization_received={}; final_error={}",crate::services::github_auth::status().state,hits.load(Ordering::SeqCst),old_auth.load(Ordering::SeqCst),result.err().map(|e|e.code).unwrap_or_default());
++    task.abort();
++    assert_eq!(hits.load(Ordering::SeqCst),0,"queued request must check auth generation again after acquiring permits");
++}
+--- a/src-tauri/src/services/scanner.rs
++++ b/src-tauri/src/services/scanner.rs
+@@ -1579,8 +1579,8 @@
+         let chosen_skill_uuid: String = if item.action == "replace" {
+             if let Some(ref existing_uuid) = obs.matched_skill_uuid {
+                 let changed = tx.execute(
+-                    "UPDATE skills SET package_hash = ?1, revision = revision + 1, updated_at = ?2 WHERE skill_uuid = ?3 AND state='active'",
+-                    params![stored.package_hash, now, existing_uuid],
++                    "UPDATE skills SET package_hash = ?1, revision = revision + 1, updated_at = ?2, slug = ?4 WHERE skill_uuid = ?3 AND state='active'",
++                    params![stored.package_hash, now, existing_uuid, parsed_name],
+                 )?;
+                 if changed != 1 { return Err(AppError::validation("Skill không còn active. Vui lòng quét lại.")); }
+                 tx.execute("UPDATE physical_installations SET integrity=CASE WHEN observed_hash=?1 THEN 'same' ELSE 'old' END WHERE owner_skill_uuid=?2 AND presence='present' AND integrity IN ('same','old')",params![stored.package_hash, existing_uuid])?;
+--- a/src-tauri/src/services/source_policy.rs
++++ b/src-tauri/src/services/source_policy.rs
+@@ -483,6 +483,9 @@
+ }
+ 
+ pub(crate) fn protection_reason(conn: &Connection,key: &str,path: &Path,ownership: &str) -> AppResult<Option<String>> {
++    if path.canonicalize().is_err() && path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
++        return Ok(Some("Đường dẫn chứa .. chưa xác minh được. Hãy chọn lại nguồn.".into()));
++    }
+     let roots=authorized_roots(conn,None,true)?;
+     let context=super::source_registry::context_index(conn,&roots)?;
+     // Old classifications cannot loosen a grant until this root is verified again.
+--- a/src-tauri/src/services/source_registry.rs
++++ b/src-tauri/src/services/source_registry.rs
+@@ -349,6 +349,9 @@
+     Ok(protection_reason_in(view(conn)?.values(),target,context))
+ }
+ fn protection_reason_in<'a>(records:impl IntoIterator<Item=&'a RootSources>,target:&Path,context:&source_policy::ContextIndex)->Option<String> {
++    if target.canonicalize().is_err() && target.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
++        return Some("Đường dẫn chứa .. chưa xác minh được. Hãy chọn lại nguồn.".into());
++    }
+     for record in records {
+         if record.version != 1
+             && (target.parent() == Some(record.root.root_path.as_path())
+--- a/src-tauri/src/services/transfer.rs
++++ b/src-tauri/src/services/transfer.rs
+@@ -66,6 +66,8 @@
+     let mut expected = HashMap::new();
+     let mut source_names = Vec::new();
+     let mut candidates = Vec::new();
++    // Classification is one snapshot; import_commit still rechecks the actual destination.
++    let skills = (fetch_skills_by_state(db, "active")?, fetch_skills_by_state(db, "trash")?);
+ 
+     for (idx, raw) in raw_paths.iter().enumerate() {
+         let path = PathBuf::from(raw);
+@@ -99,7 +101,7 @@
+         if path.is_file() && ext == "zip" {
+             let sub = staging_root.join(format!("zip-{}", idx));
+             match db.archive_file(&path, false).and_then(|file| extract_zip_file(file, &sub)) {
+-                Ok(()) => collect_skill_roots_in_dir(db, &sub, &mut candidates, true, &mut expected)?,
++                Ok(()) => collect_skill_roots_in_dir(db, &sub, &mut candidates, true, &mut expected, &skills)?,
+                 Err(e) => {
+                     candidates.push(ImportCandidateDto {
+                         candidate_id: format!("cand-zip-err-{}", idx),
+@@ -122,16 +124,18 @@
+             }
+         } else if path.is_file() && ext == "md" {
+             // Standalone SKILL.md (§5.1, §16.1, AC64): import only this file, never grab sibling files silently
+-            let raw_text = fs::read_to_string(&path).map_err(|_| {
+-                AppError::validation("Không đọc được nội dung UTF-8 của SKILL.md.")
+-            })?;
+-            match parse_and_validate_skill_md(&raw_text) {
++            let mut bytes = Vec::new();
++            fs::File::open(&path)?.take(crate::core::models::MAX_SKILL_MD_BYTES + 1).read_to_end(&mut bytes)?;
++            let oversized = bytes.len() as u64 > crate::core::models::MAX_SKILL_MD_BYTES;
++            let raw_text = if oversized { String::new() } else { String::from_utf8(bytes).map_err(|_| AppError::validation("Không đọc được nội dung UTF-8 của SKILL.md."))? };
++            let parsed = if oversized { Err(AppError::validation("SKILL.md vượt giới hạn 1 MiB.")) } else { parse_and_validate_skill_md(&raw_text) };
++            match parsed {
+                 Ok(parsed) => {
+                     let missing_refs = detect_missing_standalone_references(&raw_text);
+                     let pkg_dir = staging_root.join(format!("md-{}", idx)).join(&parsed.name);
+                     fs::create_dir_all(&pkg_dir)?;
+                     fs::write(pkg_dir.join("SKILL.md"), raw_text.as_bytes())?;
+-                    let mut cand = classify_staged_skill_dir(db, &pkg_dir, true, &mut expected)?;
++                    let mut cand = classify_staged_skill_dir(db, &pkg_dir, true, &mut expected, &skills)?;
+                     if !missing_refs.is_empty() && cand.status != "invalid" && cand.status != "sensitive" {
+                         cand.status = "invalid".into();
+                         cand.reason = format!(
+@@ -169,7 +173,7 @@
+                 .unwrap_or("skill");
+             let sub = staging_root.join(format!("dir-{}", idx)).join(dir_name);
+             match copy_dir_safe(&path, &sub, MAX_PACKAGE_BYTES, MAX_PACKAGE_FILES, MAX_PACKAGE_DEPTH) {
+-                Ok(_) => collect_skill_roots_in_dir(db, &staging_root.join(format!("dir-{}", idx)), &mut candidates, true, &mut expected)?,
++                Ok(_) => collect_skill_roots_in_dir(db, &staging_root.join(format!("dir-{}", idx)), &mut candidates, true, &mut expected, &skills)?,
+                 Err(e) => {
+                     candidates.push(ImportCandidateDto {
+                         candidate_id: format!("cand-dir-err-{}", idx),
+@@ -347,6 +351,7 @@
+     out: &mut Vec<ImportCandidateDto>,
+     require_folder_match: bool,
+     expected: &mut HashMap<String, String>,
++    skills: &(Vec<crate::core::models::SkillDto>, Vec<crate::core::models::SkillDto>),
+ ) -> AppResult<()> {
+     let mut found_roots: Vec<PathBuf> = Vec::new();
+ 
+@@ -387,16 +392,17 @@
+     }
+ 
+     for root in found_roots {
+-        out.push(classify_staged_skill_dir(db, &root, require_folder_match, expected)?);
++        out.push(classify_staged_skill_dir(db, &root, require_folder_match, expected, skills)?);
+     }
+     Ok(())
+ }
+ 
+ fn classify_staged_skill_dir(
+-    db: &Database,
++    _db: &Database,
+     pkg_dir: &Path,
+     require_folder_match: bool,
+     expected: &mut HashMap<String, String>,
++    skills: &(Vec<crate::core::models::SkillDto>, Vec<crate::core::models::SkillDto>),
+ ) -> AppResult<ImportCandidateDto> {
+     let inspected = inspect_package_dir(pkg_dir, require_folder_match)?;
+     let fallback_name = pkg_dir
+@@ -450,8 +456,7 @@
+     }
+ 
+     let parsed = inspected.parsed.as_ref().unwrap();
+-    let active = fetch_skills_by_state(db, "active")?;
+-    let trash = fetch_skills_by_state(db, "trash")?;
++    let (active, trash) = skills;
+ 
+     // Check exact hash match in active
+     if let Some(same) = active.iter().find(|s| s.package_hash == inspected.package_hash) {
+--- a/src-tauri/src/services/watcher.rs
++++ b/src-tauri/src/services/watcher.rs
+@@ -19,11 +19,49 @@
+ 
+ type EventCallback = Arc<dyn Fn(ExternalChangeEvent) + Send + Sync>;
+ 
++#[derive(Default)]
++struct PendingChanges { event: Option<(u64, ExternalChangeEvent)>, running: bool }
++
++// One bounded pending event per manager; never wait on dataset while on the notify thread.
++fn enqueue_change(pending: Arc<Mutex<PendingChanges>>, db: Arc<Database>, ops: Arc<OperationManager>, generation: u64, event: ExternalChangeEvent, callback: Option<EventCallback>) {
++    let mut state = pending.lock().unwrap();
++    if let Some((epoch, current)) = &mut state.event {
++        if *epoch != generation { *epoch = u64::MAX; current.changed_paths.clear(); current.overflow = true; }
++        if *epoch == generation {
++            for path in event.changed_paths { if current.changed_paths.len() < 256 && !current.changed_paths.contains(&path) { current.changed_paths.push(path); } else { current.overflow = true; } }
++        }
++        current.overflow |= event.overflow;
++    } else { state.event = Some((generation, event)); }
++    if state.running { return; }
++    state.running = true;
++    drop(state);
++    std::thread::spawn(move || loop {
++        let Some((generation, mut event)) = ({
++            let mut state = pending.lock().unwrap();
++            let event = state.event.take();
++            if event.is_none() { state.running = false; }
++            event
++        }) else { return; };
++        loop {
++            if let Ok(guard) = ops.dataset_lock.try_read() {
++                // A swap may have replaced roots: request an unscoped rescan, never publish old paths.
++                if generation != ops.generation() { event.changed_paths.clear(); event.overflow = true; }
++                let saved = super::scan_cache::remember_unscoped_rescan(&db.conn.lock().unwrap()).is_ok();
++                drop(guard);
++                if saved { break; }
++            }
++            std::thread::sleep(Duration::from_millis(20));
++        }
++        if let Some(callback) = &callback { callback(event); }
++    });
++}
++
+ pub struct FileWatcherManager {
+     configure: Mutex<()>,
+     debouncer: Mutex<Option<Debouncer<notify::RecommendedWatcher>>>,
+     watched_roots: Mutex<Vec<PathBuf>>,
+     on_change: Mutex<Option<EventCallback>>,
++    pending: Arc<Mutex<PendingChanges>>,
+ }
+ 
+ impl FileWatcherManager {
+@@ -33,6 +71,7 @@
+             debouncer: Mutex::new(None),
+             watched_roots: Mutex::new(Vec::new()),
+             on_change: Mutex::new(None),
++            pending: Arc::new(Mutex::new(PendingChanges::default())),
+         }
+     }
+ 
+@@ -75,6 +114,8 @@
+         let cb_opt = self.on_change.lock().unwrap().clone();
+         let db_clone = Arc::clone(&db);
+         let ops_clone = Arc::clone(&ops);
++        let pending = self.pending.clone();
++        let generation = ops.generation();
+ 
+         let debouncer_res = new_debouncer(
+             Duration::from_millis(500),
+@@ -84,7 +125,7 @@
+                         let mut external_paths = std::collections::BTreeSet::new();
+                         let mut overflow = false;
+                         for ev in events {
+-                            let p_str = ev.path.to_string_lossy().to_string();
++                            let p_str = crate::core::fs_atomic::canonicalize_best_effort(&ev.path).to_string_lossy().to_string();
+                             if !ops_clone.is_recent_app_write(&p_str) {
+                                 if external_paths.len() >= 256 {
+                                     overflow = true;
+@@ -94,26 +135,17 @@
+                             }
+                         }
+                         if !external_paths.is_empty() {
+-                            let _ = super::scan_cache::remember_unscoped_rescan(&db_clone.conn.lock().unwrap());
+-                            if let Some(ref cb) = cb_opt {
+-                                cb(ExternalChangeEvent {
+-                                    changed_paths: external_paths.into_iter().collect(),
+-                                    overflow,
+-                                    detected_at: chrono::Utc::now().to_rfc3339(),
+-                                });
+-                            }
++                            enqueue_change(pending.clone(), db_clone.clone(), ops_clone.clone(), generation, ExternalChangeEvent {
++                                changed_paths: external_paths.into_iter().collect(), overflow,
++                                detected_at: chrono::Utc::now().to_rfc3339(),
++                            }, cb_opt.clone());
+                         }
+                     }
+                     Err(_err) => {
+-                        // Queue overflow or backend error -> mark needs_rescan without crashing (§16.4)
+-                        let _ = super::scan_cache::remember_unscoped_rescan(&db_clone.conn.lock().unwrap());
+-                        if let Some(ref cb) = cb_opt {
+-                            cb(ExternalChangeEvent {
+-                                changed_paths: Vec::new(),
+-                                overflow: true,
+-                                detected_at: chrono::Utc::now().to_rfc3339(),
+-                            });
+-                        }
++                        enqueue_change(pending.clone(), db_clone.clone(), ops_clone.clone(), generation, ExternalChangeEvent {
++                            changed_paths: Vec::new(), overflow: true,
++                            detected_at: chrono::Utc::now().to_rfc3339(),
++                        }, cb_opt.clone());
+                     }
+                 }
+             },
+@@ -152,3 +184,25 @@
+         Self::new()
+     }
+ }
++
++#[cfg(test)]
++mod repair_tests {
++    use super::*;
++    #[test]
++    fn repair_ag04_event_waits_for_dataset_and_never_publishes_old_paths_after_swap() {
++        let dir = tempfile::tempdir().unwrap();
++        let db = Arc::new(Database::open(&dir.path().join("library")).unwrap());
++        let ops = Arc::new(OperationManager::new());
++        let before = db.get_meta(super::super::scan_cache::RESCAN_EPOCH_META).unwrap();
++        let writer = ops.dataset_lock.try_write().unwrap();
++        let (send, receive) = std::sync::mpsc::channel();
++        enqueue_change(Arc::new(Mutex::new(PendingChanges::default())),db.clone(),ops.clone(),ops.generation(), ExternalChangeEvent {changed_paths:vec!["/old-root/skill".into()],overflow:false,detected_at:"qa".into()},Some(Arc::new(move |event| { let _=send.send(event); })));
++        assert!(receive.recv_timeout(Duration::from_millis(30)).is_err());
++        assert_eq!(db.get_meta(super::super::scan_cache::RESCAN_EPOCH_META).unwrap(),before);
++        ops.invalidate_cloud();
++        drop(writer);
++        let event=receive.recv_timeout(Duration::from_secs(3)).unwrap();
++        assert!(event.changed_paths.is_empty());assert!(event.overflow);
++        assert_ne!(db.get_meta(super::super::scan_cache::RESCAN_EPOCH_META).unwrap(),before);
++    }
++}
+--- a/src/components/modals/CloudModals.tsx
++++ b/src/components/modals/CloudModals.tsx
+@@ -152,7 +152,7 @@
+             checked={c.auto}
+             onChange={() => {
+               if (s.productionMode) {
+-                void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }));
++                void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }), { actionKey: 'sync-auto' });
+                 return;
+               }
+               update((st) => {
+@@ -1120,6 +1120,7 @@
+                         disabled={b.availableOffline === false}
+                         onClick={() => {
+                           void runBackend(() => tauriBackend.syncRestoreConflictBackup(b.key), {
++                            actionKey: `backup:${b.key}`,
+                             toast: 'Đã khôi phục bản sao thành Skill mới trong Thư viện.',
+                           });
+                         }}
+@@ -1130,6 +1131,7 @@
+                         className="ghost danger"
+                         onClick={() => {
+                           void runBackend(() => tauriBackend.syncDeleteConflictBackup(b.key), {
++                            actionKey: `backup:${b.key}`,
+                             toast: 'Đã xóa bản sao xung đột.',
+                           });
+                         }}
+--- a/src/components/modals/CoreModals.tsx
++++ b/src/components/modals/CoreModals.tsx
+@@ -1604,7 +1604,7 @@
+         }
+         if (d.old) {
+           const existing = s.agents.find((a) => a.n === d.old);
+-          if (existing && existing.path !== p && s.inst.some((r) => r.agent === d.old)) {
++          if (existing && existing.path !== p && s.inst.some((r) => r.agent === d.old && r.scope === 'Global' && (r.ownership === 'managed' || r.ownership === 'adopted'))) {
+             update((st) => {
+               st.draft.err = 'Gỡ các bản cài tại đường dẫn cũ trước khi đổi đường dẫn.';
+             });
+@@ -1990,6 +1990,7 @@
+                   onClick={() => {
+                     if (s.productionMode && item.uuid) {
+                       void runBackend(() => tauriBackend.skillRestoreTrash(item.uuid!), {
++                        actionKey: `skill:${item.uuid}`,
+                         toast: `Đã khôi phục ${item.n}.`,
+                       });
+                       return;
+@@ -2040,6 +2041,7 @@
+           const tItem = s.trash.find((x) => x.id === d.id);
+           if (tItem?.uuid) {
+             void runBackend(() => tauriBackend.skillPurgeTrash(tItem.uuid!), {
++              actionKey: `skill:${tItem.uuid}`,
+               toast: `Đã xóa vĩnh viễn ${tItem.n}.`,
+               onSuccess: () => openModal('trash'),
+             });
+--- a/src/components/modals/MarketplaceModals.tsx
++++ b/src/components/modals/MarketplaceModals.tsx
+@@ -188,7 +188,7 @@
+                 checked={r.enabled}
+                 onChange={() => {
+                   if (s.productionMode && r.repoId) {
+-                    void runBackend(() => tauriBackend.marketplaceToggleRepo(r.repoId!, !r.enabled));
++                    void runBackend(() => tauriBackend.marketplaceToggleRepo(r.repoId!, !r.enabled), { actionKey: `repo:${r.repoId}` });
+                     return;
+                   }
+                   update((st) => {
+@@ -404,6 +404,7 @@
+           const repoObj = s.mp.repos.find((r) => r.repo === d.repo);
+           if (repoObj?.repoId) {
+             void runBackend(() => tauriBackend.marketplaceRemoveRepo(repoObj.repoId!), {
++              actionKey: `repo:${repoObj.repoId}`,
+               toast: `Đã xóa kho ${d.repo}.`,
+               onSuccess: () => openModal('mpRepos'),
+             });
+@@ -578,7 +579,7 @@
+   if (m === 'mpUpdate' && p) {
+     const v = mpLocal(s, p);
+     const dirty = Boolean(v && v.source && (v.source.locallyModified ?? v.md !== v.source.baseMD));
+-    const review = d.requiresReview || p.risk === 'review' || ['Chưa đối chiếu', 'Unspecified', ''].includes(p.license);
++    const review = d.requiresReview || p.risk === 'review' || ['Chưa đối chiếu', 'Unspecified', 'NOASSERTION', ''].includes(p.license);
+     return {
+       title: 'Cập nhật Skill',
+       body: (
+--- a/src/components/pages/AgentsPage.tsx
++++ b/src/components/pages/AgentsPage.tsx
+@@ -17,13 +17,14 @@
+     openModal,
+     scanOpen,
+     scanStart,
++    notify,
+   } = useApp();
+ 
+   const [candidates,setCandidates]=useState<{name:string;path:string;bundle_id:string;adapter_key:string|null}[]>([]);
+   const [discovering,setDiscovering]=useState(false);
+   useEffect(()=>{
+     if(!s.productionMode)return;let live=true;
+-    void tauriBackend.agentsDiscover().then(rows=>{if(live){setCandidates(rows);void refreshFromBackend();}}).catch(()=>{});
++    void tauriBackend.agentsDiscover().then(rows=>{if(live){setCandidates(rows);void refreshFromBackend();}}).catch(error=>{if(live)notify(String(error?.message || error));});
+     return()=>{live=false;};
+   },[s.productionMode,s.backendMeta?.workspaceUuid,s.library]);
+ 
+@@ -85,7 +86,7 @@
+         ) : (
+           <>
+             {s.productionMode?<Button label={discovering?'Đang phát hiện…':'Phát hiện ứng dụng'} disabled={discovering} icon="refresh" onClick={()=>{
+-              setDiscovering(true);void tauriBackend.agentsDiscover().then(rows=>{setCandidates(rows);return refreshFromBackend();}).catch(()=>{}).finally(()=>setDiscovering(false));
++              setDiscovering(true);void tauriBackend.agentsDiscover().then(rows=>{setCandidates(rows);return refreshFromBackend();}).catch(error=>notify(String(error?.message || error))).finally(()=>setDiscovering(false));
+             }}/>:null}
+             <Button label="Quét" icon="refresh" onClick={() => scanStart()} />
+             <Button
+--- a/src/components/pages/GitHubConnectionSettings.tsx
++++ b/src/components/pages/GitHubConnectionSettings.tsx
+@@ -10,25 +10,26 @@
+   const [disconnecting, setDisconnecting] = useState(false);
+   const [message, setMessage] = useState('');
+   const epoch = useRef(0);
++  const acceptStatus = (value: GitHubConnectionStatus) => setStatus(current => !current || value.generation >= current.generation ? value : current);
+   useEffect(() => {
+     const current = ++epoch.current;
+-    void tauriBackend.githubConnectionStatus().then(value => { if (epoch.current === current) setStatus(value); }).catch(() => { if (epoch.current === current) setMessage('Chưa đọc được trạng thái kết nối GitHub.'); });
++    void tauriBackend.githubConnectionStatus().then(value => { if (epoch.current === current) acceptStatus(value); }).catch(() => { if (epoch.current === current) setMessage('Chưa đọc được trạng thái kết nối GitHub.'); });
+     return () => { epoch.current++; };
+   }, []);
+-  useEffect(() => { if (state.githubConnection) setStatus(state.githubConnection); }, [state.githubConnection]);
++  useEffect(() => { if (state.githubConnection) acceptStatus(state.githubConnection); }, [state.githubConnection]);
+   const run = async (disconnect: boolean) => {
+     const current = ++epoch.current;
+     setBusy(true); setDisconnecting(disconnect); setMessage('');
+     try {
+       const value = await (disconnect ? tauriBackend.githubDisconnect() : tauriBackend.githubConnect());
+       if (current !== epoch.current) return;
+-      setStatus(value);
+-      update(s => { s.githubConnection = value; });
++      acceptStatus(value);
++      update(s => { if (value.generation >= (s.githubConnection?.generation ?? 0)) s.githubConnection = value; });
+     } catch (error) {
+       if (current !== epoch.current) return;
+       setMessage(extractErrorMessage(error).message);
+       const value = await tauriBackend.githubConnectionStatus().catch(() => undefined);
+-      if (current === epoch.current && value) setStatus(value);
++      if (current === epoch.current && value) acceptStatus(value);
+     } finally { if (current === epoch.current) setBusy(false); }
+   };
+   const connected = status?.state === 'connected';
+--- a/src/components/pages/SettingsPage.tsx
++++ b/src/components/pages/SettingsPage.tsx
+@@ -113,7 +113,7 @@
+                 checked={c.auto}
+                 onChange={() => {
+                   if (s.productionMode) {
+-                    void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }));
++                    void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }), { actionKey: 'sync-auto' });
+                     return;
+                   }
+                   update((st) => {
+@@ -179,6 +179,7 @@
+               if (s.productionMode) {
+                 void runBackend(() =>
+                   tauriBackend.settingsUpdate({ watchEnabled: !s.scan.watch }),
++                  { actionKey: 'settings-watch' },
+                 );
+                 return;
+               }
+--- a/src/components/pages/SkillDetailPane.tsx
++++ b/src/components/pages/SkillDetailPane.tsx
+@@ -1,4 +1,4 @@
+-import React from 'react';
++import React, { useEffect, useRef } from 'react';
+ import { useApp } from '../../state/AppContext';
+ import { getRecords, getSkill } from '../../services/mock/libraryService';
+ import { mpGet } from '../../services/mock/marketplaceService';
+@@ -17,8 +17,11 @@
+     exportSkills,
+     notify,
+     mpOpen,
++    getRawState,
+   } = useApp();
+ 
++  const previewEpoch = useRef(0);
++  useEffect(() => { previewEpoch.current++; return () => { previewEpoch.current++; }; }, [s.detail,s.library,s.backendMeta?.workspaceUuid]);
+   const v = getSkill(s, s.detail);
+   if (!v) return null;
+ 
+@@ -132,6 +135,9 @@
+                 icon={relPath.endsWith('/') ? 'folder' : 'file'}
+                 className="menurow"
+                 onClick={() => {
++                  const epoch = ++previewEpoch.current;
++                  const owner = {root:s.library,workspace:s.backendMeta?.workspaceUuid,id:v.id,uuid:v.uuid};
++                  const current = () => { const st=getRawState(); return epoch===previewEpoch.current && st.library===owner.root && st.backendMeta?.workspaceUuid===owner.workspace && st.detail===owner.id && getSkill(st,st.detail)?.uuid===owner.uuid; };
+                   if (relPath === 'SKILL.md') {
+                     update((st) => {
+                       st.editor = { id: v.id, mode: 'view', text: v.md };
+@@ -140,6 +146,7 @@
+                     void tauriBackend
+                       .skillReadFilePreview(v.uuid, relPath)
+                       .then((preview) => {
++                        if (!current()) return;
+                         openModal('files', {
+                           folder: relPath,
+                           id: v.id,
+@@ -150,6 +157,7 @@
+                         });
+                       })
+                       .catch((err) => {
++                        if (!current()) return;
+                         openModal('error', {
+                           title: 'Không thể đọc tệp',
+                           message: String(err?.message || err),
+--- a/src/components/pages/SkillEditorView.tsx
++++ b/src/components/pages/SkillEditorView.tsx
+@@ -102,9 +102,6 @@
+           label="Quay lại chi tiết"
+           onClick={() =>
+             guard(() => {
+-              if (s.productionMode && v.uuid) {
+-                void tauriBackend.editorDiscardDraft(v.uuid).catch(() => {});
+-              }
+               update((st) => {
+                 st.editor = null;
+               });
+--- a/src/services/tauri/catalogService.ts
++++ b/src/services/tauri/catalogService.ts
+@@ -49,7 +49,12 @@
+     } catch (error) {
+       if (!current()) return 'skipped';
+       const info = extractErrorMessage(error);
+-      if (info.code === 'CANCELLED' || info.code === 'CATALOG_REFRESH_IN_PROGRESS') return 'skipped';
++      if (info.code === 'CANCELLED') {
++        // Auth invalidation may cancel a native lease before its status event arrives.
++        try { await readback(); } catch { /* Preserve cached catalog. */ }
++        return 'skipped';
++      }
++      if (info.code === 'CATALOG_REFRESH_IN_PROGRESS') return 'skipped';
+       // Other sources may already have committed. Read them back without touching the modal.
+       invalidate();
+       let readFailed = false;
+--- a/src/services/tauri/tauriBackend.ts
++++ b/src/services/tauri/tauriBackend.ts
+@@ -497,8 +497,8 @@
+   editorOpen: (skillUuid: string) => invoke<EditorDraftDto>('editor_open', { skillUuid }),
+   editorSaveDraft: (skillUuid: string, draftText: string, dirty = true) =>
+     writeDraft(skillUuid, () => invoke<void>('editor_save_draft', { skillUuid, draftText, dirty })),
+-  editorDiscardDraft: (skillUuid: string) =>
+-    writeDraft(skillUuid, () => invoke<void>('editor_discard_draft', { skillUuid })),
++  editorDiscardDraft: (skillUuid: string, workspaceUuid?: string) =>
++    writeDraft(skillUuid, () => invoke<void>('editor_discard_draft', { skillUuid, workspaceUuid })),
+   editorCommit: (args: {
+     skillUuid: string;
+     draftText: string;
+--- a/src/state/AppContext.tsx
++++ b/src/state/AppContext.tsx
+@@ -55,6 +55,7 @@
+ import { detachCatalogRefresh, refreshMarketplaceCatalog } from '../services/tauri/catalogService';
+ 
+ export interface RunBackendOptions<T> {
++  actionKey?: string;
+   opId?: string;
+   progressTitle?: string;
+   progressMsg?: string;
+@@ -145,6 +146,9 @@
+   const toastTimerRef = useRef<number | null>(null);
+   const refreshInFlightRef = useRef<Promise<void> | null>(null);
+   const pendingActions = useRef(new WeakSet<object>());
++  const pendingResources = useRef(new Set<string>());
++  const discarding = useRef(false);
++  const discardOwner = useRef<{workspace?:string;root:string;id?:number;uuid?:string;text?:string}|null>(null);
+   const writesInFlight = useRef(0);
+   const deferredRefresh = useRef(false);
+   const signingIn = useRef(false);
+@@ -410,8 +414,14 @@
+       const modal = stateRef.current.modal;
+       const seedWarning='Đã lưu cấu hình, chưa nạp được danh mục.';
+       const priorSeedWarnings=new Set(stateRef.current.mp.repos.filter(r=>r.state===seedWarning).map(r=>r.repo));
+-      if (pendingActions.current.has(origin) || (stateRef.current.modal === 'progress' && opts.progressTitle)) return null;
+-      pendingActions.current.add(origin);
++      const workspace = stateRef.current.backendMeta?.workspaceUuid;
++      const originRoot = stateRef.current.library;
++      const resource = opts.actionKey ? `${workspace}:${stateRef.current.library}:${opts.actionKey}` : undefined;
++      if ((resource ? pendingResources.current.has(resource) : pendingActions.current.has(origin)) || (stateRef.current.modal === 'progress' && opts.progressTitle)) {
++        notifyInternal(stateRef.current, 'Thao tác này đang được xử lý. Hãy thử lại khi hoàn tất.');
++        rerender(); return null;
++      }
++      if (resource) pendingResources.current.add(resource); else pendingActions.current.add(origin);
+       if (opts.refresh !== false) { writesInFlight.current++; catalogRevision.current++; }
+       if (opts.progressTitle) {
+         openModalInternal(stateRef.current, 'progress', {
+@@ -435,14 +445,16 @@
+         if (opts.refresh !== false && stateRef.current.productionMode) {
+           await refreshFromBackendInternal(true);
+         }
+-        if (opts.closeModal) {
++        const sameWorkspace = stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === originRoot;
++        const ownsView = sameWorkspace && (stateRef.current.draft === origin || (progress !== null && stateRef.current.draft === progress));
++        if (opts.closeModal && ownsView) {
+           closeModalInternal(stateRef.current);
+         }
+         if (opts.toast) {
+           notifyInternal(stateRef.current, opts.toast);
+         }
+-        pendingActions.current.delete(origin);
+-        opts.onSuccess?.(res);
++        if (!resource) pendingActions.current.delete(origin);
++        if (ownsView) opts.onSuccess?.(res);
+         if(stateRef.current.mp.repos.some(r=>r.state===seedWarning&&!priorSeedWarnings.has(r.repo)))notifyInternal(stateRef.current,seedWarning);
+         if (progress && stateRef.current.modal === 'progress' && stateRef.current.draft === progress) {
+           closeModalInternal(stateRef.current);
+@@ -459,6 +471,8 @@
+             }
+           });
+         }
++        const ownsErrorView = stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === originRoot && (stateRef.current.draft === origin || (progress !== null && stateRef.current.draft === progress));
++        if (!ownsErrorView) return null;
+         const info = extractErrorMessage(err);
+         if (info.code === 'ICLOUD_WAITING') await refreshFromBackendInternal();
+         if (info.code === 'CANCELLED' && opts.opId && stateRef.current.draft.opId === opts.opId) {
+@@ -475,9 +489,10 @@
+         rerender();
+         return null;
+       } finally {
++        if (resource) pendingResources.current.delete(resource);
+         if (opts.refresh !== false) writesInFlight.current--;
+         if (!writesInFlight.current && deferredRefresh.current) void refreshFromBackendInternal();
+-        pendingActions.current.delete(origin);
++        if (!resource) pendingActions.current.delete(origin);
+       }
+     },
+     [cancelPreview, retryCancels, closeModalInternal, notifyInternal, openModalInternal, rerender, refreshFromBackendInternal],
+@@ -878,6 +893,7 @@
+       const s = stateRef.current;
+       if (isEditorDirty(s)) {
+         pendingRef.current = fn;
++        discardOwner.current = {workspace:s.backendMeta?.workspaceUuid,root:s.library,id:s.editor?.id,uuid:s.editor?.skillUuid,text:s.editor?.text};
+         openModalInternal(s, 'discard');
+         rerender();
+       } else {
+@@ -885,14 +901,32 @@
+       }
+     },
+     confirmDiscard: () => {
++      if (discarding.current) return;
++      const state = stateRef.current;
++      const editor = state.editor;
++      const expected = discardOwner.current;
++      if (expected && (state.library !== expected.root || state.backendMeta?.workspaceUuid !== expected.workspace || editor?.id !== expected.id || editor?.skillUuid !== expected.uuid || editor?.text !== expected.text)) {
++        notifyInternal(state, 'Bản nháp đã thay đổi. Hãy mở lại thao tác.'); rerender(); return;
++      }
++      const owner = { workspace: state.backendMeta?.workspaceUuid, root: state.library, id: editor?.id, uuid: editor?.skillUuid, text: editor?.text, draft: state.draft };
+       const fn = pendingRef.current;
+-      pendingRef.current = null;
+-      const editor = stateRef.current.editor;
+-      if (stateRef.current.productionMode && editor?.skillUuid) void tauriBackend.editorDiscardDraft(editor.skillUuid);
+-      stateRef.current.editor = null;
+-      closeModalInternal(stateRef.current);
+-      if (fn) fn();
+-      rerender();
++      const current = () => {
++        const st = stateRef.current;
++        return st.modal === 'discard' && st.draft === owner.draft && st.library === owner.root && st.backendMeta?.workspaceUuid === owner.workspace && st.editor?.id === owner.id && st.editor?.skillUuid === owner.uuid && st.editor?.text === owner.text;
++      };
++      const finish = () => {
++        if (!current()) return;
++        pendingRef.current = null;
++        discardOwner.current = null;
++        stateRef.current.editor = null;
++        closeModalInternal(stateRef.current);
++        fn?.(); rerender();
++      };
++      if (!state.productionMode || !editor?.skillUuid) { finish(); return; }
++      discarding.current = true;
++      void tauriBackend.editorDiscardDraft(editor.skillUuid, owner.workspace).then(finish).catch(error => {
++        if (current()) { notifyInternal(stateRef.current, extractErrorMessage(error).message); rerender(); }
++      }).finally(() => { discarding.current = false; });
+     },
+     openModal: (type, d = {}) => {
+       openModalInternal(stateRef.current, type, d);
+@@ -1186,12 +1220,10 @@
+     mpResetFilter: () => {
+       const s = stateRef.current;
+       Object.assign(s.mp, {
+-        category: 'Tất cả',
+-        status: 'Tất cả',
+-        sort: 'Mặc định',
+-        limit: 20,
+-        selected: null,
+-        file: '',
++        category: 'Tất cả', status: 'Tất cả', sort: 'Mặc định', limit: 20, selected: null, file: '',
++        q: '', discoveryActive: false, discovery: [], discoverySessionId: undefined,
++        discoveryQuery: '', discoveryPage: undefined, discoveryPaused: false,
++        discoveryHasNext: false, discoveryMessage: undefined,
+       });
+       rerender();
+     },
+@@ -1212,6 +1244,7 @@
+             await (createNew ? tauriBackend.syncFolderCreate(folder) : tauriBackend.syncFolderConnect(folder));
+             if (token !== loginToken.current) return;
+             await refreshFromBackendInternal(true);
++            if (token !== loginToken.current || stateRef.current.backendMeta?.workspaceUuid !== workspace) return;
+             openModalInternal(stateRef.current, 'cloudFirst', { existing: !createNew });
+             rerender();
+           } catch (error) {
+@@ -1221,7 +1254,7 @@
+             }
+           } finally {
+             signingIn.current = false;
+-            if (stateRef.current.draft) stateRef.current.draft.connecting = false;
++            if (token === loginToken.current && stateRef.current.draft) stateRef.current.draft.connecting = false;
+             rerender();
+           }
+         })();
+@@ -1418,7 +1451,7 @@
+     let cancelled = false;
+     let unlisteners: Array<() => void> = [];
+     const onGitHubChanged = (status: GitHubConnectionStatus) => {
+-      if (cancelled) return;
++      if (cancelled || status.generation < (stateRef.current.githubConnection?.generation ?? 0)) return;
+       detachCatalogRefresh(stateRef);
+       catalogRevision.current++;
+       stateRef.current.githubConnection = status;
+@@ -1592,9 +1625,11 @@
+         if (s.modal) {
+           actionsRef.current?.closeModal();
+         } else if (s.editor) {
++          const owner = { root: s.library, workspace: s.backendMeta?.workspaceUuid, id: s.editor.id };
+           actionsRef.current?.guard(() => {
+-            s.editor = null;
+-            rerender();
++            const current = stateRef.current;
++            if (current.library !== owner.root || current.backendMeta?.workspaceUuid !== owner.workspace || (current.editor && current.editor.id !== owner.id)) return;
++            current.editor = null; rerender();
+           });
+         } else if (s.page === 'marketplace' && s.mp.selected) {
+           s.mp.selected = null;
+@@ -1624,7 +1659,7 @@
+         }
+         if (isEditorDirty(s)) {
+           actionsRef.current?.guard(() => {
+-            navInternal(s, 'library');
++            navInternal(stateRef.current, 'library');
+             rerender();
+             queueMicrotask(() => document.getElementById('field-search')?.focus());
+           });
+--- a/tests/full-repairs.test.tsx
++++ b/tests/full-repairs.test.tsx
+@@ -0,0 +1,154 @@
++import React from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { afterEach, expect, it, vi } from 'vitest';
++import { AppProvider, useApp, type AppActions } from '../src/state/AppContext';
++import * as App from '../src/state/AppContext';
++import { createInitialAppState } from '../src/data/fixtures';
++import { tauriBackend, type AppBootstrapDto } from '../src/services/tauri/tauriBackend';
++import { Button } from '../src/components/common/FormControls';
++import { useCoreModalContent } from '../src/components/modals/CoreModals';
++import { SkillDetailPane } from '../src/components/pages/SkillDetailPane';
++import { AgentsPage } from '../src/components/pages/AgentsPage';
++import { useMarketplaceModalContent } from '../src/components/modals/MarketplaceModals';
++
++afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
++function deferred<T>() { let resolve!:(v:T)=>void; let reject!:(e:unknown)=>void; const promise=new Promise<T>((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject}; }
++function provider() {
++  vi.stubGlobal('window',{setTimeout:()=>1,clearTimeout:()=>{}});
++  let actions!:AppActions;const Capture=()=>{actions=useApp();return null;};
++  renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);
++  const state=actions.getRawState();state.library='/qa/library';
++  state.backendMeta={workspaceUuid:'qa-repairs'} as NonNullable<typeof state.backendMeta>;
++  return {actions,state};
++}
++function findButton(node:React.ReactNode,label:string):React.ReactElement<{onClick:()=>void}>|undefined {
++  for(const child of React.Children.toArray(node)) {
++    if(!React.isValidElement<{label?:string;children?:React.ReactNode;onClick:()=>void}>(child))continue;
++    if(child.type===Button&&child.props.label===label)return child;
++    const found=findButton(child.props.children,label);if(found)return found;
++  }
++}
++
++it('AG07 reset exits empty discovery and keeps the cached catalog and Library',()=>{
++  const {actions,state}=provider();const catalog=state.mp.catalog;const items=state.items;
++  Object.assign(state.mp,{discoveryActive:true,discovery:[],discoverySessionId:'old',q:'missing',selected:'old'});
++  actions.mpResetFilter();expect(state.mp.discoveryActive).toBe(false);expect(state.mp.discoverySessionId).toBeUndefined();
++  expect(state.mp.q).toBe('');expect(state.mp.catalog).toBe(catalog);expect(state.items).toBe(items);
++});
++
++it('AG08 Global root edit permits Project/unmanaged but blocks managed Global',()=>{
++ for(const [scope,ownership,blocked] of [['Project','managed',false],['Global','unmanaged',false],['Global','managed',true]] as const) {
++  const state=createInitialAppState();state.productionMode=true;const agent=state.agents[0];
++  state.inst=[{...state.inst[0],agent:agent.n,scope,ownership}];state.draft={old:agent.n,name:agent.n,path:'/qa/new-root'};
++  const runBackend=vi.fn();vi.spyOn(App,'useApp').mockReturnValue({state,update:(fn:(s:typeof state)=>void)=>fn(state),runBackend} as unknown as AppActions);
++  let content:ReturnType<typeof useCoreModalContent>;const Shell=()=>{content=useCoreModalContent('agentEdit');return <>{content?.body}</>;};renderToStaticMarkup(<Shell/>);
++  findButton(content!.foot,'Lưu')!.props.onClick();expect(runBackend).toHaveBeenCalledTimes(blocked?0:1);
++  if(blocked)expect(state.draft.err).toContain('Gỡ các bản cài');
++ }
++});
++
++it('LOW08 NOASSERTION preserves the update review gate in the UI',()=>{
++ const state=createInitialAppState();state.productionMode=true;const p={...state.mp.catalog[0],risk:'none' as const,license:'NOASSERTION'};
++ state.mp.catalog=[p];state.draft={key:p.key};
++ vi.spyOn(App,'useApp').mockReturnValue({state,update:vi.fn()} as unknown as AppActions);
++ const Shell=()=>{const content=useMarketplaceModalContent('mpUpdate');return <>{content?.body}{content?.foot}</>;};
++ const html=renderToStaticMarkup(<Shell/>);expect(html).toContain('xem xét giấy phép');expect(html).toContain('disabled=""');
++});
++
++it('AG10 failed discard retains editor and recovery ownership; retry advances only once',async()=>{
++  const {actions,state}=provider();state.productionMode=true;
++  state.editor={id:state.items[0].id,skillUuid:'skill-qa',mode:'edit',text:'unsaved'};
++  const editor=state.editor;const next=vi.fn();actions.guard(next);
++  const pending=deferred<void>();const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
++  actions.confirmDiscard();actions.confirmDiscard();expect(discard).toHaveBeenCalledTimes(1);
++  pending.reject({message:'busy'});await vi.waitFor(()=>expect(state.toast).toBe('busy'));
++  expect(state.editor).toBe(editor);expect(state.modal).toBe('discard');expect(next).not.toHaveBeenCalled();
++  actions.confirmDiscard();await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(1));
++  expect(state.editor).toBeNull();expect(discard).toHaveBeenCalledWith('skill-qa','qa-repairs');
++});
++
++it('AG09/10 a readback replacing AppState preserves the same discard owner, not a newer editor',async()=>{
++  const {actions,state}=provider();state.productionMode=true;
++  state.editor={id:state.items[0].id,skillUuid:'old',mode:'edit',text:'dirty'};
++  const next=vi.fn();actions.guard(next);
++  const replacement={...state,editor:{...state.editor}};actions.replaceState(replacement,false);
++  const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockResolvedValue(undefined);
++  actions.confirmDiscard();await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(1));expect(replacement.editor).toBeNull();
++  replacement.editor={id:state.items[0].id,skillUuid:'old',mode:'edit',text:'dirty'};actions.guard(next);
++  replacement.editor={id:999,skillUuid:'new',mode:'edit',text:'new draft'};
++  actions.confirmDiscard();expect(discard).toHaveBeenCalledTimes(1);expect(replacement.editor.skillUuid).toBe('new');
++});
++
++it('AG12 independent rows run, duplicate resource is visible and executes once',async()=>{
++  const {actions,state}=provider();const first=deferred<string>();const second=deferred<string>();
++  const a=vi.fn(()=>first.promise);const b=vi.fn(()=>second.promise);
++  const one=actions.runBackend(a,{refresh:false,actionKey:'row:a'});
++  const duplicate=actions.runBackend(a,{refresh:false,actionKey:'row:a'});
++  const two=actions.runBackend(b,{refresh:false,actionKey:'row:b'});
++  expect(a).toHaveBeenCalledTimes(1);expect(b).toHaveBeenCalledTimes(1);expect(state.toast).toContain('đang được xử lý');
++  first.resolve('a');second.resolve('b');expect(await one).toBe('a');expect(await two).toBe('b');expect(await duplicate).toBeNull();
++});
++
++it('AG12 a late row failure never replaces a newly opened modal',async()=>{
++  const {actions,state}=provider();const pending=deferred<void>();
++  const task=actions.runBackend(()=>pending.promise,{refresh:false,actionKey:'row:a'});
++  actions.openModal('result',{title:'New modal'});const draft=state.draft;
++  pending.reject({message:'old failure'});await task;
++  expect(state.modal).toBe('result');expect(state.draft).toBe(draft);
++});
++
++it('AG12 completing an independent row does not unlock an unfinished modal action',async()=>{
++ const {actions}=provider();const modal=deferred<void>();const row=deferred<void>();
++ const task=vi.fn(()=>modal.promise);const first=actions.runBackend(task,{refresh:false});
++ const other=actions.runBackend(()=>row.promise,{refresh:false,actionKey:'independent'});
++ row.resolve();await other;
++ expect(await actions.runBackend(task,{refresh:false})).toBeNull();expect(task).toHaveBeenCalledTimes(1);
++ modal.resolve();await first;
++});
++
++it('LOW09 validation text does not block resubmitting corrected existing form data',()=>{
++ const state=createInitialAppState();state.productionMode=true;
++ state.backendMeta={workspaceUuid:'form-qa'} as NonNullable<typeof state.backendMeta>;
++ state.draft={mode:'add',name:'',workspaceUuid:'form-qa'};const runBackend=vi.fn();
++ vi.spyOn(App,'useApp').mockReturnValue({state,runBackend,update:(fn:(s:typeof state)=>void)=>fn(state)} as unknown as AppActions);
++ let content:ReturnType<typeof useCoreModalContent>;const Shell=()=>{content=useCoreModalContent('group');return <>{content?.body}</>;};renderToStaticMarkup(<Shell/>);
++ findButton(content!.foot,'Lưu')!.props.onClick();expect(state.draft.err).toContain('Tên nhóm trống');
++ state.draft.name='Corrected QA group';renderToStaticMarkup(<Shell/>);
++ findButton(content!.foot,'Lưu')!.props.onClick();expect(runBackend).toHaveBeenCalledOnce();
++});
++
++function dto():AppBootstrapDto {
++ return {workspace_uuid:'qa-repairs',storage_root:'/qa/library',lang:'Tiếng Việt',watch_enabled:false,groups:[],skills:[],trash:[],agents:[],installations:[],scan_roots:[],last_scan:null,catalog_repos:[],catalog_entries:[],sync_connection:{connected:false,name:'',folder_path:'',state:'disconnected',status:'Disconnected',auto_sync:false,paused:true,device_uuid:'qa-device',device_name:'QA',dataset_epoch:1,remote_skill_count:0,conflict_backup_count:0,needs_first_setup:false,workspace_switched_store:false},device_profiles:[],conflict_backups:[],pending_draft:null,logs:[],capabilities:{}};
++}
++it('AG11 closing connect during readback does not reopen cloudFirst',async()=>{
++ const {actions,state}=provider();state.productionMode=true;actions.openModal('cloudConnect');
++ vi.spyOn(tauriBackend,'pickDirectory').mockResolvedValue('/qa/sync');
++ vi.spyOn(tauriBackend,'syncFolderConnect').mockResolvedValue(dto().sync_connection);
++ const pending=deferred<Awaited<ReturnType<typeof tauriBackend.appReadState>>>();
++ const read=vi.spyOn(tauriBackend,'appReadState').mockReturnValue(pending.promise);
++ actions.cloudConnect(false);await vi.waitFor(()=>expect(read).toHaveBeenCalledOnce());
++ actions.closeModal();actions.openModal('result',{title:'Keep this'});
++ pending.resolve({workspace_uuid:'qa-repairs',storage_root:'/qa/library',dataset_generation:0,request_id:read.mock.calls[0][1],data:dto()});
++ await new Promise(resolve=>setTimeout(resolve,10));
++ expect(actions.getRawState().modal).toBe('result');
++});
++
++it('LOW07 ignores an old file preview after selecting a different skill',async()=>{
++ const state=createInitialAppState();state.productionMode=true;state.detail=state.items[0].id;
++ state.items[0].uuid='qa-file';state.items[0].files=['tool.py'];
++ const openModal=vi.fn();const pending=deferred<Awaited<ReturnType<typeof tauriBackend.skillReadFilePreview>>>();
++ vi.spyOn(tauriBackend,'skillReadFilePreview').mockReturnValue(pending.promise);
++ vi.spyOn(App,'useApp').mockReturnValue({state,getRawState:()=>state,openModal,update:vi.fn()} as unknown as AppActions);
++ let tree:React.ReactNode;const Shell=()=>{tree=SkillDetailPane({}) as React.ReactNode;return tree;};renderToStaticMarkup(<Shell/>);
++ findButton(tree,'tool.py')!.props.onClick();state.detail=state.items[1].id;
++ pending.resolve({content:'old file',is_binary:false,truncated:false,redacted:false} as Awaited<ReturnType<typeof tauriBackend.skillReadFilePreview>>);
++ await Promise.resolve();await Promise.resolve();expect(openModal).not.toHaveBeenCalled();
++});
++
++it('LOW06 reports discovery failure using the existing notification flow',async()=>{
++ const state=createInitialAppState();state.productionMode=true;state.agent=null;
++ const notify=vi.fn();vi.spyOn(tauriBackend,'agentsDiscover').mockRejectedValue({message:'Discovery failed'});
++ vi.spyOn(App,'useApp').mockReturnValue({state,notify,update:vi.fn()} as unknown as AppActions);
++ let tree:React.ReactNode;const Shell=()=>{tree=AgentsPage({}) as React.ReactNode;return tree;};renderToStaticMarkup(<Shell/>);
++ findButton(tree,'Phát hiện ứng dụng')!.props.onClick();await vi.waitFor(()=>expect(notify).toHaveBeenCalledWith('Discovery failed'));
++});
+--- a/tests/review-auth-invalidation.test.ts
++++ b/tests/review-auth-invalidation.test.ts
+@@ -0,0 +1,18 @@
++import { it, expect, vi } from 'vitest';
++import { createInitialAppState } from '../src/data/fixtures';
++import { refreshMarketplaceCatalog } from '../src/services/tauri/catalogService';
++import { tauriBackend } from '../src/services/tauri/tauriBackend';
++
++it('must reconcile the native reconnect state after the refresh command loses its lease on 401', async () => {
++  const state=createInitialAppState();
++  state.productionMode=true;
++  state.backendMeta={workspaceUuid:'review-qa'} as NonNullable<typeof state.backendMeta>;
++  state.githubConnection={configured:true,state:'connected',generation:1,subject:42,login:'review-fake-user'};
++  state.mp.repos=[{repo:'review/catalog',repoId:'review-source',enabled:true,state:'ready',count:1}];
++  const ref={current:state};
++  vi.spyOn(tauriBackend,'marketplaceRefreshIndex').mockRejectedValue({code:'CANCELLED',message:'cancelled'});
++  const readback=vi.fn(async()=>{ref.current.githubConnection={configured:true,state:'reconnect',generation:2};});
++  await refreshMarketplaceCatalog(ref,readback,vi.fn(),vi.fn(),true);
++  console.log('REVIEW_FRONTEND_INVALIDATION:',JSON.stringify({visibleState:ref.current.githubConnection?.state,visibleGeneration:ref.current.githubConnection?.generation,readbackCalls:readback.mock.calls.length}));
++  expect(ref.current.githubConnection?.state).toBe('reconnect');
++});

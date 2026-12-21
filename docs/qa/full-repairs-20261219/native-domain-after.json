@@ -1,0 +1,89 @@
+{
+  "qa_root": "/private/tmp/Skillhub-QA-system-repairs-20261219-a/library",
+  "hash_method": "sha256(repr(SELECT * ORDER BY rowid).encode())",
+  "tables": {
+    "skills": {
+      "before_rows": 2,
+      "after_rows": 2,
+      "before_sha256": "3c14f84f22ac95f7fcce4f1e4d3cebeca4714febd847d3414a55e9d0acb1ec2c",
+      "after_sha256": "3c14f84f22ac95f7fcce4f1e4d3cebeca4714febd847d3414a55e9d0acb1ec2c",
+      "unchanged": true
+    },
+    "groups": {
+      "before_rows": 1,
+      "after_rows": 1,
+      "before_sha256": "c33d82cfd637d4b369cd6b810340ba2ea37c0616fb7f474abe5e2c0a36f89d94",
+      "after_sha256": "c33d82cfd637d4b369cd6b810340ba2ea37c0616fb7f474abe5e2c0a36f89d94",
+      "unchanged": true
+    },
+    "packages": {
+      "before_rows": 2,
+      "after_rows": 2,
+      "before_sha256": "d536762e81e6f472340c837171d45ad133f3cd098ecaa1e6fb244ec893934f69",
+      "after_sha256": "d536762e81e6f472340c837171d45ad133f3cd098ecaa1e6fb244ec893934f69",
+      "unchanged": true
+    },
+    "physical_installations": {
+      "before_rows": 0,
+      "after_rows": 0,
+      "before_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "after_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "unchanged": true
+    },
+    "agent_consumers": {
+      "before_rows": 0,
+      "after_rows": 0,
+      "before_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "after_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "unchanged": true
+    },
+    "agents": {
+      "before_rows": 6,
+      "after_rows": 6,
+      "before_sha256": "d73ab835f4ef5c8528da70c91ee8c33095f2ded69f2b50633c6c0c45e0e3caef",
+      "after_sha256": "d73ab835f4ef5c8528da70c91ee8c33095f2ded69f2b50633c6c0c45e0e3caef",
+      "unchanged": true
+    },
+    "catalog_repos": {
+      "before_rows": 4,
+      "after_rows": 4,
+      "before_sha256": "be2ac81e0ac18244848eddafe0893bb94038c0546d83b85ef94f2f58bf23a19e",
+      "after_sha256": "be2ac81e0ac18244848eddafe0893bb94038c0546d83b85ef94f2f58bf23a19e",
+      "unchanged": true
+    },
+    "catalog_entries": {
+      "before_rows": 0,
+      "after_rows": 0,
+      "before_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "after_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "unchanged": true
+    },
+    "sync_stores": {
+      "before_rows": 0,
+      "after_rows": 0,
+      "before_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "after_sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "unchanged": true
+    }
+  },
+  "all_domain_tables_unchanged": true,
+  "integrity_check": [
+    [
+      "ok"
+    ]
+  ],
+  "foreign_key_check": [],
+  "drafts": [
+    [
+      "6efbb1ca-048c-409d-83a4-2be04d1021a8",
+      0,
+      79,
+      0
+    ]
+  ],
+  "watch_enabled": [
+    [
+      "0"
+    ]
+  ]
+}

@@ -1,0 +1,37 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 8.36s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+
+thread 'services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease' (5010504) panicked at src/services/review_auth_probes.rs:35:5:
+
+running 1 test
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... FAILED
+
+failures:
+
+failures:
+    services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 288 filtered out; finished in 0.03s
+
+
+
+thread 'services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease' (5010506) panicked at src/services/review_auth_probes.rs:13:5:
+assertion `left == right` failed: idle cancel must preserve status and generation
+  left: Object {"configured": Bool(true), "expires_at": Null, "generation": Number(2), "login": String("review-fake-user"), "message": Null, "quotas": Array [], "state": String("connected"), "subject": Number(42)}
+ right: Object {"configured": Bool(true), "expires_at": Null, "generation": Number(1), "login": String("review-fake-user"), "message": Null, "quotas": Array [], "state": String("connected"), "subject": Number(42)}
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... FAILED
+
+failures:
+
+failures:
+    services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 288 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `--lib`

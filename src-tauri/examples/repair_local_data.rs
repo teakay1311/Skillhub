@@ -18,6 +18,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Change {
+    RepairSlug { uuid: String, before: String, after: String, hash: String, revision: i64 },
     Rename {
         uuid: String,
         before: String,
@@ -252,6 +253,15 @@ fn verified_package(root: &Path, conn: &Connection, id: &str) -> Result<bool> {
         && pkg.safety_reasons.is_empty()
         && md.as_deref() == Some(&pkg.skill_md_text))
 }
+// A slug repair trusts immutable package bytes, never a guessed display name.
+fn verified_slug(root: &Path, hash: &str) -> Result<Option<String>> {
+    if hash.len()!=64 || !hash.bytes().all(|b|b.is_ascii_hexdigit()) { return Ok(None); }
+    let dir=root.canonicalize()?.join("packages").join(&hash[..2]).join(hash);
+    if dir.canonicalize().ok().as_ref()!=Some(&dir) { return Ok(None); }
+    let Ok(pkg)=skill_manager_lib::core::cas::inspect_package_dir(&dir,false) else { return Ok(None); };
+    if pkg.package_hash!=hash || pkg.validation_error.is_some() || !pkg.safety_reasons.is_empty() { return Ok(None); }
+    Ok(pkg.parsed.map(|p|p.name))
+}
 fn make_plan(root: &Path, conn: &Connection, names: BTreeMap<String, String>) -> Result<Plan> {
     let (root, root_identity) = root_info(root)?;
     let workspace = conn.query_row(
@@ -260,6 +270,7 @@ fn make_plan(root: &Path, conn: &Connection, names: BTreeMap<String, String>) ->
         |r| r.get(0),
     )?;
     let mut changes = Vec::new();
+    let mut renames = Vec::new();
     let mut review = Vec::new();
     for (uuid, after) in &names {
         let clean = validate_display_name(after)?;
@@ -272,7 +283,7 @@ fn make_plan(root: &Path, conn: &Connection, names: BTreeMap<String, String>) ->
             |r| r.get(0),
         )?;
         if before != *after {
-            changes.push(Change::Rename {
+            renames.push(Change::Rename {
                 uuid: uuid.clone(),
                 before,
                 after: after.clone(),
@@ -286,6 +297,15 @@ fn make_plan(root: &Path, conn: &Connection, names: BTreeMap<String, String>) ->
             review.push(format!("Invalid display name: {id}; explicit --name UUID=VALUE required, no suffix inference"));
         }
     }
+    let mut slugs=conn.prepare("SELECT s.skill_uuid,s.slug,p.slug,s.package_hash,s.revision FROM skills s JOIN packages p ON p.package_hash=s.package_hash WHERE s.state IN ('active','trash') AND s.slug<>p.slug ORDER BY s.skill_uuid")?;
+    for row in slugs.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,i64>(4)?)))? {
+        let (uuid,before,after,hash,revision)=row?;
+        if verified_slug(&root,&hash)?.as_deref()==Some(after.as_str()) {
+            changes.push(Change::RepairSlug{uuid,before,after,hash,revision});
+        } else { review.push(format!("Cannot verify slug/package: {uuid}; retain data and inspect trusted backup")); }
+    }
+    // Slug guards pin the original revision; Rename must not invalidate them inside this plan.
+    changes.extend(renames);
     let mut stmt = conn.prepare(
         "SELECT skill_uuid FROM skills UNION SELECT skill_uuid FROM skills_fts ORDER BY 1",
     )?;
@@ -368,6 +388,11 @@ fn make_plan(root: &Path, conn: &Connection, names: BTreeMap<String, String>) ->
 fn execute(root: &Path, conn: &Connection, changes: &[Change]) -> Result<()> {
     for c in changes {
         match c {
+            Change::RepairSlug {uuid,before,after,hash,revision} => {
+                if verified_slug(root,hash)?.as_deref()!=Some(after.as_str()) { return Err("Package changed; refusing slug repair".into()); }
+                let changed=conn.execute("UPDATE skills SET slug=?2,revision=revision+1,updated_at=?3 WHERE skill_uuid=?1 AND slug=?4 AND package_hash=?5 AND revision=?6 AND state IN ('active','trash')",params![uuid,after,chrono::Utc::now().to_rfc3339(),before,hash,revision])?;
+                if changed!=1 { return Err("Skill changed; refusing slug repair".into()); }
+            }
             Change::Rename { uuid, after, .. } => {
                 conn.execute("UPDATE skills SET display_name=?2,revision=revision+1,updated_at=?3 WHERE skill_uuid=?1", params![uuid,after,chrono::Utc::now().to_rfc3339()])?;
             }
@@ -392,7 +417,7 @@ fn execute(root: &Path, conn: &Connection, changes: &[Change]) -> Result<()> {
             }
         }
     }
-    if changes.iter().any(|c| matches!(c, Change::Rename { .. })) {
+    if changes.iter().any(|c| matches!(c, Change::Rename { .. } | Change::RepairSlug { .. })) {
         conn.execute("UPDATE sync_stores SET paused=1,dirty_pending=1", [])?;
         conn.execute("INSERT INTO app_meta(key,value) VALUES ('sync_dirty_since',?1) ON CONFLICT(key) DO UPDATE SET value=excluded.value", [chrono::Utc::now().timestamp().to_string()])?;
     }
@@ -473,6 +498,9 @@ fn rollback(root: &Path, receipt: &Receipt) -> Result<()> {
     }
     for c in receipt.plan.changes.iter().rev() {
         match c {
+            Change::RepairSlug {uuid,..} => {
+                tx.execute("UPDATE skills SET (slug,revision,updated_at)=(SELECT slug,revision,updated_at FROM prior.skills WHERE skill_uuid=?1) WHERE skill_uuid=?1",[uuid])?;
+            }
             Change::Rename { uuid, .. } => {
                 tx.execute("UPDATE skills SET (display_name,revision,updated_at)=(SELECT display_name,revision,updated_at FROM prior.skills WHERE skill_uuid=?1) WHERE skill_uuid=?1",[uuid])?;
             }
@@ -499,7 +527,7 @@ fn rollback(root: &Path, receipt: &Receipt) -> Result<()> {
         .plan
         .changes
         .iter()
-        .any(|c| matches!(c, Change::Rename { .. }))
+        .any(|c| matches!(c, Change::Rename { .. } | Change::RepairSlug { .. }))
     {
         tx.execute("DELETE FROM sync_stores", [])?;
         tx.execute(
@@ -593,6 +621,72 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn combined_fixture(state: &str) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let t=tempfile::tempdir().unwrap();let root=t.path().join("library");let db=Database::open(&root).unwrap();
+        let source=t.path().join("pkg");fs::create_dir(&source).unwrap();
+        fs::write(source.join("SKILL.md"),"---\nname: correct-slug\ndescription: QA\n---\n\nOriginal bytes\n").unwrap();
+        let pkg=db.cas().unwrap().store_package(&source,false).unwrap();
+        {let conn=db.conn.lock().unwrap();skill_manager_lib::services::library::store_package_metadata_tx(&conn,&pkg).unwrap();
+        conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES ('combined','Old label','Keep override',?1,'old-slug',?2,3,?3,'qa','qa')",params![skill_manager_lib::core::models::UNGROUPED_UUID,pkg.package_hash,state]).unwrap();}
+        let file=db.cas().unwrap().package_dir(&pkg.package_hash).join("SKILL.md");drop(db);(t,root,file)
+    }
+    #[test]
+    fn r2_combined_metadata_is_atomic_and_reversible_for_active_and_trash() {
+        for state in ["active","trash"] {
+            let (t,root,file)=combined_fixture(state);let bytes=fs::read(&file).unwrap();
+            let conn=connection(&root,true).unwrap();
+            conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) SELECT 'combined-other','Other label',description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at FROM skills WHERE skill_uuid='combined'",[]).unwrap();
+            let before=fingerprint(&conn).unwrap();
+            let identity:(String,String,String,String)=conn.query_row("SELECT skill_uuid,group_uuid,package_hash,state FROM skills WHERE skill_uuid='combined'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+            let plan=make_plan(&root,&conn,BTreeMap::from([("combined".into(),"Approved label".into()),("combined-other".into(),"Approved other".into())])).unwrap();drop(conn);
+            let out=t.path().join("receipt.json");let result=apply(&root,&plan,&out);println!("R2_COMBINED state={state} result={:?}",result.as_ref().map(|_|()).map_err(|e|e.to_string()));
+            result.unwrap();let conn=connection(&root,false).unwrap();
+            let changed:(String,String,i64,String)=conn.query_row("SELECT display_name,slug,revision,description_override FROM skills WHERE skill_uuid='combined'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+            assert_eq!(changed,("Approved label".into(),"correct-slug".into(),5,"Keep override".into()));
+            assert_eq!(conn.query_row("SELECT display_name,slug,revision FROM skills WHERE skill_uuid='combined-other'",[],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,i64>(2)?))).unwrap(),("Approved other".into(),"correct-slug".into(),5));
+            assert_eq!(identity,conn.query_row("SELECT skill_uuid,group_uuid,package_hash,state FROM skills WHERE skill_uuid='combined'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap());
+            let fts=fts_rows(&conn,"combined").unwrap();if state=="active" {assert_eq!(fts[0].0,"Approved label");} else {assert!(fts.is_empty());}
+            check(&conn).unwrap();drop(conn);assert_eq!(fs::read(file).unwrap(),bytes);
+            rollback(&root,&read_json::<Receipt>(&out).unwrap()).unwrap();assert_eq!(fingerprint(&connection(&root,false).unwrap()).unwrap(),before);
+        }
+    }
+    #[test]
+    fn r2_combined_sql_abort_and_stale_revision_or_cas_never_publish_partial_data() {
+        for fault in ["sql","revision","cas"] {
+            let (t,root,file)=combined_fixture("active");let conn=connection(&root,true).unwrap();
+            if fault=="sql" {conn.execute_batch("CREATE TRIGGER reject_rename BEFORE UPDATE OF display_name ON skills BEGIN SELECT RAISE(ABORT,'r2-injected'); END;").unwrap();}
+            let plan=make_plan(&root,&conn,BTreeMap::from([("combined".into(),"Approved label".into())])).unwrap();
+            if fault=="revision" {conn.execute("UPDATE skills SET revision=revision+1 WHERE skill_uuid='combined'",[]).unwrap();}
+            if fault=="cas" {fs::write(file,"changed package").unwrap();}
+            let before=fingerprint(&conn).unwrap();drop(conn);let out=t.path().join("failed.json");
+            assert!(apply(&root,&plan,&out).is_err());assert!(!out.exists());assert_eq!(fingerprint(&connection(&root,false).unwrap()).unwrap(),before);
+        }
+    }
+    #[test]
+    fn repair_ag01_slug_plan_is_verified_atomic_and_reversible_without_touching_package() {
+        let (t,root)=fixture();
+        let db=Database::open(&root).unwrap();
+        let source=t.path().join("package");fs::create_dir(&source).unwrap();
+        fs::write(source.join("SKILL.md"),"---\nname: correct-slug\ndescription: Original description\n---\n\nOriginal bytes\n").unwrap();
+        let pkg=db.cas().unwrap().store_package(&source,false).unwrap();
+        {let conn=db.conn.lock().unwrap();
+        skill_manager_lib::services::library::store_package_metadata_tx(&conn,&pkg).unwrap();
+        conn.execute("INSERT INTO skills(skill_uuid,display_name,description_override,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES ('slug-qa','Keep label','Keep override',?1,'old-slug',?2,3,'active',?3,?3)",params![skill_manager_lib::core::models::UNGROUPED_UUID,pkg.package_hash,chrono::Utc::now().to_rfc3339()]).unwrap();}
+        let package_file=db.cas().unwrap().package_dir(&pkg.package_hash).join("SKILL.md");let bytes=fs::read(&package_file).unwrap();drop(db);
+        let conn=connection(&root,false).unwrap();let plan=make_plan(&root,&conn,BTreeMap::new()).unwrap();drop(conn);
+        assert!(plan.changes.iter().any(|c|matches!(c,Change::RepairSlug{uuid,after,..} if uuid=="slug-qa" && after=="correct-slug")));
+        assert_eq!(connection(&root,false).unwrap().query_row("SELECT slug FROM skills WHERE skill_uuid='slug-qa'",[],|r|r.get::<_,String>(0)).unwrap(),"old-slug");
+        let out=t.path().join("slug-receipt.json");apply(&root,&plan,&out).unwrap();let receipt:Receipt=read_json(&out).unwrap();
+        let conn=connection(&root,false).unwrap();
+        let row:(String,String,String,i64)=conn.query_row("SELECT slug,display_name,description_override,revision FROM skills WHERE skill_uuid='slug-qa'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+        assert_eq!(row,("correct-slug".into(),"Keep label".into(),"Keep override".into(),4));
+        assert!(!make_plan(&root,&conn,BTreeMap::new()).unwrap().changes.iter().any(|c|matches!(c,Change::RepairSlug{..})));drop(conn);
+        assert!(apply(&root,&plan,&t.path().join("repeat.json")).is_err());
+        assert_eq!(fs::read(&package_file).unwrap(),bytes);
+        rollback(&root,&receipt).unwrap();assert_eq!(connection(&root,false).unwrap().query_row("SELECT slug FROM skills WHERE skill_uuid='slug-qa'",[],|r|r.get::<_,String>(0)).unwrap(),"old-slug");
+        let conn=connection(&root,true).unwrap();conn.execute("UPDATE skills SET revision=revision+1 WHERE skill_uuid='slug-qa'",[]).unwrap();drop(conn);
+        assert!(apply(&root,&plan,&t.path().join("stale.json")).is_err());
+    }
     fn fixture() -> (tempfile::TempDir, PathBuf) {
         let mut t = if let Ok(dir) = std::env::var("SKILLHUB_REPAIR_EVIDENCE") {
             fs::create_dir_all(&dir).unwrap();
@@ -775,7 +869,7 @@ mod tests {
         assert!(!audit
             .changes
             .iter()
-            .any(|c| matches!(c, Change::Rename { .. })));
+            .any(|c| matches!(c, Change::Rename { .. } | Change::RepairSlug { .. })));
         assert!(audit.review.iter().any(|s| s.contains("explicit --name")));
         let names = BTreeMap::from([("draft".into(), "Tên đã duyệt (bản nháp)".into())]);
         let plan = make_plan(&root, &conn, names).unwrap();

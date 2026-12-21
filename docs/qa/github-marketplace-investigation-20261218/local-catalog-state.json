@@ -1,0 +1,79 @@
+{
+  "read_only": true,
+  "at_utc": "2026-12-18T16:52:03.935194+00:00",
+  "repos": [
+    {
+      "repo_id": "00000000-0000-4000-8000-00000000r001",
+      "canonical_repo": "anthropics/skills",
+      "enabled": 1,
+      "index_state": "Đã kiểm tra",
+      "entry_count": 20,
+      "updated_at": "2026-12-18T16:48:24.591923+00:00",
+      "cache_state": {
+        "origin": "live",
+        "last_checked_at": "2026-12-18T16:51:39.967657+00:00",
+        "next_refresh_at": "2026-12-19T16:51:39.967657+00:00",
+        "last_error_code": null,
+        "complete": true,
+        "live_index_complete": true,
+        "snapshot_built_at": null
+      }
+    },
+    {
+      "repo_id": "00000000-0000-4000-8000-00000000r002",
+      "canonical_repo": "openai/plugins",
+      "enabled": 1,
+      "index_state": "Lỗi: Đạt giới hạn truy cập GitHub API",
+      "entry_count": 131,
+      "updated_at": "2026-12-17T14:02:24.501167+00:00",
+      "cache_state": {
+        "origin": "bundled",
+        "last_checked_at": "2026-12-17T15:17:20.411667+00:00",
+        "next_refresh_at": "2026-12-18T16:51:39.702933+00:00",
+        "last_error_code": "RATE_LIMITED",
+        "complete": true,
+        "live_index_complete": false,
+        "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00"
+      }
+    },
+    {
+      "repo_id": "00000000-0000-4000-8000-00000000r003",
+      "canonical_repo": "vercel-labs/agent-skills",
+      "enabled": 1,
+      "index_state": "Đã kiểm tra",
+      "entry_count": 9,
+      "updated_at": "2026-12-18T16:48:30.301629+00:00",
+      "cache_state": {
+        "origin": "live",
+        "last_checked_at": "2026-12-18T16:50:39.869468+00:00",
+        "next_refresh_at": "2026-12-19T16:50:39.869468+00:00",
+        "last_error_code": null,
+        "complete": true,
+        "live_index_complete": true,
+        "snapshot_built_at": null
+      }
+    },
+    {
+      "repo_id": "00000000-0000-4000-8000-00000000r004",
+      "canonical_repo": "github/awesome-copilot",
+      "enabled": 1,
+      "index_state": "Lỗi: Đang chờ GitHub cho phép thử lại",
+      "entry_count": 486,
+      "updated_at": "2026-12-17T14:02:24.501167+00:00",
+      "cache_state": {
+        "origin": "bundled",
+        "last_checked_at": "2026-12-17T15:17:25.419438+00:00",
+        "next_refresh_at": "2026-12-18T16:51:39.436173+00:00",
+        "last_error_code": "RATE_LIMITED",
+        "complete": true,
+        "live_index_complete": false,
+        "snapshot_built_at": "2026-12-17T14:02:24.501167+00:00"
+      }
+    }
+  ],
+  "logs": [],
+  "counts": {
+    "entries": 646,
+    "repositories": 4
+  }
+}

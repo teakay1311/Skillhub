@@ -1,0 +1,29 @@
+
+> skill-manager@0.1.6 test
+> vitest run --run
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 23ms
+ ✓ tests/review-completion.test.tsx (5 tests) 28ms
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 23ms
+ ✓ tests/state-bridge.test.ts (28 tests) 30ms
+ ✓ tests/fixes-regressions.test.tsx (2 tests) 65ms
+ ✓ tests/domain.test.ts (12 tests) 53ms
+ ✓ tests/marketplace-connection.test.ts (1 test) 2ms
+stdout | tests/review-auth-invalidation.test.ts > must reconcile the native reconnect state after the refresh command loses its lease on 401
+REVIEW_FRONTEND_INVALIDATION: {"visibleState":"reconnect","visibleGeneration":2,"readbackCalls":1}
+
+ ✓ tests/review-auth-invalidation.test.ts (1 test) 2ms
+ ✓ tests/discovery-links.test.ts (4 tests) 8ms
+ ✓ tests/catalog-refresh.test.tsx (11 tests) 15ms
+ ✓ tests/full-repairs.test.tsx (12 tests) 293ms
+ ✓ tests/parity-175.test.tsx (3 tests) 328ms
+ ✓ tests/discard-lifecycle.test.tsx (13 tests) 639ms
+
+ Test Files  13 passed (13)
+      Tests  121 passed (121)
+   Start at  17:37:20
+   Duration  1.15s (transform 897ms, setup 0ms, collect 3.06s, tests 1.51s, environment 1ms, prepare 810ms)
+

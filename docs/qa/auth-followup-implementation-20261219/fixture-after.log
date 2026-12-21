@@ -1,0 +1,18 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.25s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+
+thread 'services::fix_regressions::ic4_tilde_and_inverse_overlap_are_rejected' (5019536) panicked at src/services/fix_regressions.rs:281:125:
+called `Result::unwrap()` on an `Err` value: AppError { kind: NetworkOrQuota, code: "ICLOUD_WAITING", title: "Đang chờ iCloud Drive", message: "The file “rev-643d82b1-a3c5-4b26-8921-d5441a3681a6.json” couldn’t be saved in the folder “revisions”.", field: None, retry_after_secs: Some(60), data: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::fix_regressions::ic4_tilde_and_inverse_overlap_are_rejected ... FAILED
+
+failures:
+
+failures:
+    services::fix_regressions::ic4_tilde_and_inverse_overlap_are_rejected
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 288 filtered out; finished in 0.43s
+
+error: test failed, to rerun pass `--lib`

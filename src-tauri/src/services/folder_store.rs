@@ -768,7 +768,12 @@ pub(super) fn reject_active_overlap(conn:&rusqlite::Connection,candidate:&Path)-
     if let Some(folder)=folder {
         let store=crate::core::fs_atomic::canonicalize_best_effort(&crate::core::fs_atomic::expand_user_path(&folder)?);
         let candidate=crate::core::fs_atomic::canonicalize_best_effort(candidate);
-        if candidate.starts_with(&store) || store.starts_with(&candidate) {return Err(AppError::validation("Đường dẫn trùng hoặc bao chứa kho iCloud đang liên kết."));}
+        use std::os::unix::fs::MetadataExt;
+        let contains_identity = |parent: &Path, child: &Path| {
+            let Ok(parent) = fs::metadata(parent) else { return false; };
+            child.ancestors().filter_map(|p| fs::metadata(p).ok()).any(|m| m.dev()==parent.dev() && m.ino()==parent.ino())
+        };
+        if candidate.starts_with(&store) || store.starts_with(&candidate) || contains_identity(&store,&candidate) || contains_identity(&candidate,&store) {return Err(AppError::validation("Đường dẫn trùng hoặc bao chứa kho iCloud đang liên kết."));}
     }
     Ok(())
 }

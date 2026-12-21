@@ -1,0 +1,18 @@
+
+running 1 test
+REVIEW_QUEUED_LOGOUT: backend_state=anonymous; requests_received_after_logout=1; prior_fake_authorization_received=true; final_error=CANCELLED
+
+thread 'services::github_runtime::review_probes::queued_request_must_not_send_after_disconnect' (4418154) panicked at src/services/review_runtime_probes.rs:57:5:
+assertion `left == right` failed: queued request must check auth generation again after acquiring permits
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::github_runtime::review_probes::queued_request_must_not_send_after_disconnect ... FAILED
+
+failures:
+
+failures:
+    services::github_runtime::review_probes::queued_request_must_not_send_after_disconnect
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 277 filtered out; finished in 0.02s
+

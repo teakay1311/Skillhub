@@ -1,0 +1,2707 @@
+diff --git a/.gitignore b/.gitignore
+index 85ad652..080e632 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -18,3 +18,8 @@ src-tauri/target
+ *.p12
+ *.p8
+ client_secret*.json
++
++# Local Workers state and OAuth service secrets
++.wrangler/
++.dev.vars
++.dev.vars.*
+diff --git a/docs/privacy.md b/docs/privacy.md
+index a5ddb5a..72179d5 100644
+--- a/docs/privacy.md
++++ b/docs/privacy.md
+@@ -1,18 +1,24 @@
+ # Chính sách quyền riêng tư Skillhub
+ 
+-Cập nhật cho v0.1.2, ngày 16/12/2026.
++Cập nhật cho kết nối GitHub tùy chọn, ngày 19/12/2026.
+ 
+-Skillhub lưu thư viện Skill, nhóm, bản nháp, package, cấu hình Agent/Project và nhật ký thao tác trên Mac của bạn. Ứng dụng không có máy chủ thu thập dữ liệu, quảng cáo hoặc phân tích hành vi.
++Skillhub lưu thư viện Skill, nhóm, bản nháp, package, cấu hình Agent/Project và nhật ký thao tác trên Mac của bạn. Ứng dụng không gửi dữ liệu thư viện lên máy chủ của Skillhub, không quảng cáo hoặc phân tích hành vi.
+ 
+ ## Đồng bộ tùy chọn
+ 
+ Khi bạn kết nối thư mục iCloud Drive, Skillhub ghi các gói Skill, metadata thư viện và hồ sơ cài đặt thiết bị vào kho riêng đã chọn. macOS và tài khoản iCloud của bạn đảm nhiệm chuyển tệp theo chính sách của Apple. Skillhub không nhận mật khẩu hay token Apple Account và không dùng CloudKit. SQLite, bản nháp đang làm việc và đường dẫn cài đặt trực tiếp của Agent không được đưa vào thư mục đồng bộ.
+ 
+-Skillhub chỉ đồng bộ qua thư mục do bạn chọn và không có tài khoản đăng nhập riêng. Dữ liệu cục bộ và bản sao phục hồi cũ do bạn kiểm soát. Ngắt kết nối đồng bộ không xóa dữ liệu trên máy hoặc iCloud; chức năng đặt lại kho yêu cầu xác nhận trong ứng dụng.
++Đồng bộ iCloud chỉ đi qua thư mục do bạn chọn và không yêu cầu tài khoản Skillhub. Dữ liệu cục bộ và bản sao phục hồi cũ do bạn kiểm soát. Ngắt kết nối đồng bộ không xóa dữ liệu trên máy hoặc iCloud; chức năng đặt lại kho yêu cầu xác nhận trong ứng dụng.
+ 
+ ## Kết nối khác và xóa dữ liệu
+ 
+-Marketplace tải danh mục/gói từ GitHub khi bạn yêu cầu, giữ các kiểm tra an toàn hiện có. Nội dung Skill có thể chứa dữ liệu riêng của bạn; kiểm tra trước khi nhập, xuất hoặc đồng bộ.
++Marketplace có danh mục đi kèm ứng dụng, kiểm tra cập nhật GitHub ở nền khi đến hạn và tải gói khi bạn yêu cầu. Chỉ repository công khai được hỗ trợ; các kiểm tra an toàn hiện có vẫn được áp dụng.
++
++Kết nối tài khoản GitHub là tùy chọn. Khi kết nối, ứng dụng mở trình duyệt GitHub và nhận mã qua địa chỉ loopback trên chính Mac. Dịch vụ đổi token riêng của Skillhub trên Cloudflare Workers chuyển mã/token làm mới tới endpoint OAuth cố định của GitHub qua HTTPS; dịch vụ không nhận Skill, đường dẫn Agent hoặc dữ liệu thư viện. GitHub và Cloudflare nhận thông tin mạng cần thiết để xử lý kết nối. Dịch vụ giữ trạng thái phiên, PKCE challenge và callback tối đa 10 phút; bộ đếm giới hạn sử dụng địa chỉ IP đã băm được dọn sau cửa sổ ngắn. Không lưu access token/refresh token trên dịch vụ và không bật nhật ký request/body của Worker.
++
++Token trên Mac được lưu cùng nhau trong một mục Keychain không đồng bộ iCloud, riêng theo định danh ứng dụng. Tùy chọn kết nối, thời gian chờ quota và mã người dùng GitHub dạng số phục vụ phân tách quota được giữ trong dữ liệu cục bộ của ứng dụng, ngoài thư viện đã chọn. Token không đi vào giao diện, SQLite thư viện, backup ZIP hoặc kho iCloud. Các lời gọi lấy repository vẫn đi trực tiếp từ Mac tới GitHub; token không gửi tới raw/CDN hoặc host tùy chỉnh.
++
++Ngắt GitHub trên máy này ngừng sử dụng token và xóa mục Keychain cục bộ; lỗi xóa được hiển thị để thử lại. Việc này không thu hồi quyền trên các Mac khác và không thay đổi tài khoản iCloud. Bạn có thể thu hồi toàn bộ quyền ứng dụng tại mục Authorized OAuth Apps của GitHub. Nội dung Skill có thể chứa dữ liệu riêng của bạn; kiểm tra trước khi nhập, xuất hoặc đồng bộ.
+ 
+ Bạn có thể sao lưu ZIP, gỡ thư mục kho trong Finder sau khi ngắt kết nối trên các máy, hoặc xóa thư viện cục bộ sau khi đóng ứng dụng và giữ bản sao cần thiết. Xóa một tệp trên iCloud có thể truyền việc xóa tới các Mac cùng tài khoản.
+ 
+diff --git a/src-tauri/Cargo.lock b/src-tauri/Cargo.lock
+index 15d245b..16c6ba1 100644
+--- a/src-tauri/Cargo.lock
++++ b/src-tauri/Cargo.lock
+@@ -3205,6 +3205,29 @@ version = "1.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+ 
++[[package]]
++name = "security-framework"
++version = "3.7.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "b7f4bc775c73d9a02cde8bf7b2ec4c9d12743edf609006c7facc23998404cd1d"
++dependencies = [
++ "bitflags 2.13.2",
++ "core-foundation",
++ "core-foundation-sys",
++ "libc",
++ "security-framework-sys",
++]
++
++[[package]]
++name = "security-framework-sys"
++version = "2.17.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6ce2691df843ecc5d231c0b14ece2acc3efb62c0a398c7e1d875f3983ce020e3"
++dependencies = [
++ "core-foundation-sys",
++ "libc",
++]
++
+ [[package]]
+ name = "selectors"
+ version = "0.41.0"
+@@ -3465,10 +3488,13 @@ checksum = "54b968a05db2b6e4775083dace666558c5ebb5fce602385006c48dfe8d68454e"
+ name = "skill-manager"
+ version = "0.1.6"
+ dependencies = [
++ "base64 0.22.1",
+  "block2",
+  "chrono",
++ "core-foundation",
+  "dirs 6.0.0",
+  "fs2",
++ "getrandom 0.4.4",
+  "hex",
+  "libc",
+  "notify",
+@@ -3477,6 +3503,8 @@ dependencies = [
+  "objc2-foundation",
+  "reqwest 0.12.28",
+  "rusqlite",
++ "security-framework",
++ "security-framework-sys",
+  "serde",
+  "serde_json",
+  "serde_yaml",
+diff --git a/src-tauri/Cargo.toml b/src-tauri/Cargo.toml
+index b0b7dad..a4e20fa 100644
+--- a/src-tauri/Cargo.toml
++++ b/src-tauri/Cargo.toml
+@@ -40,8 +40,13 @@ fs2 = "0.4"
+ libc = "0.2"
+ tempfile = "3"
+ thiserror = "2"
++base64 = "0.22"
++getrandom = "0.4"
+ 
+ [target.'cfg(target_os = "macos")'.dependencies]
++security-framework = "3"
++security-framework-sys = "2"
++core-foundation = "0.10"
+ objc2 = "0.6"
+ block2 = "0.6"
+ objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSObject", "NSString", "NSData", "NSArray", "NSError", "NSValue", "NSURL", "NSFileCoordinator", "NSFileManager", "NSFilePresenter", "block2"] }
+diff --git a/src-tauri/src/commands.rs b/src-tauri/src/commands.rs
+index d2b56eb..0560008 100644
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -57,7 +57,6 @@ use crate::services::marketplace::{
+     marketplace_inspect_url as svc_marketplace_inspect_url,
+     marketplace_list_entries as svc_marketplace_list_entries,
+     marketplace_list_repos as svc_marketplace_list_repos,
+-    marketplace_refresh_index as svc_marketplace_refresh_index,
+     marketplace_remove_repo as svc_marketplace_remove_repo,
+     marketplace_toggle_repo as svc_marketplace_toggle_repo,
+     marketplace_update_skill as svc_marketplace_update_skill, MarketplaceDownloadRequest,
+@@ -176,6 +175,7 @@ pub(crate) fn read_app_payload(db: &Database, watcher_active: bool, summaries: b
+         capabilities.insert("summary_payload".into(), true);
+     }
+     Ok(AppBootstrapDto {
++        github_connection: crate::services::github_auth::status(),
+         workspace_uuid,
+         storage_root,
+         lang,
+@@ -206,7 +206,7 @@ fn read_selected_sections(db:&Database,watcher:bool,sections:&[String])->AppResu
+             "agents"=>{data["agents"]=serde_json::to_value(svc_agents_list(db,false)?)?;data["scan_roots"]=serde_json::to_value(svc_scan_roots_list(db)?)?;},
+             "installations"=>data["installations"]=serde_json::to_value(svc_installations_list(db)?)?,
+             "scan"=>{let mut scan=scan_last_result(db)?;let needs=crate::services::scanner::scan_cache_requires_rescan_with(db,scan.as_ref())?;if let Some(s)=&mut scan{for o in &mut s.observations{o.skill_md.clear();o.files.clear();}}data["last_scan"]=serde_json::to_value(scan)?;data["capabilities"]["scan_cache_requires_rescan"]=serde_json::json!(needs);},
+-            "catalog"=>{let(repos,mut entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;for e in &mut entries{e.skill_md.clear();e.files.clear();}data["catalog_repos"]=serde_json::to_value(repos)?;data["catalog_entries"]=serde_json::to_value(entries)?;},
++            "catalog"=>{let(repos,mut entries)=crate::services::marketplace::marketplace_catalog_snapshot(db)?;for e in &mut entries{e.skill_md.clear();e.files.clear();}data["github_connection"]=serde_json::to_value(crate::services::github_auth::status())?;data["catalog_repos"]=serde_json::to_value(repos)?;data["catalog_entries"]=serde_json::to_value(entries)?;},
+             "settings_sync"=>{data["lang"]=serde_json::json!("Tiếng Việt");data["watch_enabled"]=serde_json::json!(db.get_meta("watch_enabled")?.as_deref()!=Some("0"));data["sync_connection"]=serde_json::to_value(svc_sync_status(db)?)?;data["device_profiles"]=serde_json::to_value(svc_device_profiles_list(db)?)?;data["conflict_backups"]=serde_json::to_value(svc_sync_list_conflict_backups(db)?)?;data["logs"]=serde_json::to_value(db.list_logs(100)?)?;},
+             _=>return Err(AppError::validation("Phần dữ liệu không hợp lệ."))
+         }
+@@ -960,9 +960,15 @@ pub async fn marketplace_refresh_index(
+     app: AppHandle,
+     state: State<'_, AppBackendState>,
+     repo_id: Option<String>,
++    mode: Option<String>,
+ ) -> AppResult<Vec<CatalogRepoDto>> {
++    let automatic = match mode.as_deref() {
++        None | Some("manual") => false,
++        Some("auto") => true,
++        _ => return Err(AppError::validation("Chế độ cập nhật không hợp lệ.")),
++    };
+     let _refresh=state.catalog_refresh_lock.try_lock().map_err(|_|AppError::conflict("CATALOG_REFRESH_IN_PROGRESS","Đang làm mới danh mục","Đã có một lượt làm mới Marketplace đang chạy.",None))?;
+-    let result=state.ops.cloud_scope(svc_marketplace_refresh_index(&state.db, repo_id.as_deref(), None)).await;
++    let result=state.ops.cloud_scope(crate::services::marketplace::marketplace_refresh_index_mode(&state.db, repo_id.as_deref(), None, automatic)).await;
+     if result.as_ref().err().is_none_or(|e|e.code!="CANCELLED") {emit_library_refreshed(&app);}
+     result
+ }
+@@ -1363,3 +1369,24 @@ pub async fn source_apply(app:AppHandle,state:State<'_,AppBackendState>,request:
+ pub async fn marketplace_discover(state:State<'_,AppBackendState>,query:String,page:usize,session_id:Option<String>)->AppResult<crate::services::marketplace::DiscoveryResult>{
+     state.ops.cloud_scope(crate::services::marketplace::marketplace_discover_session(&state.db,&query,page,session_id.as_deref(),None)).await
+ }
++
++
++#[tauri::command]
++pub fn github_connection_status() -> crate::services::github_auth::Status {
++    crate::services::github_auth::status()
++}
++#[tauri::command]
++pub async fn github_connect(app: AppHandle) -> AppResult<crate::services::github_auth::Status> {
++    use tauri_plugin_opener::OpenerExt;
++    let result = crate::services::github_auth::connect(|url| app.opener().open_url(url, None::<&str>).map_err(|_|AppError::internal("Không mở được trình duyệt đăng nhập."))).await;
++    let _=app.emit("github-connection-changed",crate::services::github_auth::status());
++    result
++}
++#[tauri::command]
++pub async fn github_disconnect(app: AppHandle) -> AppResult<crate::services::github_auth::Status> {
++    let result=tokio::task::spawn_blocking(crate::services::github_auth::disconnect).await.map_err(|_|AppError::internal("Không ngắt được kết nối GitHub."))?;
++    let _=app.emit("github-connection-changed",crate::services::github_auth::status());
++    result
++}
++#[tauri::command]
++pub fn github_cancel_connect() { crate::services::github_auth::cancel(); }
+diff --git a/src-tauri/src/core/mod.rs b/src-tauri/src/core/mod.rs
+index f6e4649..8c77b59 100644
+--- a/src-tauri/src/core/mod.rs
++++ b/src-tauri/src/core/mod.rs
+@@ -7,3 +7,5 @@ pub mod ops;
+ pub mod validation;
+ 
+ pub mod sync_migration;
++
++pub mod github_credentials;
+diff --git a/src-tauri/src/core/models.rs b/src-tauri/src/core/models.rs
+index 9bf7595..60dfb1f 100644
+--- a/src-tauri/src/core/models.rs
++++ b/src-tauri/src/core/models.rs
+@@ -441,6 +441,8 @@ pub struct OperationProgressEvent {
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize)]
+ pub struct AppBootstrapDto {
++    #[serde(default)]
++    pub github_connection: crate::services::github_auth::Status,
+     pub workspace_uuid: String,
+     pub storage_root: String,
+     pub lang: String,
+diff --git a/src-tauri/src/lib.rs b/src-tauri/src/lib.rs
+index 95eebfd..7553eb1 100644
+--- a/src-tauri/src/lib.rs
++++ b/src-tauri/src/lib.rs
+@@ -170,11 +170,23 @@ pub fn run() {
+                 }
+             });
+ 
++            let auth_path = app.path().app_local_data_dir()?.join("github-connection.state");
++            let auth_namespace = app.config().identifier.clone();
++            // Keychain restore never blocks bootstrap and is forbidden from showing UI.
++            let auth_app=app.handle().clone();
++            tauri::async_runtime::spawn_blocking(move || {
++                crate::services::github_auth::initialize(auth_path, auth_namespace);
++                let _=auth_app.emit("github-connection-changed",crate::services::github_auth::status());
++            });
+             app.manage(state);
+             Ok(())
+         })
+         .invoke_handler(tauri::generate_handler![
+             // Bootstrap & Settings
++            commands::github_connection_status,
++            commands::github_connect,
++            commands::github_disconnect,
++            commands::github_cancel_connect,
+             commands::app_bootstrap,
+             commands::app_read_state,
+             commands::agents_discover,
+diff --git a/src-tauri/src/services/catalog_ready_tests.rs b/src-tauri/src/services/catalog_ready_tests.rs
+index 39dc5d9..9165d1f 100644
+--- a/src-tauri/src/services/catalog_ready_tests.rs
++++ b/src-tauri/src/services/catalog_ready_tests.rs
+@@ -372,7 +372,7 @@ async fn server() -> Server {
+                 } else if path == "/repos/qa/catalog" {
+                     (
+                         200,
+-                        serde_json::json!({"default_branch":"main","license":{"spdx_id":"MIT"}})
++                        serde_json::json!({"private":phase==99,"visibility":if phase==99{"private"}else{"public"},"default_branch":"main","license":{"spdx_id":"MIT"}})
+                             .to_string(),
+                     )
+                 } else if path == "/repos/qa/catalog/commits/main" {
+@@ -1154,3 +1154,39 @@ async fn ag_16_inspect_truncated_tree_uses_pinned_non_recursive_fallback() {
+     assert_eq!(entry.commit_sha,"6".repeat(40));assert!(entry.files.contains(&"SKILL.md".into()));
+     let paths=server.paths.lock().unwrap();assert!(paths.iter().any(|p|p==&format!("/repos/qa/catalog/git/trees/{}","6".repeat(40))));
+ }
++
++
++#[tokio::test]
++async fn automatic_refresh_skips_fresh_sources_but_manual_still_checks_etag() {
++    let t = tempfile::tempdir().unwrap();
++    let db = Database::open(t.path()).unwrap();
++    db.conn.lock().unwrap().execute("UPDATE catalog_repos SET enabled=0", []).unwrap();
++    let server = server().await;
++    let fresh = marketplace_add_repo(&db, "qa/catalog").unwrap();
++    marketplace_refresh_index(&db, Some(&fresh.repo_id), Some(server.config.clone())).await.unwrap();
++    let due = marketplace_add_repo(&db, "qa/due").unwrap();
++    server.paths.lock().unwrap().clear();
++    assert!(marketplace_refresh_index_mode(&db, None, Some(server.config.clone()), true).await.is_err());
++    assert_eq!(*server.paths.lock().unwrap(), vec!["/repos/qa/due"]);
++    server.paths.lock().unwrap().clear();
++    marketplace_refresh_index_mode(&db, Some(&fresh.repo_id), Some(server.config.clone()), false).await.unwrap();
++    assert_eq!(*server.paths.lock().unwrap(), vec!["/repos/qa/catalog", "/repos/qa/catalog/commits/main"]);
++    assert_ne!(due.repo_id, fresh.repo_id);
++    integrity(&db);
++}
++
++
++#[tokio::test]
++async fn private_repository_is_rejected_before_tree_or_content_and_keeps_catalog() {
++    let t=tempfile::tempdir().unwrap(); let db=Database::open(t.path()).unwrap();
++    db.conn.lock().unwrap().execute("UPDATE catalog_repos SET enabled=0",[]).unwrap();
++    let server=server().await;
++    let repo=marketplace_add_repo(&db,"qa/catalog").unwrap();
++    marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.unwrap();
++    let before=marketplace_list_entries(&db,"",None,None).unwrap().into_iter().map(|e|(e.entry_id,e.commit_sha)).collect::<Vec<_>>();
++    server.paths.lock().unwrap().clear(); server.phase.store(99,Ordering::SeqCst);
++    assert!(marketplace_refresh_index(&db,Some(&repo.repo_id),Some(server.config.clone())).await.is_err());
++    assert_eq!(*server.paths.lock().unwrap(),vec!["/repos/qa/catalog"]);
++    let after=marketplace_list_entries(&db,"",None,None).unwrap().into_iter().map(|e|(e.entry_id,e.commit_sha)).collect::<Vec<_>>();
++    assert_eq!(before,after); integrity(&db);
++}
+diff --git a/src-tauri/src/services/github_runtime.rs b/src-tauri/src/services/github_runtime.rs
+index 8d95c6f..69f5591 100644
+--- a/src-tauri/src/services/github_runtime.rs
++++ b/src-tauri/src/services/github_runtime.rs
+@@ -1,4 +1,4 @@
+-//! Shared anonymous GitHub transport. Permits live until the response body is consumed.
++//! Shared GitHub transport. Permits live until the response body is consumed.
+ use crate::core::error::{AppError, AppResult};
+ use reqwest::{
+     header::{HeaderMap, HeaderValue, USER_AGENT},
+@@ -18,6 +18,7 @@ struct Runtime {
+     background: Arc<Semaphore>,
+     background_api: Arc<Semaphore>,
+     deadlines: Mutex<HashMap<String, i64>>,
++    quotas: Mutex<HashMap<String, Quota>>,
+ }
+ fn runtime() -> AppResult<&'static Runtime> {
+     static R: OnceLock<Result<Runtime, String>> = OnceLock::new();
+@@ -40,6 +41,7 @@ fn runtime() -> AppResult<&'static Runtime> {
+                 background: Arc::new(Semaphore::new(2)),
+                 background_api: Arc::new(Semaphore::new(1)),
+                 deadlines: Mutex::new(HashMap::new()),
++                quotas: Mutex::new(HashMap::new()),
+             })
+             .map_err(|e| e.to_string())
+     })
+@@ -49,15 +51,19 @@ fn runtime() -> AppResult<&'static Runtime> {
+ #[derive(Clone)]
+ pub struct Client {
+     background: bool,
++    pub(crate) auth: super::github_auth::Lease,
+ }
+ pub fn client(background: bool) -> AppResult<Client> {
+     runtime()?;
+-    Ok(Client { background })
++    Ok(Client { background, auth: super::github_auth::lease() })
+ }
+ pub struct Request {
+     request: reqwest::RequestBuilder,
+     url: Option<url::Url>,
+     background: bool,
++    auth: super::github_auth::Lease,
++    explicit_token: Option<String>,
++    quota_subject: Option<String>,
+ }
+ impl Client {
+     pub fn get(&self, url: impl AsRef<str>) -> Request {
+@@ -66,6 +72,9 @@ impl Client {
+             request: runtime().unwrap().client.get(url.as_ref()),
+             url: parsed,
+             background: self.background,
++            auth: self.auth.clone(),
++            explicit_token: None,
++            quota_subject: None,
+         }
+     }
+ }
+@@ -76,6 +85,7 @@ impl Request {
+     }
+     pub async fn send(self) -> AppResult<Response> {
+         let runtime = runtime()?;
++        self.auth.check()?;
+         let url = self
+             .url
+             .as_ref()
+@@ -90,13 +100,14 @@ impl Request {
+                 });
+             }
+         }
+-        let is_api = url.path().starts_with("/repos/") || url.path().starts_with("/search/");
++        let is_api = url.path() == "/user" || url.path().starts_with("/repos/") || url.path().starts_with("/search/");
+         let kind = if url.path().starts_with("/search/") {
+             "search"
+         } else {
+             "core"
+         };
+-        let key = format!("{}:{kind}", url.origin().ascii_serialization());
++        let subject=self.quota_subject.as_deref().unwrap_or(&self.auth.subject);
++        let key = format!("{}:{subject}:{kind}", url.origin().ascii_serialization());
+         let secondary = format!("{}:secondary", url.origin().ascii_serialization());
+         let check_quota = || -> AppResult<()> {
+             let now = chrono::Utc::now().timestamp();
+@@ -128,6 +139,15 @@ impl Request {
+         };
+         for attempt in 0..2 {
+             check_quota()?;
++            self.auth.check()?;
++            let mut request = self.request.try_clone().ok_or_else(|| AppError::internal("Không thể lặp yêu cầu GitHub."))?;
++            // No default Authorization header: raw/CDN/custom/mock hosts never receive credentials.
++            if authorized_endpoint(url) {
++                if let Some(token) = match &self.explicit_token { Some(token)=>Some(token.clone()), None=>super::github_auth::authorization(&self.auth).await? } {
++                    request = request.bearer_auth(token);
++                }
++            }
++            self.auth.check()?;
+             let mut permits = Vec::new();
+             // Background jobs cannot fill all interactive HTTP/API slots.
+             if self.background {
+@@ -172,12 +192,7 @@ impl Request {
+             if cfg!(test) && std::env::var_os("SKILLHUB_QA_HTTP_TRACE").is_some() {
+                 eprintln!("QA_HTTP request {}", url);
+             }
+-            let response = self
+-                .request
+-                .try_clone()
+-                .ok_or_else(|| AppError::internal("Không thể lặp yêu cầu GitHub."))?
+-                .send()
+-                .await;
++            let response = request.send().await;
+             match response {
+                 Ok(mut response) => {
+                     if cfg!(test) && std::env::var_os("SKILLHUB_QA_HTTP_TRACE").is_some() {
+@@ -190,7 +205,18 @@ impl Request {
+                         continue;
+                     }
+                     let status = response.status();
+-                    let headers = response.headers().clone();
++                    let mut headers = response.headers().clone();
++                    if is_api {
++                        let number=|name|headers.get(name).and_then(|v|v.to_str().ok()).and_then(|s|s.parse::<i64>().ok());
++                        if let (Some(remaining),Some(limit),Some(reset_at))=(number("x-ratelimit-remaining"),number("x-ratelimit-limit"),number("x-ratelimit-reset")) {
++                            let resource=headers.get("x-ratelimit-resource").and_then(|v|v.to_str().ok()).unwrap_or(kind).to_string();
++                            runtime.quotas.lock().unwrap().insert(format!("{subject}:{resource}"),Quota{resource,remaining,limit,reset_at});
++                            if remaining==0 && reset_at>chrono::Utc::now().timestamp(){
++                                let mut deadlines=runtime.deadlines.lock().unwrap();
++                                let deadline=deadlines.entry(key.clone()).or_default(); *deadline=(*deadline).max(reset_at);
++                            }
++                        }
++                    }
+                     let mut body = Vec::new();
+                     let mut failed = None;
+                     { // Error bodies identify GitHub's secondary rate limit as well.
+@@ -223,6 +249,8 @@ impl Request {
+                             let mut deadlines=runtime.deadlines.lock().unwrap();
+                             let old=deadlines.entry(key.clone()).or_default();*old=(*old).max(deadline);
+                             if !primary {let old=deadlines.entry(secondary.clone()).or_default();*old=(*old).max(deadline);}
++                            // Preserve secondary/body-only throttling for every caller's error mapper.
++                            headers.insert("retry-after", HeaderValue::from_str(&(deadline-now).to_string()).unwrap());
+                         }
+                     }
+                     drop(response);
+@@ -239,6 +267,10 @@ impl Request {
+                             None,
+                         ));
+                     }
++                    if status.as_u16()==401 && self.explicit_token.is_none() && authorized_endpoint(url) && self.auth.subject!="anonymous" {
++                        return Err(super::github_auth::invalidate(&self.auth));
++                    }
++                    self.auth.check()?;
+                     if is_pinned_markdown(url) && status.is_success() {
+                         remember_content(url.as_str(), &body);
+                     }
+@@ -267,6 +299,45 @@ impl Request {
+         unreachable!()
+     }
+ }
++#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
++pub struct Quota { pub resource:String, pub remaining:i64, pub limit:i64, pub reset_at:i64 }
++pub fn quotas(subject:&str) -> Vec<Quota> {
++    runtime().map(|r|r.quotas.lock().unwrap().iter().filter(|(key,_)|key.starts_with(&format!("{subject}:"))).map(|(_,value)|value.clone()).collect()).unwrap_or_default()
++}
++fn token_bucket(token:&str) -> String {
++    use sha2::{Digest,Sha256};
++    format!("pending-{}",hex::encode(Sha256::digest(token.as_bytes())))
++}
++pub fn identify_quota(token:&str, id:u64) {
++    if let Ok(runtime)=runtime(){
++        let pending=token_bucket(token);
++        for resource in ["core","search"] {
++            { let mut quotas=runtime.quotas.lock().unwrap();
++              if let Some(quota)=quotas.remove(&format!("{pending}:{resource}")) { quotas.insert(format!("{id}:{resource}"),quota); }
++            }
++            let mut deadlines=runtime.deadlines.lock().unwrap();
++            if let Some(deadline)=deadlines.remove(&format!("https://api.github.com:{pending}:{resource}")) { let entry=deadlines.entry(format!("https://api.github.com:{id}:{resource}")).or_default(); *entry=(*entry).max(deadline); }
++        }
++    }
++}
++pub async fn identity(token:&str, epoch:&super::github_auth::Lease) -> AppResult<serde_json::Value> {
++    let endpoint="https://api.github.com/user".to_string();
++    #[cfg(test)] let endpoint=super::github_auth::qa_identity_url().unwrap_or(endpoint);
++    let mut request=client(false)?.get(endpoint);
++    request.auth=epoch.clone();
++    request.explicit_token=Some(token.into());
++    request.quota_subject=Some(token_bucket(token));
++    let response=Box::pin(request.send()).await?;
++    if !response.status().is_success(){return Err(super::marketplace::map_github_error(response.status(),response.headers()));}
++    response.json().await
++}
++
++pub(crate) fn authorized_endpoint(url: &url::Url) -> bool {
++    url.scheme()=="https" && url.host_str()==Some("api.github.com") && url.port().is_none()
++        && url.username().is_empty() && url.password().is_none()
++        && (url.path()=="/user" || url.path().starts_with("/repos/") || url.path()=="/search/repositories")
++}
++
+ pub struct Response {
+     context: String,
+     status: StatusCode,
+@@ -399,6 +470,22 @@ mod tests {
+             task,
+         }
+     }
++    #[test]
++    fn credentials_are_only_allowed_on_the_official_api_and_approved_paths() {
++        for value in ["https://api.github.com/user","https://api.github.com/repos/qa/catalog","https://api.github.com/search/repositories?q=skill"] {
++            assert!(authorized_endpoint(&url::Url::parse(value).unwrap()));
++        }
++        for value in ["http://api.github.com/user","https://api.github.com.evil.test/user","https://evil.test/repos/qa/catalog","https://api.github.com:8443/user","https://token@api.github.com/user","https://raw.githubusercontent.com/qa/catalog/main/SKILL.md","https://codeload.github.com/qa/catalog/zip/main","https://api.github.com/unknown"] {
++            assert!(!authorized_endpoint(&url::Url::parse(value).unwrap()));
++        }
++    }
++    #[tokio::test]
++    async fn secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden() {
++        let server=server(403,b"{\"message\":\"secondary rate limit\"}".to_vec(),"").await;
++        let response=client(false).unwrap().get(format!("{}/repos/qa/catalog",server.url)).send().await.unwrap();
++        let error=super::super::marketplace::map_github_error(response.status(),response.headers());
++        assert_eq!(error.code,"RATE_LIMITED");assert!(error.retry_after_secs.unwrap()>0);
++    }
+     #[tokio::test]
+     async fn ag_03_permission_denial_does_not_set_quota_cooldown() {
+         let denied=server(403,b"{\"message\":\"Forbidden\"}".to_vec(),"x-ratelimit-remaining: 57\r\nx-ratelimit-reset: 9999999999\r\n").await;
+diff --git a/src-tauri/src/services/marketplace.rs b/src-tauri/src/services/marketplace.rs
+index efebcd2..bc81c34 100644
+--- a/src-tauri/src/services/marketplace.rs
++++ b/src-tauri/src/services/marketplace.rs
+@@ -92,7 +92,7 @@ pub(super) fn map_github_error(status: reqwest::StatusCode, headers: &HeaderMap)
+             return AppError::network(
+                 "RATE_LIMITED",
+                 "Đạt giới hạn truy cập GitHub API",
+-                "GitHub tạm thời giới hạn yêu cầu không đăng nhập. Vui lòng thử lại sau ít phút.",
++                "GitHub tạm thời giới hạn yêu cầu. Danh mục đã lưu vẫn dùng được; hãy thử lại sau thời gian chờ.",
+                 retry_after.or(Some(60)),
+             );
+         }
+@@ -112,10 +112,23 @@ pub(super) fn map_github_error(status: reqwest::StatusCode, headers: &HeaderMap)
+ 
+ #[derive(Debug, Deserialize)]
+ struct RepoInfoResp {
++    #[serde(default)]
++    private: Option<bool>,
++    #[serde(default)]
++    visibility: Option<String>,
+     default_branch: String,
+     license: Option<RepoLicense>,
+ }
+ 
++impl RepoInfoResp {
++    fn public_only(&self, api_base: &str) -> AppResult<()> {
++        // Anonymous legacy fixtures remain supported; real GitHub metadata must be explicit.
++        let explicit = self.private == Some(false) && self.visibility.as_deref().is_none_or(|v|v=="public");
++        let mock = cfg!(test) && api_base.starts_with("http://127.0.0.1:") && self.private.is_none() && self.visibility.is_none();
++        if explicit || mock { Ok(()) } else { Err(AppError::security_blocked("Chỉ hỗ trợ repository công khai", "Repository riêng tư hoặc thiếu metadata công khai không được đọc, lập chỉ mục hay tải.")) }
++    }
++}
++
+ #[derive(Debug, Deserialize)]
+ struct RepoLicense {
+     spdx_id: Option<String>,
+@@ -201,10 +214,11 @@ pub(super) fn evaluate_catalog_risk(skill_md: &str, files: &[String]) -> (String
+ 
+ /// Lists all curated and user-added GitHub Marketplace repositories (§8.1).
+ pub fn marketplace_list_repos(db: &Database) -> AppResult<Vec<CatalogRepoDto>> {
+-    repos_conn(&db.conn.lock().unwrap())
++    let subject=super::github_auth::lease().subject;
++    repos_conn(&db.conn.lock().unwrap(), &subject)
+ }
+ 
+-fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
++fn repos_conn(conn: &rusqlite::Connection, subject: &str) -> AppResult<Vec<CatalogRepoDto>> {
+     let mut stmt=conn.prepare("SELECT repo_id,canonical_repo,enabled,index_state,entry_count,updated_at FROM catalog_repos WHERE deleted_at IS NULL ORDER BY canonical_repo ASC")?;
+     let raw = stmt
+         .query_map([], |r| {
+@@ -220,7 +234,14 @@ fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
+         .collect::<Result<Vec<_>, _>>()?;
+     raw.into_iter()
+         .map(|(repo_id, repo, enabled, state, count, updated_at)| {
+-            let meta = super::catalog_cache::state(conn, &repo_id)?;
++            let mut meta = super::catalog_cache::state(conn, &repo_id)?;
++            if meta.last_error_code.as_deref()==Some("RATE_LIMITED") && subject != "anonymous" {
++                meta.last_error_code=None; meta.next_refresh_at=None;
++            }
++            if let Some(deadline)=super::github_auth::source_rate_for(&repo_id, subject) {
++                meta.last_error_code=Some("RATE_LIMITED".into());
++                meta.next_refresh_at=chrono::DateTime::from_timestamp(deadline,0).map(|t|t.to_rfc3339());
++            }
+             Ok(CatalogRepoDto {
+                 repo_id,
+                 repo,
+@@ -243,10 +264,11 @@ fn repos_conn(conn: &rusqlite::Connection) -> AppResult<Vec<CatalogRepoDto>> {
+ pub fn marketplace_catalog_snapshot(
+     db: &Database,
+ ) -> AppResult<(Vec<CatalogRepoDto>, Vec<CatalogEntryDto>)> {
++    let subject=super::github_auth::lease().subject;
+     let conn = db.conn.lock().unwrap();
+-    if !conn.is_autocommit() { return Ok((repos_conn(&conn)?, entries_conn(&conn, "", None, None)?)); }
++    if !conn.is_autocommit() { return Ok((repos_conn(&conn,&subject)?, entries_conn(&conn, "", None, None)?)); }
+     let tx = conn.unchecked_transaction()?;
+-    let repos = repos_conn(&tx)?;
++    let repos = repos_conn(&tx,&subject)?;
+     let entries = entries_conn(&tx, "", None, None)?;
+     tx.commit()?;
+     Ok((repos, entries))
+@@ -358,6 +380,15 @@ pub async fn marketplace_refresh_index(
+     db: &Database,
+     repo_id_opt: Option<&str>,
+     cfg: Option<GitHubConfig>,
++) -> AppResult<Vec<CatalogRepoDto>> {
++    marketplace_refresh_index_mode(db, repo_id_opt, cfg, false).await
++}
++
++pub async fn marketplace_refresh_index_mode(
++    db: &Database,
++    repo_id_opt: Option<&str>,
++    cfg: Option<GitHubConfig>,
++    automatic: bool,
+ ) -> AppResult<Vec<CatalogRepoDto>> {
+     use super::catalog_cache::{self, CatalogEntry};
+     let config = cfg.unwrap_or_else(GitHubConfig::from_env);
+@@ -392,10 +423,16 @@ pub async fn marketplace_refresh_index(
+         for attempt in 0..2 {
+             result = async {
+             validate_repo(&canonical_repo)?;
++            if let Some(deadline)=super::github_auth::source_rate(&repo_id) {
++                return Err(AppError::network("RATE_LIMITED","Đang chờ GitHub cho phép thử lại","Danh mục đã lưu vẫn dùng được.",Some((deadline-Utc::now().timestamp()).max(1) as u64)));
++            }
+             let (mut meta,old_commit,complete,old_md,previous_etag,cache_before)={
+                 let conn=db.conn.lock().unwrap();
+                 if !still_current(&conn)? {return Ok(());}
+-                let meta=catalog_cache::state(&conn,&repo_id)?;
++                let mut meta=catalog_cache::state(&conn,&repo_id)?;
++                if meta.last_error_code.as_deref()==Some("RATE_LIMITED") && client.auth.subject != "anonymous" {
++                    meta.last_error_code=None; meta.next_refresh_at=None;
++                }
+                 if meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).is_some_and(|t|t>Utc::now()) && meta.last_error_code.as_deref()==Some("RATE_LIMITED") {
+                     return Err(AppError::network("RATE_LIMITED","Đạt giới hạn truy cập GitHub API","Đang chờ thời điểm thử lại do GitHub cung cấp.",meta.next_refresh_at.as_deref().and_then(|s|chrono::DateTime::parse_from_rfc3339(s).ok()).map(|t|(t.timestamp()-Utc::now().timestamp()).max(1) as u64)));
+                 }
+@@ -404,6 +441,11 @@ pub async fn marketplace_refresh_index(
+                 let mut stmt=conn.prepare("SELECT skill_dir,COALESCE(skill_md_cache,'') FROM catalog_entries WHERE repo_id=?1")?;
+                 let old:HashMap<String,String>=stmt.query_map([&repo_id],|r|Ok((r.get(0)?,r.get(1)?)))?.collect::<Result<_,_>>()?;
+                 let complete = cache.is_complete() && meta.live_index_complete;
++                if automatic && complete && meta.next_refresh_at.as_deref()
++                    .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
++                    .is_some_and(|t| t > Utc::now()) {
++                    return Ok(());
++                }
+                 let commit = cache.commit.clone();
+                 (meta,commit,complete,old,previous_etag,cache)
+             };
+@@ -411,6 +453,7 @@ pub async fn marketplace_refresh_index(
+                 ?;
+             if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+             let info:RepoInfoResp=response.json().await?;
++            info.public_only(&config.api_base)?;
+             let license=info.license.and_then(|l|l.spdx_id).unwrap_or_else(||"Unspecified".into());
+             // A commit is resolved once, independently of the tree object's SHA.
+             let mut commit_url=url::Url::parse(&format!("{}/repos/{}/commits/",config.api_base,canonical_repo)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
+@@ -479,6 +522,7 @@ pub async fn marketplace_refresh_index(
+                 }
+             }
+             if db.root_path()!=root{return Err(AppError::cancelled());}
++            let _auth_publication = client.auth.publication()?;
+             let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+             if !still_current(&tx)? {return Ok(());}
+             let mut published = catalog_cache::state(&tx, &repo_id)?;
+@@ -515,6 +559,13 @@ pub async fn marketplace_refresh_index(
+             break;
+         }
+         if let Err(error) = result {
++            let _auth_publication = client.auth.publication()?;
++            if error.code == "CANCELLED" { return Err(error); }
++            if error.code == "RATE_LIMITED" && client.auth.subject != "anonymous" {
++                super::github_auth::remember_source_rate(&client.auth, &repo_id, error.retry_after_secs.unwrap_or(60))?;
++                first_error.get_or_insert(error);
++                continue;
++            }
+             if db.root_path() != root {
+                 return Err(AppError::cancelled());
+             }
+@@ -529,7 +580,7 @@ pub async fn marketplace_refresh_index(
+                 continue;
+             }
+             let mut meta = catalog_cache::state(&tx, &repo_id)?;
+-            if meta.rate_limit_deadline(Utc::now()).is_none() {
++            if meta.rate_limit_deadline(Utc::now()).is_none() || client.auth.subject != "anonymous" {
+                 meta.last_error_code = Some(error.code.clone());
+                 meta.next_refresh_at = Some(
+                     (Utc::now()
+@@ -868,6 +919,7 @@ pub async fn marketplace_inspect_url(
+         return Err(map_github_error(repo_resp.status(), repo_resp.headers()));
+     }
+     let repo_info: RepoInfoResp = repo_resp.json().await?;
++    repo_info.public_only(&config.api_base)?;
+     let license = repo_info
+         .license
+         .and_then(|l| l.spdx_id)
+@@ -1102,6 +1154,10 @@ async fn download_checked(
+     let config = cfg.unwrap_or_else(GitHubConfig::from_env);
+     let client = build_http_client()?;
+ 
++    let response = client.get(format!("{}/repos/{}", config.api_base, req.repo)).send().await?;
++    if !response.status().is_success() { return Err(map_github_error(response.status(), response.headers())); }
++    response.json::<RepoInfoResp>().await?.public_only(&config.api_base)?;
++
+     let stage = tempfile::tempdir_in(db.root_path().join("staging"))?;
+     let stage_dir = stage.path().to_path_buf();
+ 
+@@ -1165,6 +1221,7 @@ async fn download_checked(
+         let backup_dir = db.root_path().join("backups").join("pre-upstream-update");
+         create_local_backup(db, &backup_dir.to_string_lossy(), "pre_upstream_update")?;
+     }
++    let _auth_publication = client.auth.publication()?;
+     let stored = cas.store_package(&stage_dir, false)?;
+     let _ = fs::remove_dir_all(&stage_dir);
+ 
+@@ -1329,6 +1386,7 @@ pub async fn marketplace_update_skill(
+             .json()
+             .await
+             ?;
++        info.public_only(&config.api_base)?;
+         info.default_branch
+     };
+ 
+@@ -1489,6 +1547,8 @@ struct DiscoveryProgress {
+ }
+ #[derive(Clone, Serialize, Deserialize)]
+ struct DiscoveryPage {
++    #[serde(default)]
++    auth_generation: u64,
+     origin: String,
+     query: String,
+     page: usize,
+@@ -1501,9 +1561,9 @@ struct DiscoveryPage {
+     incomplete: bool,
+     at: i64,
+ }
+-type DiscoveryKey = (String, String, usize);
++type DiscoveryKey = (String, String, usize, u64);
+ impl DiscoveryPage {
+-    fn key(&self) -> DiscoveryKey { (self.origin.clone(), self.query.clone(), self.page) }
++    fn key(&self) -> DiscoveryKey { (self.origin.clone(), self.query.clone(), self.page, self.auth_generation) }
+ }
+ #[derive(Default)]
+ struct DiscoveryCache {
+@@ -1543,6 +1603,8 @@ fn discovery_expired() -> AppError {
+     AppError::conflict("DISCOVERY_EXPIRED", "Kết quả tìm kiếm đã hết hiệu lực", "Hãy bấm Tìm trên GitHub để bắt đầu lại. Danh sách đang xem được giữ nguyên.", None)
+ }
+ fn save_discovery_page(page: &DiscoveryPage) -> AppResult<()> {
++    let auth = super::github_auth::Lease { generation:page.auth_generation, subject:String::new() };
++    let _publication = auth.publication()?;
+     let mut cache = discovery_cache().lock().unwrap();
+     let key = page.key();
+     // Reserve the non-evictable summaries before changing any shared tree/walk.
+@@ -1574,7 +1636,8 @@ pub async fn marketplace_discover_session(db: &Database, query: &str, page: usiz
+     let query = normalize_key(query);
+     if query.len()<2 || query.len()>200 || !(1..=100).contains(&page) { return Err(AppError::validation("Từ khóa cần 2–200 ký tự, trang 1–100.")); }
+     let cfg = cfg.unwrap_or_else(GitHubConfig::from_env);
+-    let key = (cfg.api_base.clone(), query.clone(), page);
++    let auth = super::github_auth::lease();
++    let key = (cfg.api_base.clone(), query.clone(), page, auth.generation);
+     let cached = {
+         let mut cache = discovery_cache().lock().unwrap(); trim_discovery(&mut cache);
+         if cache.active.contains(&key) || cache.active.len()>=20 { return Err(AppError::conflict("DISCOVERY_IN_PROGRESS", "Đang xác minh GitHub", "Hãy chờ lượt tìm kiếm hiện tại hoàn tất.", None)); }
+@@ -1587,14 +1650,14 @@ pub async fn marketplace_discover_session(db: &Database, query: &str, page: usiz
+     let deadline = tokio::time::Instant::now()+std::time::Duration::from_secs(60);
+     let mut state = if let Some(p)=cached { p } else {
+         let mut url = url::Url::parse(&format!("{}/search/repositories",cfg.api_base)).map_err(|_|AppError::validation("URL GitHub không hợp lệ."))?;
+-        url.query_pairs_mut().append_pair("q",&format!("{query} skill in:name,description,readme")).append_pair("per_page","10").append_pair("page",&page.to_string());
++        url.query_pairs_mut().append_pair("q",&format!("{query} skill in:name,description,readme is:public")).append_pair("per_page","10").append_pair("page",&page.to_string());
+         let search = tokio::time::timeout_at(deadline, async {
+             let response=client.get(url).send().await?;
+             if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+             response.json::<SearchRepositories>().await
+         }).await.map_err(|_|AppError::network("GITHUB_OFFLINE","Hết thời gian tìm GitHub","Hãy thử lại.",None))??;
+         let repos=search.items.into_iter().map(|r|r.full_name).filter(|r|validate_repo(r).is_ok()).collect::<Vec<_>>();
+-        DiscoveryPage{origin:cfg.api_base.clone(),query:query.clone(),page,session_id:uuid::Uuid::new_v4().to_string(),progress:vec![DiscoveryProgress::default();repos.len()],repos,next_repo:0,entries:vec![],total:search.total_count,incomplete:search.incomplete_results,at:Utc::now().timestamp()}
++        DiscoveryPage{auth_generation:auth.generation,origin:cfg.api_base.clone(),query:query.clone(),page,session_id:uuid::Uuid::new_v4().to_string(),progress:vec![DiscoveryProgress::default();repos.len()],repos,next_repo:0,entries:vec![],total:search.total_count,incomplete:search.incomplete_results,at:Utc::now().timestamp()}
+     };
+     save_discovery_page(&state)?;
+     // Count attempts, including failures, so errors cannot expand the three-repository budget.
+@@ -1643,6 +1706,7 @@ async fn index_discovery_repo(client:&super::github_runtime::Client,cfg:&GitHubC
+         let response=client.get(format!("{}/repos/{repo}",cfg.api_base)).send().await?;
+         if !response.status().is_success(){return Err(map_github_error(response.status(),response.headers()));}
+         let info:RepoInfoResp=response.json().await?;
++        info.public_only(&cfg.api_base)?;
+         let mut url=url::Url::parse(&format!("{}/repos/{repo}/commits/",cfg.api_base)).map_err(|_|AppError::validation("URL không hợp lệ."))?;
+         url.path_segments_mut().unwrap().pop_if_empty().push(&info.default_branch);
+         let response=client.get(url).header(ACCEPT,"application/vnd.github.sha").send().await?;
+@@ -1676,8 +1740,9 @@ pub async fn marketplace_discovery_detail(db:&Database,key:&str,commit:&str,cfg:
+ }
+ pub async fn marketplace_discovery_detail_session(db:&Database,key:&str,commit:&str,session:Option<&str>,cfg:Option<GitHubConfig>)->AppResult<CatalogEntryDto>{
+     let cfg=cfg.unwrap_or_else(GitHubConfig::from_env);
+-    let mut entry={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().filter(|p|p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)).flat_map(|p|&p.entries).find(|e|e.key==key&&e.commit_sha==commit).cloned()}.ok_or_else(discovery_expired)?;
+-    let client=build_http_client()?;let tree=discovery_tree(&client,&cfg,&entry.repo,commit).await?;
++    let client=build_http_client()?;
++    let mut entry={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().filter(|p|p.auth_generation==client.auth.generation&&p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)).flat_map(|p|&p.entries).find(|e|e.key==key&&e.commit_sha==commit).cloned()}.ok_or_else(discovery_expired)?;
++    let tree=discovery_tree(&client,&cfg,&entry.repo,commit).await?;
+     if !tree.dirs.contains(&entry.path){return Err(discovery_expired());}
+     entry.files=discovery_files(&tree,&entry.path);
+     let file=if entry.path.is_empty(){"SKILL.md".into()}else{format!("{}/SKILL.md",entry.path)};
+@@ -1687,7 +1752,8 @@ pub async fn marketplace_discovery_detail_session(db:&Database,key:&str,commit:&
+     let(risk,note)=evaluate_catalog_risk(&entry.skill_md,&entry.files);entry.risk=risk;entry.status_note=note;
+     let index=status_index(db)?;let(status,note,local)=compute_entry_status(&index,&entry.repo,&entry.path,commit,&entry.risk,None)?;
+     entry.status=status;if note.is_some(){entry.status_note=note;}entry.local_skill_uuid=local;
+-    let current={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().any(|p|p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)&&p.entries.iter().any(|e|e.entry_id==entry.entry_id))};
++    let current={let mut c=discovery_cache().lock().unwrap();trim_discovery(&mut c);c.pages.iter().any(|p|p.auth_generation==client.auth.generation&&p.origin==cfg.api_base&&session.is_none_or(|id|p.session_id==id)&&p.entries.iter().any(|e|e.entry_id==entry.entry_id))};
++    client.auth.check()?;
+     if !current{return Err(discovery_expired());}Ok(entry)
+ }
+ 
+diff --git a/src-tauri/src/services/mod.rs b/src-tauri/src/services/mod.rs
+index 8e07ad6..5c0972c 100644
+--- a/src-tauri/src/services/mod.rs
++++ b/src-tauri/src/services/mod.rs
+@@ -4353,3 +4353,5 @@ mod discovery_repair_tests;
+ 
+ #[cfg(test)]
+ mod antigravity_regressions;
++
++pub mod github_auth;
+diff --git a/src/components/modals/MarketplaceModals.tsx b/src/components/modals/MarketplaceModals.tsx
+index fcfd07d..5ca6b5d 100644
+--- a/src/components/modals/MarketplaceModals.tsx
++++ b/src/components/modals/MarketplaceModals.tsx
+@@ -1,4 +1,5 @@
+-import React from 'react';
++import React, { useEffect, useState } from 'react';
++import { marketplaceRetryAt } from '../../services/tauri/marketplaceConnection';
+ import type { MarketplaceSkill, ModalType } from '../../types/models';
+ import { MP_CATEGORIES } from '../../data/fixtures';
+ import { useApp } from '../../state/AppContext';
+@@ -43,6 +44,13 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
+     mpRefresh,
+   } = useApp();
+ 
++  const [clock, setClock] = useState(Date.now);
++  const retryAt = marketplaceRetryAt(s.mp.repos) ?? (s.mp.networkError?.retryAt && s.mp.networkError.retryAt > Date.now() ? s.mp.networkError.retryAt : undefined);
++  useEffect(() => {
++    if (m !== 'mpNetwork' || !retryAt) return;
++    const timer = window.setTimeout(() => setClock(Date.now()), Math.min(2_147_000_000, Math.max(50, retryAt - Date.now() + 50)));
++    return () => window.clearTimeout(timer);
++  }, [m, retryAt, clock]);
+   const d = s.draft;
+   const p: MarketplaceSkill | undefined = d.snapshot ?? mpGet(s, d.key);
+ 
+@@ -503,7 +511,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
+         <>
+           <Para>
+             {d.reason === 'rate'
+-              ? 'Hãy thử lại khi hết thời gian chờ do GitHub cung cấp.'
++              ? !s.productionMode ? 'Hãy thử lại khi hết thời gian chờ do GitHub cung cấp.' : retryAt ? `GitHub cho phép thử lại từ ${new Date(retryAt).toLocaleString()}. Các nguồn khác và danh mục đã lưu vẫn dùng được.` : 'Thời gian chờ đã hết hoặc chưa được GitHub cung cấp. Có thể thử kiểm tra lại.'
+               : 'Danh mục đã lưu vẫn xem được. Thao tác tải cần kết nối GitHub.'}
+           </Para>
+           <Muted>
+@@ -518,6 +526,7 @@ export function useMarketplaceModalContent(m: ModalType): ModalContentResult | n
+           {cancelBtn}
+           <Button
+             label={s.productionMode ? 'Thử lại' : 'Thử lại mẫu'}
++            disabled={s.productionMode && !p && s.mp.repos.some(r => r.enabled) && s.mp.repos.filter(r => r.enabled).every(r => r.lastErrorCode === 'RATE_LIMITED' && Date.parse(r.nextRefreshAt || '') > Date.now())}
+             className="primary"
+             onClick={() => {
+               update((st) => {
+diff --git a/src/components/pages/MarketplacePage.tsx b/src/components/pages/MarketplacePage.tsx
+index 808679a..60cc63a 100644
+--- a/src/components/pages/MarketplacePage.tsx
++++ b/src/components/pages/MarketplacePage.tsx
+@@ -1,3 +1,4 @@
++import { marketplaceConnection, marketplaceRetryAt } from '../../services/tauri/marketplaceConnection';
+ import React, { useEffect, useRef, useState } from 'react';
+ import { useApp } from '../../state/AppContext';
+ import { mpGet, mpStatus, mpVisible } from '../../services/mock/marketplaceService';
+@@ -23,7 +24,7 @@ export const MarketplacePage: React.FC = () => {
+ 
+   const [discovering,setDiscovering]=useState(false);
+   const discoveryEpoch=useRef(0);
+-  useEffect(()=>{discoveryEpoch.current++;setDiscovering(false);return()=>{discoveryEpoch.current++;};},[s.backendMeta?.workspaceUuid,s.library,s.mp.q]);
++  useEffect(()=>{discoveryEpoch.current++;setDiscovering(false);return()=>{discoveryEpoch.current++;};},[s.backendMeta?.workspaceUuid,s.library,s.mp.q,s.githubConnection?.generation]);
+   const discover=async(page=1,resume=false)=>{
+     const epoch=++discoveryEpoch.current;const query=s.mp.q;setDiscovering(true);
+     try{
+@@ -35,13 +36,21 @@ export const MarketplacePage: React.FC = () => {
+         st.mp.discovery=result.entries.map(e=>({key:e.key,entryId:e.entry_id,n:e.name,d:e.description,repo:e.repo,g:e.category,path:e.path,date:e.date,license:e.license,req:e.requirements,rev:e.rev,commitSha:e.commit_sha,md:e.skill_md,files:e.files,risk:e.risk,backendStatus:e.status,statusNote:e.status_note,localSkillUuid:e.local_skill_uuid,packageHash:e.package_hash,contentLoaded:false}));
+         st.mp.limit=20;st.mp.selected=null;
+       });
+-    }catch(error){if(epoch===discoveryEpoch.current)notify(extractErrorMessage(error).message);}
++    }catch(error){if(epoch===discoveryEpoch.current){const info=extractErrorMessage(error);notify(info.message+(info.retryAfterSecs ? ` Có thể thử tìm lại từ ${new Date(Date.now()+info.retryAfterSecs*1000).toLocaleTimeString()}.` : ''));}}
+     finally{if(epoch===discoveryEpoch.current)setDiscovering(false);}
+   };
+   const m = s.mp;
++  const [clock, setClock] = useState(Date.now);
++  const retryAt = marketplaceRetryAt(m.repos) ?? (m.networkError?.retryAt && m.networkError.retryAt > Date.now() ? m.networkError.retryAt : undefined);
++  useEffect(() => {
++    if (!retryAt) return;
++    const timer = window.setTimeout(() => setClock(Date.now()), Math.min(2_147_000_000, Math.max(50, retryAt - Date.now() + 50)));
++    return () => window.clearTimeout(timer);
++  }, [retryAt, clock]);
++  const connection = s.productionMode ? m.networkError ? m.networkError.code === 'RATE_LIMITED' && retryAt ? 'rate' : m.networkError.code === 'GITHUB_OFFLINE' ? 'offline' : 'error' : marketplaceConnection(m.repos) : m.connection;
+   const vs = mpVisible(s);
+   const selectedSkill = mpGet(s, m.selected);
+-  const sourceSchedule = m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}:${r.nextRefreshAt || ''}`).join('|');
++  const sourceSchedule = `${s.githubConnection?.generation ?? 0}:` + m.repos.map(r => `${r.repoId || r.repo}:${r.enabled}:${r.nextRefreshAt || ''}`).join('|');
+   useEffect(() => {
+     if (!s.productionMode) return;
+     mpEnsureCatalog?.();
+@@ -70,9 +79,9 @@ export const MarketplacePage: React.FC = () => {
+     m.category !== 'Tất cả' || m.status !== 'Tất cả' || m.sort !== 'Mặc định';
+ 
+   const bannerText =
+-    m.connection === 'rate'
++    connection === 'rate'
+       ? 'Đã chạm giới hạn truy cập GitHub. Hiển thị danh mục đã lưu.'
+-      : m.connection === 'error'
++      : connection === 'error'
+         ? 'Không thể làm mới danh mục. Hiển thị dữ liệu đã lưu.'
+         : 'Không có kết nối. Hiển thị danh mục đã lưu.';
+ 
+@@ -144,13 +153,13 @@ export const MarketplacePage: React.FC = () => {
+           </div>
+         ) : null}
+ 
+-        {m.connection !== 'ready' ? (
++        {connection !== 'ready' ? (
+           <div className="mp-notice" role="status">
+             <Icon name="info" />
+-            <span>{bannerText}</span>
++            <span>{bannerText}{retryAt ? ` Có thể thử lại từ ${new Date(retryAt).toLocaleTimeString()}.` : ''}</span>
+             <Button
+               label="Chi tiết"
+-              onClick={() => openModal('mpNetwork', { reason: m.connection })}
++              onClick={() => openModal('mpNetwork', { reason: connection })}
+             />
+           </div>
+         ) : null}
+diff --git a/src/components/pages/SettingsPage.tsx b/src/components/pages/SettingsPage.tsx
+index 244dca1..c159c6e 100644
+--- a/src/components/pages/SettingsPage.tsx
++++ b/src/components/pages/SettingsPage.tsx
+@@ -1,3 +1,4 @@
++import { GitHubConnectionSettings } from './GitHubConnectionSettings';
+ import React from 'react';
+ import { useApp } from '../../state/AppContext';
+ import { cloudDevices, cloudStatus } from '../../services/mock/cloudService';
+@@ -163,6 +164,8 @@ export const SettingsPage: React.FC = () => {
+           </>
+         ) : null}
+ 
++        {s.productionMode ? <GitHubConnectionSettings /> : null}
++
+         <h3>Quét Skill</h3>
+         <div className="settingrow">
+           <div className="grow">
+diff --git a/src/services/tauri/catalogService.ts b/src/services/tauri/catalogService.ts
+index 5ce903b..c61d805 100644
+--- a/src/services/tauri/catalogService.ts
++++ b/src/services/tauri/catalogService.ts
+@@ -7,7 +7,7 @@ const active = new WeakMap<StateRef, { workspace: string; promise: Promise<Refre
+ const attempts = new WeakMap<StateRef, { signature: string; at: number }>();
+ 
+ function workspace(ref: StateRef): string {
+-  return `${ref.current.backendMeta?.workspaceUuid ?? ''}:${ref.current.library}`;
++  return `${ref.current.backendMeta?.workspaceUuid ?? ''}:${ref.current.library}:${ref.current.githubConnection?.generation ?? 0}`;
+ }
+ 
+ /** One native catalog request shared by automatic, retry and manual refresh. */
+@@ -40,8 +40,9 @@ export function refreshMarketplaceCatalog(
+   active.set(ref, job);
+   job.promise = (async (): Promise<RefreshResult> => {
+     try {
+-      await tauriBackend.marketplaceRefreshIndex();
++      await tauriBackend.marketplaceRefreshIndex(undefined, manual ? 'manual' : 'auto');
+       if (!current()) return 'skipped';
++      ref.current.mp.networkError = undefined;
+       invalidate();
+       await readback();
+       return current() ? 'updated' : 'skipped';
+@@ -51,14 +52,16 @@ export function refreshMarketplaceCatalog(
+       if (info.code === 'CANCELLED' || info.code === 'CATALOG_REFRESH_IN_PROGRESS') return 'skipped';
+       // Other sources may already have committed. Read them back without touching the modal.
+       invalidate();
+-      try { await readback(); } catch { /* Preserve the visible catalog if readback also fails. */ }
++      let readFailed = false;
++      try { await readback(); } catch { readFailed = true; }
+       if (current()) {
++        ref.current.mp.networkError = readFailed ? { code: info.code || 'GITHUB_HTTP_ERROR', message: info.message, retryAt: info.retryAfterSecs ? Date.now() + info.retryAfterSecs * 1000 : undefined } : undefined;
+         ref.current.mp.connection = info.code === 'RATE_LIMITED' ? 'rate'
+           : info.code === 'GITHUB_OFFLINE' ? 'offline' : 'error';
+       }
+       return 'failed';
+     } finally {
+-      if (current()) {
++      if (active.get(ref) === job) {
+         active.delete(ref);
+         ref.current.mp.refreshing = false;
+         render();
+diff --git a/src/services/tauri/stateBridge.ts b/src/services/tauri/stateBridge.ts
+index 4d0540a..273cd42 100644
+--- a/src/services/tauri/stateBridge.ts
++++ b/src/services/tauri/stateBridge.ts
+@@ -1,3 +1,4 @@
++import { marketplaceConnection } from './marketplaceConnection';
+ import type {
+   AgentConfig,
+   AppState,
+@@ -302,6 +303,7 @@ export function bootstrapDtoToAppState(
+     inst,
+     detail: activeDetail,
+     selected: (prev?.selected ?? []).filter((id) => items.some((it) => it.id === id)),
++    githubConnection: dto.github_connection ?? prev?.githubConnection,
+     lang: 'Tiếng Việt',
+     library: dto.storage_root,
+     nextId: alloc.getNextId(),
+@@ -311,13 +313,11 @@ export function bootstrapDtoToAppState(
+     })),
+     mp: {
+       ...base.mp,
++      networkError: prev?.backendMeta?.workspaceUuid === dto.workspace_uuid && prev?.library === dto.storage_root && prev?.githubConnection?.generation === dto.github_connection?.generation ? base.mp.networkError : undefined,
+       repos: mpRepos,
+       catalog: mpCatalog,
+       refreshing: prev?.backendMeta?.workspaceUuid === dto.workspace_uuid && prev?.library === dto.storage_root ? base.mp.refreshing : false,
+-      connection: mpRepos.some(r => r.enabled && r.lastErrorCode === 'RATE_LIMITED') ? 'rate'
+-        : mpRepos.some(r => r.enabled && r.lastErrorCode === 'GITHUB_OFFLINE') ? 'offline'
+-        : mpRepos.some(r => r.enabled && r.lastErrorCode) ? 'error'
+-        : mpRepos.some(r => r.dataOrigin || r.lastCheckedAt) ? 'ready' : base.mp.connection,
++      connection: marketplaceConnection(mpRepos),
+       refreshed: dto.catalog_entries.length > 0 || base.mp.refreshed,
+     },
+     scan: {
+@@ -451,10 +451,11 @@ export function mergeReadSections(current:readonly string[],incoming:readonly st
+ /** Apply one pinned body; result rows never own all previously opened discovery bodies. */
+ export function applyMarketplaceDetail(
+   state:AppState, item:MarketplaceSkill, detail:CatalogEntryDto,
+-  owner:{workspace?:string;root:string;session?:string},
++  owner:{workspace?:string;root:string;session?:string;authGeneration?:number},
+ ):MarketplaceSkill {
+   const discovery=item.entryId?.startsWith('discovery:')===true;
+   const cancelled=()=>({code:'CANCELLED',message:'Phiên bản danh mục hoặc thư viện đã thay đổi.'});
++  if(owner.authGeneration!==state.githubConnection?.generation)throw cancelled();
+   if(state.backendMeta?.workspaceUuid!==owner.workspace||state.library!==owner.root||item.key!==detail.key||item.commitSha!==detail.commit_sha)throw cancelled();
+   const mp=state.mp;
+   if(discovery&&(!mp.discoveryActive||mp.discoverySessionId!==owner.session))throw cancelled();
+diff --git a/src/services/tauri/tauriBackend.ts b/src/services/tauri/tauriBackend.ts
+index 9eb65f8..9426459 100644
+--- a/src/services/tauri/tauriBackend.ts
++++ b/src/services/tauri/tauriBackend.ts
+@@ -3,6 +3,17 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
+ import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog';
+ import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
+ 
++export interface GitHubConnectionStatus {
++  configured: boolean;
++  state: string;
++  login?: string | null;
++  subject?: number | null;
++  expires_at?: number | null;
++  message?: string | null;
++  generation: number;
++  quotas?: { resource: string; remaining: number; limit: number; reset_at: number }[];
++}
++
+ export interface BackendErrorPayload {
+   kind: string;
+   code: string;
+@@ -376,6 +387,7 @@ export interface EditorCommitResultDto {
+ }
+ 
+ export interface AppBootstrapDto {
++  github_connection?: GitHubConnectionStatus;
+   workspace_uuid: string;
+   storage_root: string;
+   lang: string;
+@@ -413,7 +425,7 @@ export function isTauriProductionMode(): boolean {
+   return true;
+ }
+ 
+-export function extractErrorMessage(err: unknown): { title: string; message: string; code?: string } {
++export function extractErrorMessage(err: unknown): { title: string; message: string; code?: string; retryAfterSecs?: number } {
+   if (err && typeof err === 'object') {
+     const e = err as Partial<BackendErrorPayload>;
+     if (e.message) {
+@@ -421,6 +433,7 @@ export function extractErrorMessage(err: unknown): { title: string; message: str
+         title: e.title || 'Không thể thực hiện',
+         message: e.message,
+         code: e.code,
++        retryAfterSecs: e.retry_after_secs,
+       };
+     }
+   }
+@@ -545,6 +558,11 @@ export const tauriBackend = {
+   uninstallApply: (targets: { physical_key: string; confirm_unmanaged: boolean }[]) =>
+     invoke<OperationSummaryDto>('uninstall_apply', { targets }),
+ 
++  githubConnectionStatus: () => invoke<GitHubConnectionStatus>('github_connection_status'),
++  githubConnect: () => invoke<GitHubConnectionStatus>('github_connect'),
++  githubDisconnect: () => invoke<GitHubConnectionStatus>('github_disconnect'),
++  githubCancelConnect: () => invoke<void>('github_cancel_connect'),
++
+   // 5. Marketplace
+   marketplaceAddRepo: (repoOrUrl: string) =>
+     invoke<CatalogRepoDto>('marketplace_add_repo', { repoOrUrl }),
+@@ -552,8 +570,8 @@ export const tauriBackend = {
+     invoke<void>('marketplace_toggle_repo', { repoId, enabled }),
+   marketplaceRemoveRepo: (repoId: string) =>
+     invoke<void>('marketplace_remove_repo', { repoId }),
+-  marketplaceRefreshIndex: (repoId?: string) =>
+-    invoke<CatalogRepoDto[]>('marketplace_refresh_index', { repoId }),
++  marketplaceRefreshIndex: (repoId?: string, mode: 'auto' | 'manual' = 'manual') =>
++    invoke<CatalogRepoDto[]>('marketplace_refresh_index', { repoId, mode }),
+   marketplaceInspectUrl: (url: string) =>
+     invoke<CatalogEntryDto>('marketplace_inspect_url', { url }),
+   marketplaceDownload: (request: {
+@@ -652,11 +670,15 @@ export const tauriBackend = {
+   revealInFinder: (path: string) => revealItemInDir(path),
+ 
+   subscribeEvents: async (handlers: {
++    onGitHubChanged?: (status: GitHubConnectionStatus) => void;
+     onLibraryChanged?: () => void;
+     onSyncChanged?: (acc: SyncStatusDto) => void;
+     onExternalChanges?: (ev: { changed_paths: string[]; overflow: boolean; detected_at: string }) => void;
+   }): Promise<UnlistenFn[]> => {
+     const unlisteners: UnlistenFn[] = [];
++    if (handlers.onGitHubChanged) {
++      unlisteners.push(await listen<GitHubConnectionStatus>('github-connection-changed', ev => handlers.onGitHubChanged?.(ev.payload)));
++    }
+     if (handlers.onLibraryChanged) {
+       unlisteners.push(await listen('library-changed', () => handlers.onLibraryChanged?.()));
+     }
+diff --git a/src/state/AppContext.tsx b/src/state/AppContext.tsx
+index 1652fde..311a384 100644
+--- a/src/state/AppContext.tsx
++++ b/src/state/AppContext.tsx
+@@ -49,6 +49,7 @@ import {
+   isTauriProductionMode,
+   tauriBackend,
+   type AppBootstrapDto,
++  type GitHubConnectionStatus,
+ } from '../services/tauri/tauriBackend';
+ import { applyMarketplaceDetail, mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
+ import { detachCatalogRefresh, refreshMarketplaceCatalog } from '../services/tauri/catalogService';
+@@ -674,13 +675,14 @@ export const AppProvider: React.FC<{
+     if (!state.productionMode || p.contentLoaded !== false) return Promise.resolve(p);
+     const workspace = state.backendMeta?.workspaceUuid;
+     const root = state.library;
++    const authGeneration=state.githubConnection?.generation;
+     const discovery=p.entryId?.startsWith('discovery:')===true;
+     const session=discovery?state.mp.discoverySessionId:undefined;
+-    const id = `${workspace}:${root}:${session||''}:${p.key}:${p.commitSha}`;
++    const id = `${workspace}:${root}:${authGeneration ?? 0}:${session||''}:${p.key}:${p.commitSha}`;
+     const running = catalogLoads.current.get(id);
+     if (running) return running;
+     const job = tauriBackend.marketplaceEntryDetail(p.key, p.commitSha || '',session).then(detail => {
+-      const loaded=applyMarketplaceDetail(stateRef.current,p,detail,{workspace,root,session});
++      const loaded=applyMarketplaceDetail(stateRef.current,p,detail,{workspace,root,session,authGeneration});
+       rerender();return loaded;
+     }).finally(() => catalogLoads.current.delete(id));
+     catalogLoads.current.set(id,job); return job;
+@@ -1415,6 +1417,18 @@ export const AppProvider: React.FC<{
+ 
+     let cancelled = false;
+     let unlisteners: Array<() => void> = [];
++    const onGitHubChanged = (status: GitHubConnectionStatus) => {
++      if (cancelled) return;
++      detachCatalogRefresh(stateRef);
++      catalogRevision.current++;
++      stateRef.current.githubConnection = status;
++      stateRef.current.mp.networkError = undefined;
++      stateRef.current.mp.discoveryActive = false;
++      stateRef.current.mp.discovery = [];
++      stateRef.current.mp.discoverySessionId = undefined;
++      void refreshFromBackendInternal(false, ['catalog']);
++      rerender();
++    };
+ 
+     if (isTauriProductionMode()) {
+       void (async () => {
+@@ -1453,6 +1467,7 @@ export const AppProvider: React.FC<{
+           });
+           if (cancelled) {stopDrop(); return;}
+           unlisteners = await tauriBackend.subscribeEvents({
++            onGitHubChanged,
+             onLibraryChanged: () => {
+               if (cancelled) return;
+               catalogRevision.current++;
+@@ -1488,6 +1503,9 @@ export const AppProvider: React.FC<{
+             },
+           });
+           unlisteners.push(stopDrop);
++          // Restore can complete before event subscription; reconcile metadata once, without network.
++          const authStatus=await tauriBackend.githubConnectionStatus();
++          if (!cancelled && authStatus.generation !== stateRef.current.githubConnection?.generation) onGitHubChanged(authStatus);
+           if (cancelled) unlisteners.forEach(stop => stop());
+         } catch (err) {
+           if (cancelled) return;
+diff --git a/src/types/models.ts b/src/types/models.ts
+index 20b6370..03eeaca 100644
+--- a/src/types/models.ts
++++ b/src/types/models.ts
+@@ -126,6 +126,7 @@ export interface MarketplaceSkill {
+ }
+ 
+ export interface MarketplaceState {
++  networkError?: { code: string; message: string; retryAt?: number };
+   discoveryActive?:boolean; discovery?:MarketplaceSkill[]; discoveryQuery?:string;
+   discoverySessionId?:string; discoveryPage?:number; discoveryPaused?:boolean; discoveryHasNext?:boolean; discoveryMessage?:string;
+ 
+@@ -452,6 +453,7 @@ export interface BackendRuntimeMeta {
+ }
+ 
+ export interface AppState {
++  githubConnection?: import('../services/tauri/tauriBackend').GitHubConnectionStatus;
+   mp: MarketplaceState;
+   cloud: CloudState;
+   scan: ScanState;
+diff --git a/tests/catalog-refresh.test.tsx b/tests/catalog-refresh.test.tsx
+index a002ad6..dbbad89 100644
+--- a/tests/catalog-refresh.test.tsx
++++ b/tests/catalog-refresh.test.tsx
+@@ -37,6 +37,7 @@ it('shares auto/manual refresh and keeps the visible catalog, modal and draft',
+   expect(ref.current.mp.refreshing).toBe(true);
+   expect(refreshMarketplaceCatalog(ref, readback, invalidate, render, true)).toBe(first);
+   expect(request).toHaveBeenCalledTimes(1);
++  expect(request).toHaveBeenCalledWith(undefined, 'auto');
+   expect(ref.current.mp.catalog).toBe(catalog);
+   pending.resolve([]);
+   expect(await first).toBe('updated');
+@@ -137,3 +138,20 @@ it('forces one live index for an incomplete snapshot while respecting active rat
+   const limited=fixture();Object.assign(limited.current.mp.repos[0],{needsLiveIndex:true,lastErrorCode:'RATE_LIMITED',nextRefreshAt:new Date(Date.now()+3600_000).toISOString()});
+   expect(await refreshMarketplaceCatalog(limited,async()=>{},()=>{},()=>{})).toBe('skipped');expect(request).toHaveBeenCalledTimes(1);
+ });
++
++
++it('forwards explicit manual mode and retains retry metadata', async () => {
++  const ref = fixture();
++  const request = vi.spyOn(tauriBackend, 'marketplaceRefreshIndex').mockResolvedValue([]);
++  await refreshMarketplaceCatalog(ref, async () => {}, vi.fn(), vi.fn(), true);
++  expect(request).toHaveBeenCalledWith(undefined, 'manual');
++});
++
++
++it('keeps a visible bounded retry notice if partial-success readback also fails', async () => {
++  const ref=fixture();
++  vi.spyOn(tauriBackend,'marketplaceRefreshIndex').mockRejectedValue({code:'RATE_LIMITED',message:'wait',retry_after_secs:60});
++  await refreshMarketplaceCatalog(ref,async()=>{throw new Error('read failed');},vi.fn(),vi.fn());
++  expect(ref.current.mp.networkError?.retryAt).toBeGreaterThan(Date.now());
++  expect(ref.current.mp.networkError?.code).toBe('RATE_LIMITED');
++});
+diff --git a/tests/state-bridge.test.ts b/tests/state-bridge.test.ts
+index feba687..47e5d0b 100644
+--- a/tests/state-bridge.test.ts
++++ b/tests/state-bridge.test.ts
+@@ -751,6 +751,7 @@ it('catalog provenance and refresh readback preserve draft/filter and reset load
+   expect(next.mp.refreshing).toBe(true); expect(next.mp.q).toBe('writing'); expect(next.mp.category).toBe('Nội dung');
+   expect(next.modal).toBe('metadata'); expect(next.draft).toBe(prev.draft); expect(next.editor).toBe(prev.editor);
+   dto.catalog_repos[0].last_error_code = 'RATE_LIMITED';
++  dto.catalog_repos[0].next_refresh_at = new Date(Date.now() + 60_000).toISOString();
+   expect(bootstrapDtoToAppState(dto, next).mp.connection).toBe('rate');
+   dto.workspace_uuid = 'other-workspace';
+   expect(bootstrapDtoToAppState(dto, next).mp.refreshing).toBe(false);
+diff --git a/services/github-oauth/README.md b/services/github-oauth/README.md
+new file mode 100644
+index 0000000..65e161b
+--- /dev/null
++++ b/services/github-oauth/README.md
+@@ -0,0 +1,29 @@
++# Skillhub GitHub OAuth exchange
++
++Product-owned GitHub OAuth App; public repositories only. Desktop uses browser authorization with PKCE S256 and a one-use loopback callback. The Worker only exchanges authorization codes and refresh tokens. Repository API requests go directly from desktop to GitHub.
++
++## Registration and secrets
++
++1. Register a **new OAuth App** in the intended GitHub account. Name: `Skillhub Marketplace`. Homepage: `https://github.com/teakay1311/Skillhub`. Callback: `http://127.0.0.1/github/callback` (GitHub permits the ephemeral loopback port to vary). Do not request repository, email or organization scopes. Desktop requests only `offline_access` for token renewal. Do not enable Device Flow.
++2. Put its public client ID in `src-tauri/resources/github-oauth.json` and in the Worker's `GITHUB_CLIENT_ID` variable. The desktop refuses a client ID mismatch. The exchange URL is public configuration; it is not a secret.
++3. The account owner generates the client secret and enters it directly in the Cloudflare dashboard's encrypted **Secret** field named `GITHUB_CLIENT_SECRET`. Never paste a secret into chat, code, shell arguments, a `.env` file, or the desktop frontend. Do not share another application's OAuth credentials.
++4. Deploy from the repository root: `npx wrangler deploy --config services/github-oauth/wrangler.jsonc`. The deployment must preserve the existing secret. Check `/health` for `configured:true`; this checks presence, not validity of the secret.
++5. Build the native app with `npm run build` and the existing Tauri build command. One isolated app sign-in/relaunch/local disconnect must pass before claiming live authentication is complete.
++
++Current service: `https://skillhub-github-oauth.teakay1311.workers.dev`. Durable Object migrations are specific to this new Worker; no existing app projects or Library data are changed.
++
++## Data and lifecycle
++
++- Secrets travel only in TLS POST bodies between desktop, this Worker, and the fixed GitHub token endpoint. No generic upstream URL or client ID is accepted from callers.
++- Access/refresh tokens are not persisted by the Worker. Only random sign-in session metadata (state, challenge, exact callback, ten-minute expiry) and short-lived hashed IP rate counters persist in its Durable Object. Sessions are consumed transactionally before exchange, including when the upstream reply is lost. No automatic POST retry.
++- Worker observability is disabled. Application responses use `no-store`; provider descriptions and bodies are not forwarded; only allowlisted error codes and fixed diagnostic categories are returned. Input is bounded to 8 KiB/5 seconds, token response to 16 KiB/15 seconds. Edge IP rate limit: 20 POSTs/minute; at most 1,000 pending sessions.
++- Desktop tokens are one local, non-synchronizing Keychain item, namespaced by bundle identifier. Optional-connection preference and account/source cooldowns live in the app's local data directory, outside the selected Library and backups. Startup restore runs in the background and cannot open Keychain authentication UI.
++- Rotation is single-flight. The old refresh token is not retried after an ambiguous result or failed save. Persistent auto-restore is disabled before refresh and enabled only after the new bundle is saved.
++- Disconnect fences existing GitHub work, disables restore, then deletes the local Keychain item. A deletion failure stays visible and retryable. It does **not** revoke the app grant or disconnect other Macs. To revoke the grant on all devices, the user can use GitHub's own Authorized OAuth Apps settings.
++- Keep primary cooldowns per numeric GitHub user ID and resource; retain anonymous and origin-wide secondary cooldowns. Changing tokens or signing out cannot clear an existing runtime bucket. Cache/Library Skill identity does not depend on the GitHub account.
++
++Run service tests with `node --test services/github-oauth/worker.test.mjs`. They use fake secrets only. Never enable request/body logging in production. Removing or disabling this Worker must leave cached Marketplace and local Library functionality available.
++
++## Cloudflare runtime compatibility
++
++Keep `fetch_redirect_error` explicitly enabled with compatibility date `2026-12-18`. Cloudflare enables `redirect: "error"` by default only from `2026-12-22`; without the flag the token request is rejected before it reaches GitHub. Keep fail-closed redirect handling instead of following redirects with credentials. See [Cloudflare compatibility flags](https://developers.cloudflare.com/workers/configuration/compatibility-flags/#reject-redirects-in-fetch).
+diff --git a/services/github-oauth/worker.mjs b/services/github-oauth/worker.mjs
+new file mode 100644
+index 0000000..25ba22e
+--- /dev/null
++++ b/services/github-oauth/worker.mjs
+@@ -0,0 +1,155 @@
++// OAuth exchange only. No repository proxy and no persisted access/refresh tokens.
++const HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store', 'pragma': 'no-cache', 'x-content-type-options': 'nosniff' };
++const reply = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: HEADERS });
++const invalid = () => reply({ error: 'invalid_request' }, 400);
++const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
++const safeString = (value, min = 1, max = 2048) => typeof value === 'string' && value.length >= min && value.length <= max && !/[\x00-\x20\x7f]/.test(value);
++async function boundedText(message, limit, timeout = 5000) {
++  const reader = message.body?.getReader();
++  if (!reader) return '';
++  let timer;
++  try {
++    return await Promise.race([
++      (async () => {
++        const chunks = []; let size = 0;
++        for (;;) {
++          const { done, value } = await reader.read();
++          if (done) break;
++          size += value.byteLength;
++          if (size > limit) throw new Error('body_too_large');
++          chunks.push(value);
++        }
++        const bytes = new Uint8Array(size); let offset = 0;
++        for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
++        return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
++      })(),
++      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('body_timeout')), timeout); }),
++    ]);
++  } finally { clearTimeout(timer); await reader.cancel().catch(() => {}); }
++}
++export function validCallback(value) {
++  try {
++    const u = new URL(value);
++    return u.protocol === 'http:' && u.hostname === '127.0.0.1' && /^\d+$/.test(u.port) && Number(u.port) >= 1024 && u.pathname === '/github/callback' && !u.search && !u.hash && !u.username && !u.password;
++  } catch { return false; }
++}
++export function validTokenResponse(data) {
++  return safeString(data?.access_token) && data.token_type?.toLowerCase() === 'bearer'
++    && typeof data.scope === 'string' && data.scope.split(/[ ,]+/).every(scope => !scope || scope === 'offline_access')
++    && (!data.refresh_token || safeString(data.refresh_token))
++    && (!data.expires_in || (Number.isSafeInteger(data.expires_in) && data.expires_in > 0))
++    && (!data.refresh_token_expires_in || (Number.isSafeInteger(data.refresh_token_expires_in) && data.refresh_token_expires_in > 0));
++}
++class ExchangeError extends Error {
++  constructor(code, phase) { super(code); this.code = code; this.phase = phase; }
++}
++const PROVIDER_ERRORS = new Set(['incorrect_client_credentials', 'redirect_uri_mismatch', 'bad_verification_code', 'invalid_grant', 'invalid_refresh_token', 'expired_token', 'access_denied']);
++function tokenShape(data) {
++  if (!safeString(data?.access_token)) return 'access_token';
++  if (data.token_type?.toLowerCase() !== 'bearer') return 'token_type';
++  if (typeof data.scope !== 'string') return 'scope_type';
++  if (!data.scope.split(/[ ,]+/).every(s => !s || s === 'offline_access')) return 'scope_privileges';
++  return 'expiry_or_refresh';
++}
++export async function tokenRequest(env, parameters, fetcher = fetch) {
++  // No retry: an exchange/rotation may have succeeded even when the reply was lost.
++  let response;
++  try { response = await fetcher('https://github.com/login/oauth/access_token', {
++    method: 'POST', redirect: 'error', signal: AbortSignal.timeout(15000),
++    headers: { accept: 'application/json', 'content-type': 'application/json' },
++    body: JSON.stringify({ client_id: env.GITHUB_CLIENT_ID, client_secret: env.GITHUB_CLIENT_SECRET, ...parameters }),
++  }); } catch (error) {
++    const message = String(error?.message || '');
++    const phase = /redirect/i.test(message) ? 'redirect_mode'
++      : /illegal invocation|incorrect.*this/i.test(message) ? 'fetch_binding'
++      : /AbortSignal|timeout/i.test(message) ? 'timeout'
++      : /circular|stringify/i.test(message) ? 'serialization'
++      : /unsupported|not implemented/i.test(message) ? 'runtime_capability'
++      : 'network';
++    throw new ExchangeError('provider_unavailable', phase);
++  }
++  if (!response.ok) throw new ExchangeError('provider_http_error', String(response.status));
++  let body;
++  try { body = await boundedText(response, 16384, 15000); } catch { throw new ExchangeError('provider_response_read'); }
++  let data;
++  try { data = JSON.parse(body); } catch { throw new ExchangeError('provider_response_format'); }
++  if (PROVIDER_ERRORS.has(data?.error)) throw new ExchangeError(data.error);
++  if (!validTokenResponse(data)) throw new ExchangeError('invalid_token_response', tokenShape(data));
++  // Allowlist returned fields. Provider diagnostics can contain secrets and are never forwarded.
++  return reply(Object.fromEntries(['access_token', 'refresh_token', 'expires_in', 'refresh_token_expires_in', 'token_type', 'scope'].filter(k => data[k] !== undefined).map(k => [k, data[k]])));
++}
++export default {
++  async fetch(request, env) {
++    const url = new URL(request.url);
++    if (request.method === 'GET' && url.pathname === '/health') return reply({ service: 'skillhub-github-oauth', configured: Boolean(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET) });
++    if (request.method !== 'POST' || !['/session', '/exchange', '/refresh'].includes(url.pathname) || url.search || request.headers.has('origin') || request.headers.get('x-skillhub-client') !== 'desktop-v1' || request.headers.get('content-type')?.split(';')[0] !== 'application/json') return invalid();
++    if (!env.GITHUB_CLIENT_ID || !env.GITHUB_CLIENT_SECRET) return reply({ error: 'not_configured' }, 503);
++    if (Number(request.headers.get('content-length') || 0) > 8192) return invalid();
++    // Hash the edge IP; neither address nor credentials are written to application logs.
++    const ip = request.headers.get('cf-connecting-ip');
++    if (!ip) return invalid();
++    const fingerprint = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip)));
++    const stub = env.AUTH_GATE.get(env.AUTH_GATE.idFromName('oauth-gate'));
++    let text;
++    try { text = await boundedText(request, 8192); } catch { return invalid(); }
++    return stub.fetch(new Request(`https://gate${url.pathname}`, { method: 'POST', headers: { 'x-client-bucket': fingerprint }, body: text }));
++  },
++};
++export class AuthGate {
++  constructor(state, env) { this.state = state; this.env = env; }
++  async fetch(request) {
++    let phase = 'rate_limit';
++    try {
++      const now = Date.now();
++      const bucket = `rate:${request.headers.get('x-client-bucket')}:${Math.floor(now / 60000)}`;
++      const admitted = await this.state.storage.transaction(async store => {
++        const count = (await store.get(bucket)) || 0;
++        if (count >= 20) return false;
++        await store.put(bucket, count + 1);
++        return true;
++      });
++      if (!admitted) return reply({ error: 'slow_down' }, 429);
++      if (!(await this.state.storage.getAlarm()) || await this.state.storage.getAlarm() > now + 60000) await this.state.storage.setAlarm(now + 60000);
++      phase = 'request_body';
++      const data = JSON.parse(await request.text());
++      const path = new URL(request.url).pathname;
++      if (path === '/session') {
++        if (!/^[A-Za-z0-9_-]{43}$/.test(data.state) || !/^[A-Za-z0-9_-]{43}$/.test(data.challenge) || !validCallback(data.redirect_uri)) return invalid();
++        if ((await this.state.storage.list({ prefix: 'session:', limit: 1000 })).size >= 1000) return reply({ error: 'busy' }, 429);
++        const session_id = base64url(crypto.getRandomValues(new Uint8Array(32)));
++        // Only challenge, state and callback metadata persist, for ten minutes maximum.
++        await this.state.storage.put(`session:${session_id}`, { state: data.state, challenge: data.challenge, redirect_uri: data.redirect_uri, expires: now + 600000 });
++        return reply({ session_id, client_id: this.env.GITHUB_CLIENT_ID });
++      }
++      if (path === '/exchange') {
++        phase = 'pkce';
++        if (!/^[A-Za-z0-9_-]{43}$/.test(data.session_id) || !/^[A-Za-z0-9._~-]{43,128}$/.test(data.verifier) || !safeString(data.code)) return invalid();
++        const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(data.verifier)));
++        phase = 'session_consume';
++        const pending = await this.state.storage.transaction(async store => {
++          const key = `session:${data.session_id}`;
++          const value = await store.get(key);
++          if (!value || value.expires <= now || value.challenge !== challenge || value.state !== data.state) return null;
++          // Consume before the provider call; ambiguous errors require a fresh sign-in.
++          await store.delete(key);
++          return value;
++        });
++        if (!pending) return invalid();
++        phase = 'provider_exchange';
++        return await tokenRequest(this.env, { code: data.code, redirect_uri: pending.redirect_uri, code_verifier: data.verifier });
++      }
++      if (path === '/refresh' && safeString(data.refresh_token)) {
++        return await tokenRequest(this.env, { grant_type: 'refresh_token', refresh_token: data.refresh_token });
++      }
++      return invalid();
++    } catch (error) { return reply(error instanceof ExchangeError ? { error: error.code, ...(error.phase ? { phase: error.phase } : {}) } : { error: 'exchange_failed', phase }, 502); }
++  }
++  async alarm() {
++    const now = Date.now();
++    const entries = await this.state.storage.list();
++    for (const [key, value] of entries) {
++      if ((key.startsWith('session:') && value.expires <= now) || (key.startsWith('rate:') && Number(key.split(':').at(-1)) < Math.floor(now / 60000) - 1)) await this.state.storage.delete(key);
++    }
++    if ((await this.state.storage.list({ limit: 1 })).size) await this.state.storage.setAlarm(now + 60000);
++  }
++}
+diff --git a/services/github-oauth/worker.test.mjs b/services/github-oauth/worker.test.mjs
+new file mode 100644
+index 0000000..efddf9a
+--- /dev/null
++++ b/services/github-oauth/worker.test.mjs
+@@ -0,0 +1,47 @@
++import { test } from 'node:test';
++import assert from 'node:assert/strict';
++import { AuthGate, validCallback, validTokenResponse, tokenRequest } from './worker.mjs';
++const env = { GITHUB_CLIENT_ID: 'public-client-id', GITHUB_CLIENT_SECRET: 'TEST-ONLY' };
++function fixture() {
++  const map = new Map();
++  const store = { get: async k => map.get(k), put: async (k,v) => map.set(k,v), delete: async k => map.delete(k), setAlarm: async () => {}, getAlarm: async () => null, list: async () => map, transaction: async fn => fn(store) };
++  const gate = new AuthGate({ storage: store }, env);
++  return { gate, map, send: (path, data) => gate.fetch(new Request(`https://gate/${path}`, {method:'POST',headers:{'x-client-bucket':'test'},body:JSON.stringify(data)})) };
++}
++test('only exact loopback callbacks and public-only token scopes are accepted', () => {
++  assert(validCallback('http://127.0.0.1:49152/github/callback'));
++  for (const url of ['http://localhost:49152/github/callback','http://0.0.0.0:49152/github/callback','https://evil.example/github/callback','http://127.0.0.1:49152/github/callback?next=evil','http://127.0.0.1:80/github/callback']) assert(!validCallback(url));
++  assert(validTokenResponse({access_token:'token',token_type:'bearer',scope:''}));
++  assert(!validTokenResponse({access_token:'token',token_type:'bearer',scope:'repo'}));
++});
++test('a session binds PKCE, is consumed once, and errors never expose provider secrets', async () => {
++  const f = fixture(); const verifier = 'a'.repeat(43);
++  const challenge = Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))).toString('base64url');
++  const start = await (await f.send('session',{state:'s'.repeat(43),challenge,redirect_uri:'http://127.0.0.1:49152/github/callback'})).json();
++  assert(start.session_id);
++  const oldFetch = globalThis.fetch; let calls = 0;
++  globalThis.fetch = async () => { calls++; throw new Error('TEST-ONLY provider secret'); };
++  try {
++    assert.equal((await f.send('exchange',{session_id:start.session_id,state:'s'.repeat(43),code:'one-use-code',verifier:'b'.repeat(43)})).status,400);
++    const result = await f.send('exchange',{session_id:start.session_id,state:'s'.repeat(43),code:'one-use-code',verifier});
++    assert.equal(result.status,502); assert(!(await result.text()).includes('TEST-ONLY'));
++    assert.equal((await f.send('exchange',{session_id:start.session_id,state:'s'.repeat(43),code:'one-use-code',verifier})).status,400);
++    assert.equal(calls,1);
++  } finally { globalThis.fetch=oldFetch; }
++});
++test('fixed exchange endpoint and allowlisted reply never forward secrets or extra privileges', async () => {
++  let destination; let options;
++  const response = await tokenRequest(env,{code:'one-use'},async (url,init) => {destination=url;options=init;return Response.json({access_token:'safe-token',token_type:'bearer',scope:'',client_secret:'TEST-ONLY'});});
++  assert.equal(destination,'https://github.com/login/oauth/access_token'); assert.equal(options.redirect,'error');
++  assert.equal(response.headers.get('cache-control'),'no-store'); assert(!(await response.text()).includes('TEST-ONLY'));
++  await assert.rejects(tokenRequest(env,{},async()=>Response.json({access_token:'token',token_type:'bearer',scope:'repo'})));
++});
++test('only allowlisted provider error codes are disclosed, never descriptions or token data', async () => {
++  await assert.rejects(tokenRequest(env,{},async()=>Response.json({error:'incorrect_client_credentials',error_description:'TEST-ONLY secret'})), e=>e.code==='incorrect_client_credentials' && !e.message.includes('TEST-ONLY'));
++  await assert.rejects(tokenRequest(env,{},async()=>Response.json({access_token:'TEST-ONLY',token_type:'bearer'})), e=>e.code==='invalid_token_response' && e.phase==='scope_type' && !e.message.includes('TEST-ONLY'));
++});
++test('Worker deployment opts in to fail-closed redirect support for its compatibility date', async () => {
++  const { readFile } = await import('node:fs/promises');
++  const config=JSON.parse(await readFile(new URL('./wrangler.jsonc',import.meta.url),'utf8'));
++  assert(config.compatibility_flags.includes('fetch_redirect_error'));
++});
+diff --git a/services/github-oauth/wrangler.jsonc b/services/github-oauth/wrangler.jsonc
+new file mode 100644
+index 0000000..8f05cd0
+--- /dev/null
++++ b/services/github-oauth/wrangler.jsonc
+@@ -0,0 +1,13 @@
++{
++  "$schema": "node_modules/wrangler/config-schema.json",
++  "name": "skillhub-github-oauth",
++  "account_id": "c656f824090f292ca9fdfba3a3b93216",
++  "main": "worker.mjs",
++  "compatibility_date": "2026-12-18",
++  "compatibility_flags": ["fetch_redirect_error"],
++  "workers_dev": true,
++  "vars": { "GITHUB_CLIENT_ID": "Ov23lizHjT7wjeMVIozH" },
++  "observability": { "enabled": false },
++  "durable_objects": { "bindings": [{ "name": "AUTH_GATE", "class_name": "AuthGate" }] },
++  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AuthGate"] }]
++}
+diff --git a/src-tauri/resources/github-oauth.json b/src-tauri/resources/github-oauth.json
+new file mode 100644
+index 0000000..89adf6a
+--- /dev/null
++++ b/src-tauri/resources/github-oauth.json
+@@ -0,0 +1,4 @@
++{
++  "client_id": "Ov23lizHjT7wjeMVIozH",
++  "exchange_url": "https://skillhub-github-oauth.teakay1311.workers.dev"
++}
+diff --git a/src-tauri/src/core/github_credentials.rs b/src-tauri/src/core/github_credentials.rs
+new file mode 100644
+index 0000000..8601b12
+--- /dev/null
++++ b/src-tauri/src/core/github_credentials.rs
+@@ -0,0 +1,118 @@
++//! Only the native backend handles the token bundle. No Library/SQLite/sync storage.
++use super::error::{AppError, AppResult};
++
++fn failure() -> AppError {
++    AppError::conflict(
++        "GITHUB_KEYCHAIN",
++        "Cần mở lại kết nối GitHub",
++        "Không thể đọc hoặc lưu token trong Keychain. Dữ liệu Thư viện được giữ nguyên.",
++        None,
++    )
++}
++
++#[cfg(target_os = "macos")]
++fn options(service: &str, interactive: bool) -> security_framework::passwords::PasswordOptions {
++    use core_foundation::{
++        base::TCFType,
++        string::{CFString, CFStringRef},
++    };
++    use security_framework_sys::item::kSecUseAuthenticationUI;
++    #[link(name = "Security", kind = "framework")]
++    extern "C" {
++        static kSecUseAuthenticationUIFail: CFStringRef;
++    }
++    let mut options = security_framework::passwords::PasswordOptions::new_generic_password(
++        service,
++        "github-public-marketplace",
++    );
++    options.set_access_synchronized(Some(false));
++    if !interactive {
++        // This native attribute prevents startup/automatic refresh from opening Keychain UI.
++        #[allow(deprecated)]
++        unsafe {
++            options.query.push((
++                CFString::wrap_under_get_rule(kSecUseAuthenticationUI),
++                CFString::wrap_under_get_rule(kSecUseAuthenticationUIFail).into_CFType(),
++            ));
++        }
++    }
++    options
++}
++
++pub fn load(service: &str, interactive: bool) -> AppResult<Vec<u8>> {
++    #[cfg(test)]
++    if qa_enabled() {
++        return qa_store().lock().unwrap().clone().ok_or_else(failure);
++    }
++    #[cfg(target_os = "macos")]
++    {
++        security_framework::passwords::generic_password(options(service, interactive))
++            .map_err(|_| failure())
++    }
++    #[cfg(not(target_os = "macos"))]
++    {
++        let _ = (service, interactive);
++        Err(failure())
++    }
++}
++pub fn save(service: &str, bytes: &[u8]) -> AppResult<()> {
++    #[cfg(test)]
++    if qa_enabled() {
++        if QA_FAIL_SAVE.load(std::sync::atomic::Ordering::SeqCst) {
++            return Err(failure());
++        }
++        *qa_store().lock().unwrap() = Some(bytes.to_vec());
++        return Ok(());
++    }
++    #[cfg(target_os = "macos")]
++    {
++        security_framework::passwords::set_generic_password_options(bytes, options(service, true))
++            .map_err(|_| failure())
++    }
++    #[cfg(not(target_os = "macos"))]
++    {
++        let _ = (service, bytes);
++        Err(failure())
++    }
++}
++pub fn delete(service: &str) -> AppResult<()> {
++    #[cfg(test)]
++    if qa_enabled() {
++        if QA_FAIL_DELETE.load(std::sync::atomic::Ordering::SeqCst) {
++            return Err(failure());
++        }
++        *qa_store().lock().unwrap() = None;
++        return Ok(());
++    }
++    #[cfg(target_os = "macos")]
++    {
++        match security_framework::passwords::delete_generic_password_options(options(service, true))
++        {
++            Ok(()) => Ok(()),
++            Err(e) if e.code() == -25300 => Ok(()),
++            Err(_) => Err(failure()),
++        }
++    }
++    #[cfg(not(target_os = "macos"))]
++    {
++        let _ = service;
++        Err(failure())
++    }
++}
++
++#[cfg(test)]
++fn qa_enabled() -> bool {
++    std::env::var_os("SKILLHUB_AUTH_QA_CHILD").is_some()
++}
++#[cfg(test)]
++pub(crate) static QA_FAIL_SAVE: std::sync::atomic::AtomicBool =
++    std::sync::atomic::AtomicBool::new(false);
++#[cfg(test)]
++pub(crate) static QA_FAIL_DELETE: std::sync::atomic::AtomicBool =
++    std::sync::atomic::AtomicBool::new(false);
++#[cfg(test)]
++fn qa_store() -> &'static std::sync::Mutex<Option<Vec<u8>>> {
++    static STORE: std::sync::OnceLock<std::sync::Mutex<Option<Vec<u8>>>> =
++        std::sync::OnceLock::new();
++    STORE.get_or_init(Default::default)
++}
+diff --git a/src-tauri/src/services/github_auth.rs b/src-tauri/src/services/github_auth.rs
+new file mode 100644
+index 0000000..5e23f0a
+--- /dev/null
++++ b/src-tauri/src/services/github_auth.rs
+@@ -0,0 +1,950 @@
++//! Optional public GitHub identity. Secrets never enter a command DTO or Library.
++use crate::core::{
++    error::{AppError, AppResult},
++    github_credentials,
++};
++use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
++use serde::{Deserialize, Serialize};
++use sha2::{Digest, Sha256};
++use std::{
++    path::PathBuf,
++    sync::{Arc, OnceLock, RwLock},
++};
++use tokio::{
++    io::{AsyncReadExt, AsyncWriteExt},
++    net::TcpListener,
++    sync::{Mutex, Notify},
++};
++
++#[derive(Clone, Debug, Default, Serialize, Deserialize)]
++pub struct Status {
++    pub configured: bool,
++    pub state: String,
++    pub login: Option<String>,
++    pub subject: Option<u64>,
++    pub expires_at: Option<i64>,
++    pub message: Option<String>,
++    pub generation: u64,
++    pub quotas: Vec<super::github_runtime::Quota>,
++}
++#[derive(Clone, Serialize, Deserialize)]
++struct Tokens {
++    access_token: String,
++    refresh_token: Option<String>,
++    expires_at: Option<i64>,
++    refresh_expires_at: Option<i64>,
++    subject: u64,
++    login: String,
++}
++#[derive(Default)]
++struct Session {
++    generation: u64,
++    tokens: Option<Tokens>,
++    status: Status,
++    cancel: Option<Arc<Notify>>,
++}
++static SESSION: OnceLock<RwLock<Session>> = OnceLock::new();
++static STORE: OnceLock<(PathBuf, String)> = OnceLock::new();
++static EXCLUSIVE: Mutex<()> = Mutex::const_new(());
++fn session() -> &'static RwLock<Session> {
++    SESSION.get_or_init(Default::default)
++}
++fn unavailable() -> AppError {
++    AppError::conflict(
++        "GITHUB_RECONNECT",
++        "Cần kết nối lại GitHub",
++        "Phiên GitHub đã thay đổi hoặc hết hiệu lực. Danh mục đã lưu vẫn dùng được.",
++        None,
++    )
++}
++fn transport_error() -> AppError {
++    AppError::network(
++        "GITHUB_AUTH_UNAVAILABLE",
++        "Chưa thể kết nối GitHub",
++        "Dịch vụ đăng nhập chưa trả lời. Không tự gửi lại mã hoặc token làm mới; hãy kết nối lại.",
++        None,
++    )
++}
++fn config() -> AppResult<(&'static str, &'static str)> {
++    #[cfg(test)]
++    if let Some(base) = QA_ENDPOINT.get() {
++        return Ok((base.as_str(), "qa-client"));
++    }
++    #[derive(Deserialize)]
++    struct PublicConfig {
++        client_id: String,
++        exchange_url: String,
++    }
++    static CONFIG: OnceLock<PublicConfig> = OnceLock::new();
++    let public = CONFIG.get_or_init(|| {
++        serde_json::from_str(include_str!("../../resources/github-oauth.json"))
++            .expect("valid public GitHub connection configuration")
++    });
++    let endpoint = option_env!("SKILLHUB_GITHUB_EXCHANGE_URL").unwrap_or(&public.exchange_url);
++    let client = option_env!("SKILLHUB_GITHUB_CLIENT_ID").unwrap_or(&public.client_id);
++    let url = url::Url::parse(endpoint).map_err(|_| transport_error())?;
++    if url.scheme() != "https"
++        || !url.username().is_empty()
++        || url.password().is_some()
++        || url.query().is_some()
++        || url.fragment().is_some()
++        || client.is_empty()
++    {
++        return Err(transport_error());
++    }
++    Ok((endpoint.trim_end_matches('/'), client))
++}
++pub fn status() -> Status {
++    let s = session().read().unwrap();
++    Status {
++        configured: config().is_ok(),
++        generation: s.generation,
++        quotas: super::github_runtime::quotas(
++            s.tokens
++                .as_ref()
++                .map(|t| t.subject.to_string())
++                .as_deref()
++                .unwrap_or("anonymous"),
++        ),
++        ..s.status.clone()
++    }
++}
++pub fn initialize(path: PathBuf, namespace: String) {
++    if STORE
++        .set((path, format!("{namespace}.github-public-marketplace")))
++        .is_err()
++    {
++        return;
++    }
++    if let Some((path, _)) = STORE.get() {
++        if let Ok(bytes) = std::fs::read(path.with_file_name("github-quota.json")) {
++            if bytes.len() <= 256_000 {
++                if let Ok(rates) = serde_json::from_slice::<Vec<SourceRate>>(&bytes) {
++                    *source_rates().lock().unwrap() = rates
++                        .into_iter()
++                        .filter(|r| r.deadline > chrono::Utc::now().timestamp())
++                        .take(1000)
++                        .collect();
++                }
++            }
++        }
++    }
++    let enabled = STORE
++        .get()
++        .and_then(|(p, _)| std::fs::read(p).ok())
++        .is_some_and(|v| v == b"enabled");
++    let mut s = session().write().unwrap();
++    s.status.state = if enabled { "reconnect" } else { "anonymous" }.into();
++    drop(s);
++    if enabled && config().is_ok() {
++        let _ = restore(false);
++    }
++}
++fn preference(enabled: bool) -> AppResult<()> {
++    use std::io::Write;
++    let (path, _) = STORE.get().ok_or_else(unavailable)?;
++    let dir = path.parent().ok_or_else(unavailable)?;
++    std::fs::create_dir_all(dir)?;
++    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
++    temp.write_all(if enabled { b"enabled" } else { b"disabled" })?;
++    temp.as_file().sync_all()?;
++    temp.persist(path).map_err(|_| unavailable())?;
++    std::fs::File::open(dir)?.sync_all()?;
++    Ok(())
++}
++fn restore(interactive: bool) -> AppResult<Status> {
++    let (_, service) = STORE.get().ok_or_else(unavailable)?;
++    let epoch = lease();
++    let bytes = github_credentials::load(service, interactive)?;
++    let tokens: Tokens = serde_json::from_slice(&bytes).map_err(|_| unavailable())?;
++    let mut s = session().write().unwrap();
++    if s.generation != epoch.generation {
++        return Err(AppError::cancelled());
++    }
++    preference(true)?;
++    install(&mut s, tokens);
++    Ok(Status {
++        configured: config().is_ok(),
++        generation: s.generation,
++        ..s.status.clone()
++    })
++}
++fn install(s: &mut Session, tokens: Tokens) {
++    s.generation += 1;
++    s.status = Status {
++        state: "connected".into(),
++        login: Some(tokens.login.clone()),
++        subject: Some(tokens.subject),
++        expires_at: tokens.expires_at,
++        ..Default::default()
++    };
++    s.tokens = Some(tokens);
++}
++pub fn disconnect() -> AppResult<Status> {
++    // Fence in-flight HTTP/publication first, even if persistence or Keychain deletion fails.
++    let mut s = session().write().unwrap();
++    s.generation += 1;
++    if let Some(cancel) = s.cancel.take() {
++        cancel.notify_one();
++    }
++    s.tokens = None;
++    s.status = Status {
++        state: "disconnect_pending".into(),
++        message: Some("Chưa xác nhận xóa token trong Keychain.".into()),
++        ..Default::default()
++    };
++    preference(false)?;
++    let (_, service) = STORE.get().ok_or_else(unavailable)?;
++    github_credentials::delete(service)?;
++    s.status = Status {
++        state: "anonymous".into(),
++        ..Default::default()
++    };
++    Ok(Status {
++        configured: config().is_ok(),
++        generation: s.generation,
++        ..s.status.clone()
++    })
++}
++pub fn invalidate(epoch: &Lease) -> AppError {
++    let mut s = session().write().unwrap();
++    if s.generation == epoch.generation {
++        s.generation += 1;
++        s.tokens = None;
++        s.status.state = "reconnect".into();
++        s.status.message = Some("GitHub đã từ chối token. Hãy kết nối lại.".into());
++        let _ = preference(false);
++    }
++    unavailable()
++}
++pub fn cancel() {
++    let mut s = session().write().unwrap();
++    s.generation += 1;
++    if let Some(cancel) = s.cancel.take() {
++        cancel.notify_one();
++    }
++    s.status.state = if s.tokens.is_some() {
++        "connected"
++    } else {
++        "anonymous"
++    }
++    .into();
++}
++#[derive(Clone)]
++pub struct Lease {
++    pub generation: u64,
++    pub subject: String,
++}
++pub fn lease() -> Lease {
++    let s = session().read().unwrap();
++    Lease {
++        generation: s.generation,
++        subject: s
++            .tokens
++            .as_ref()
++            .map(|t| t.subject.to_string())
++            .unwrap_or_else(|| "anonymous".into()),
++    }
++}
++impl Lease {
++    pub fn check(&self) -> AppResult<()> {
++        drop(self.publication()?);
++        Ok(())
++    }
++    pub fn publication(&self) -> AppResult<impl Drop + '_> {
++        let s = session().read().unwrap();
++        if s.generation != self.generation {
++            return Err(AppError::cancelled());
++        }
++        Ok(s)
++    }
++}
++fn random() -> AppResult<String> {
++    let mut bytes = [0u8; 32];
++    getrandom::fill(&mut bytes)
++        .map_err(|_| AppError::internal("Không tạo được trạng thái đăng nhập an toàn."))?;
++    Ok(URL_SAFE_NO_PAD.encode(bytes))
++}
++fn http() -> AppResult<reqwest::Client> {
++    reqwest::Client::builder()
++        .redirect(reqwest::redirect::Policy::none())
++        .timeout(std::time::Duration::from_secs(25))
++        .build()
++        .map_err(|_| transport_error())
++}
++async fn post(path: &str, body: serde_json::Value) -> AppResult<serde_json::Value> {
++    let (base, _) = config()?;
++    let mut response = http()?
++        .post(format!("{base}/{path}"))
++        .header("x-skillhub-client", "desktop-v1")
++        .json(&body)
++        .send()
++        .await
++        .map_err(|_| transport_error())?;
++    let success = response.status().is_success();
++    let mut bytes = Vec::new();
++    while let Some(chunk) = response.chunk().await.map_err(|_| transport_error())? {
++        if bytes.len() + chunk.len() > 16384 {
++            return Err(transport_error());
++        }
++        bytes.extend_from_slice(&chunk);
++    }
++    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| transport_error())?;
++    if !success {
++        return Err(exchange_error(&value));
++    }
++    Ok(value)
++}
++fn exchange_error(value: &serde_json::Value) -> AppError {
++    let (code, message) = match value["error"].as_str() {
++        Some("incorrect_client_credentials") => (
++            "GITHUB_CLIENT_CONFIGURATION",
++            "Cấu hình GitHub App và dịch vụ đăng nhập chưa khớp. Hãy kiểm tra Client ID và Secret.",
++        ),
++        Some("redirect_uri_mismatch") => (
++            "GITHUB_CALLBACK_CONFIGURATION",
++            "Địa chỉ nhận đăng nhập chưa khớp cấu hình GitHub App.",
++        ),
++        Some(
++            "bad_verification_code"
++            | "invalid_grant"
++            | "invalid_refresh_token"
++            | "expired_token"
++            | "invalid_request",
++        ) => (
++            "GITHUB_AUTH_EXPIRED",
++            "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Hãy bắt đầu kết nối lại từ ứng dụng.",
++        ),
++        Some("invalid_token_response") => (
++            "GITHUB_TOKEN_RESPONSE",
++            "GitHub trả về token chưa đáp ứng yêu cầu của ứng dụng. Chưa lưu phiên đăng nhập.",
++        ),
++        _ => return transport_error(),
++    };
++    let message = if value["error"] == "invalid_token_response" {
++        match value["phase"].as_str() {
++            Some("scope_type")=>"GitHub không trả thông tin phạm vi quyền theo định dạng ứng dụng đang yêu cầu. Chưa lưu token.",
++            Some("scope_privileges")=>"Token GitHub có quyền rộng hơn phạm vi công khai đã cho phép. Chưa lưu token.",
++            _=>message,
++        }
++    } else {
++        message
++    };
++    let mut error = AppError::network(code, "Chưa thể kết nối GitHub", message, None);
++    if let Some(
++        phase @ ("access_token" | "token_type" | "scope_type" | "scope_privileges"
++        | "expiry_or_refresh"),
++    ) = value["phase"].as_str()
++    {
++        error.data = Some(serde_json::json!({"phase":phase}));
++    }
++    error
++}
++#[derive(Deserialize)]
++struct TokenResponse {
++    access_token: String,
++    refresh_token: Option<String>,
++    expires_in: Option<i64>,
++    refresh_token_expires_in: Option<i64>,
++    token_type: String,
++    #[serde(default)]
++    scope: String,
++}
++async fn validate_token(
++    value: serde_json::Value,
++    expected: Option<u64>,
++    epoch: &Lease,
++) -> AppResult<Tokens> {
++    let response: TokenResponse = serde_json::from_value(value).map_err(|_| unavailable())?;
++    if !response.token_type.eq_ignore_ascii_case("bearer")
++        || response.access_token.is_empty()
++        || response.access_token.len() > 2048
++        || response
++            .scope
++            .split([',', ' '])
++            .any(|s| !s.is_empty() && s != "offline_access")
++    {
++        return Err(unavailable());
++    }
++    // Authentication probe is direct to the exact official endpoint, never to the exchange service.
++    #[derive(Deserialize)]
++    struct User {
++        id: u64,
++        login: String,
++    }
++    let user: User = serde_json::from_value(
++        super::github_runtime::identity(&response.access_token, epoch).await?,
++    )
++    .map_err(|_| unavailable())?;
++    if user.id == 0 || expected.is_some_and(|id| id != user.id) {
++        return Err(unavailable());
++    }
++    super::github_runtime::identify_quota(&response.access_token, user.id);
++    let now = chrono::Utc::now().timestamp();
++    Ok(Tokens {
++        access_token: response.access_token,
++        refresh_token: response.refresh_token,
++        expires_at: response.expires_in.map(|n| now + n.clamp(1, 31_536_000)),
++        refresh_expires_at: response
++            .refresh_token_expires_in
++            .map(|n| now + n.clamp(1, 31_536_000)),
++        subject: user.id,
++        login: user.login,
++    })
++}
++fn persist_tokens(tokens: &Tokens) -> AppResult<()> {
++    let (_, service) = STORE.get().ok_or_else(unavailable)?;
++    github_credentials::save(service, &serde_json::to_vec(tokens)?)
++}
++pub async fn authorization(epoch: &Lease) -> AppResult<Option<String>> {
++    epoch.check()?;
++    let old = session().read().unwrap().tokens.clone();
++    let Some(old) = old else {
++        return Ok(None);
++    };
++    if old
++        .expires_at
++        .is_none_or(|t| t > chrono::Utc::now().timestamp() + 60)
++    {
++        return Ok(Some(old.access_token));
++    }
++    let _refresh = EXCLUSIVE.lock().await;
++    epoch.check()?;
++    let old = session()
++        .read()
++        .unwrap()
++        .tokens
++        .clone()
++        .ok_or_else(unavailable)?;
++    if old
++        .expires_at
++        .is_none_or(|t| t > chrono::Utc::now().timestamp() + 60)
++    {
++        return Ok(Some(old.access_token));
++    }
++    let result = async {
++        if old
++            .refresh_expires_at
++            .is_some_and(|t| t <= chrono::Utc::now().timestamp())
++        {
++            return Err(unavailable());
++        }
++        let refresh = old.refresh_token.as_ref().ok_or_else(unavailable)?;
++        preference(false)?;
++        let value = post("refresh", serde_json::json!({"refresh_token":refresh})).await?;
++        let next = validate_token(value, Some(old.subject), epoch).await?;
++        let mut s = session().write().unwrap();
++        if s.generation != epoch.generation {
++            return Err(AppError::cancelled());
++        }
++        persist_tokens(&next)?;
++        preference(true)?;
++        s.status.expires_at = next.expires_at;
++        s.tokens = Some(next.clone());
++        Ok(Some(next.access_token))
++    }
++    .await;
++    if result.is_err() {
++        let mut s = session().write().unwrap();
++        if s.generation == epoch.generation {
++            // A consumed/rotated refresh token must never be retried after an ambiguous result.
++            s.tokens = None;
++            s.generation += 1;
++            s.status.state = "reconnect".into();
++            s.status.message =
++                Some("Cần kết nối lại GitHub; không gửi lại token làm mới cũ.".into());
++            let _ = preference(false);
++        }
++    }
++    result
++}
++
++pub async fn connect(open: impl FnOnce(String) -> AppResult<()>) -> AppResult<Status> {
++    let _connect = EXCLUSIVE.try_lock().map_err(|_| {
++        AppError::conflict(
++            "GITHUB_AUTH_IN_PROGRESS",
++            "Đang kết nối GitHub",
++            "Hãy hoàn tất hoặc hủy lượt đăng nhập hiện tại.",
++            None,
++        )
++    })?;
++    let generation = lease().generation;
++    let result = connect_inner(open).await;
++    let mut s = session().write().unwrap();
++    s.cancel = None;
++    if result.is_err() && s.generation == generation {
++        s.status.state = if s.tokens.is_some() {
++            "connected"
++        } else {
++            "reconnect"
++        }
++        .into();
++        s.status.message = result
++            .as_ref()
++            .err()
++            .map(|e| format!("{} ({})", e.message, e.code));
++    }
++    result
++}
++async fn connect_inner(open: impl FnOnce(String) -> AppResult<()>) -> AppResult<Status> {
++    let (_, client_id) = config()?;
++    let epoch = lease();
++    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
++    let listener = TcpListener::bind("127.0.0.1:0")
++        .await
++        .map_err(|_| transport_error())?;
++    let authority = listener
++        .local_addr()
++        .map_err(|_| transport_error())?
++        .to_string();
++    let callback = format!("http://{authority}/github/callback");
++    let state = random()?;
++    let verifier = random()?;
++    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
++    let cancel = Arc::new(Notify::new());
++    {
++        let mut s = session().write().unwrap();
++        if s.generation != epoch.generation {
++            return Err(AppError::cancelled());
++        }
++        s.cancel = Some(cancel.clone());
++        s.status.state = "connecting".into();
++    }
++    let start = post(
++        "session",
++        serde_json::json!({"state":state,"challenge":challenge,"redirect_uri":callback}),
++    )
++    .await?;
++    epoch.check()?;
++    let session_id = start["session_id"]
++        .as_str()
++        .ok_or_else(transport_error)?
++        .to_string();
++    if start["client_id"].as_str() != Some(client_id) {
++        return Err(unavailable());
++    }
++    let mut auth = url::Url::parse("https://github.com/login/oauth/authorize").unwrap();
++    auth.query_pairs_mut()
++        .append_pair("client_id", client_id)
++        .append_pair("redirect_uri", &callback)
++        .append_pair("scope", "offline_access")
++        .append_pair("state", &state)
++        .append_pair("code_challenge", &challenge)
++        .append_pair("code_challenge_method", "S256")
++        .append_pair("prompt", "select_account");
++    open(auth.into())?;
++    let wait = async {
++        loop {
++            let (mut stream, _) = listener.accept().await.map_err(|_| transport_error())?;
++            let mut bytes = Vec::new();
++            let mut buf = [0u8; 1024];
++            let read = tokio::time::timeout(std::time::Duration::from_secs(3), async {
++                while !bytes.windows(4).any(|w| w == b"\r\n\r\n") {
++                    let n = stream.read(&mut buf).await?;
++                    if n == 0 || bytes.len() + n > 8192 {
++                        return Err(std::io::Error::other("invalid callback"));
++                    }
++                    bytes.extend_from_slice(&buf[..n]);
++                }
++                Ok::<(), std::io::Error>(())
++            })
++            .await;
++            let code = if matches!(read, Ok(Ok(()))) {
++                parse_callback(&bytes, &authority, &state)
++            } else {
++                Err(unavailable())
++            };
++            let (status, message) = if code.is_ok() {
++                ("200 OK", "You can return to Skillhub.")
++            } else {
++                ("400 Bad Request", "Invalid or expired sign-in callback.")
++            };
++            let response=format!("HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{message}",message.len());
++            let _ = stream.write_all(response.as_bytes()).await;
++            match code {
++                Ok(code) => return Ok(code),
++                Err(e) if e.code == "GITHUB_AUTH_DENIED" => return Err(e),
++                _ => continue,
++            }
++        }
++    };
++    let code = tokio::select! {
++        _=cancel.notified()=>return Err(AppError::cancelled()),
++        result=tokio::time::timeout_at(deadline,wait)=>result.map_err(|_|unavailable())??,
++    };
++    drop(listener);
++    epoch.check()?;
++    let value = post(
++        "exchange",
++        serde_json::json!({"session_id":session_id,"state":state,"code":code,"verifier":verifier}),
++    )
++    .await?;
++    let tokens = validate_token(value, None, &epoch).await?;
++    let mut s = session().write().unwrap();
++    if s.generation != epoch.generation {
++        return Err(AppError::cancelled());
++    }
++    // Never enable auto-restore until the whole bundle has been saved atomically.
++    preference(false)?;
++    persist_tokens(&tokens)?;
++    preference(true)?;
++    install(&mut s, tokens);
++    Ok(Status {
++        configured: true,
++        generation: s.generation,
++        ..s.status.clone()
++    })
++}
++fn parse_callback(bytes: &[u8], authority: &str, expected: &str) -> AppResult<String> {
++    let request = std::str::from_utf8(bytes).map_err(|_| unavailable())?;
++    let mut first = request.lines().next().unwrap_or("").split_whitespace();
++    if first.next() != Some("GET") {
++        return Err(unavailable());
++    }
++    let path = first.next().ok_or_else(unavailable)?;
++    let host = request.lines().skip(1).find_map(|l| {
++        l.split_once(':')
++            .filter(|(k, _)| k.eq_ignore_ascii_case("host"))
++            .map(|(_, v)| v.trim())
++    });
++    if host != Some(authority) || !path.starts_with("/github/callback?") {
++        return Err(unavailable());
++    }
++    let url = url::Url::parse(&format!("http://{authority}{path}")).map_err(|_| unavailable())?;
++    let pairs = url.query_pairs().collect::<Vec<_>>();
++    let one = |key: &str| -> AppResult<String> {
++        let values = pairs
++            .iter()
++            .filter(|(k, _)| k == key)
++            .map(|(_, v)| v.to_string())
++            .collect::<Vec<_>>();
++        if values.len() != 1 {
++            return Err(unavailable());
++        }
++        Ok(values[0].clone())
++    };
++    if one("state")? != expected {
++        return Err(unavailable());
++    }
++    if pairs.iter().any(|(k, _)| k == "error") {
++        return Err(AppError::conflict(
++            "GITHUB_AUTH_DENIED",
++            "Đã hủy cấp quyền GitHub",
++            "Không thay đổi dữ liệu Thư viện.",
++            None,
++        ));
++    }
++    let code = one("code")?;
++    if code.is_empty() || code.len() > 2048 {
++        return Err(unavailable());
++    }
++    Ok(code)
++}
++#[cfg(test)]
++mod tests {
++    use super::*;
++    #[test]
++    fn exchange_diagnostics_never_echo_untrusted_provider_values() {
++        let e = exchange_error(
++            &serde_json::json!({"error":"incorrect_client_credentials","error_description":"TEST-ONLY-secret","access_token":"TEST-ONLY-token"}),
++        );
++        assert_eq!(e.code, "GITHUB_CLIENT_CONFIGURATION");
++        assert!(!serde_json::to_string(&e).unwrap().contains("TEST-ONLY"));
++        let e = exchange_error(
++            &serde_json::json!({"error":"invalid_token_response","phase":"scope_type"}),
++        );
++        assert_eq!(e.data.unwrap()["phase"], "scope_type");
++        let e = exchange_error(
++            &serde_json::json!({"error":"TEST-ONLY-secret","phase":"TEST-ONLY-token"}),
++        );
++        assert!(!serde_json::to_string(&e).unwrap().contains("TEST-ONLY"));
++    }
++    #[test]
++    fn callback_validates_state_host_path_duplicates_and_denial() {
++        let req = |query: &str| {
++            format!("GET /github/callback?{query} HTTP/1.1\r\nHost: 127.0.0.1:49123\r\n\r\n")
++        };
++        assert_eq!(
++            parse_callback(
++                req("state=expected&code=ok").as_bytes(),
++                "127.0.0.1:49123",
++                "expected"
++            )
++            .unwrap(),
++            "ok"
++        );
++        for query in [
++            "state=wrong&code=ok",
++            "state=expected&state=expected&code=ok",
++            "state=expected&code=a&code=b",
++            "code=ok",
++        ] {
++            assert!(parse_callback(req(query).as_bytes(), "127.0.0.1:49123", "expected").is_err());
++        }
++        assert!(parse_callback(
++            req("state=expected&code=ok").as_bytes(),
++            "localhost:49123",
++            "expected"
++        )
++        .is_err());
++        assert_eq!(
++            parse_callback(
++                req("state=expected&error=access_denied").as_bytes(),
++                "127.0.0.1:49123",
++                "expected"
++            )
++            .unwrap_err()
++            .code,
++            "GITHUB_AUTH_DENIED"
++        );
++        assert_eq!(random().unwrap().len(), 43);
++    }
++}
++
++#[derive(Clone, Serialize, Deserialize)]
++struct SourceRate {
++    subject: String,
++    repo: String,
++    deadline: i64,
++}
++fn source_rates() -> &'static std::sync::Mutex<Vec<SourceRate>> {
++    static RATES: OnceLock<std::sync::Mutex<Vec<SourceRate>>> = OnceLock::new();
++    RATES.get_or_init(Default::default)
++}
++pub fn source_rate(repo: &str) -> Option<i64> {
++    let subject = lease().subject;
++    source_rate_for(repo, &subject)
++}
++pub fn source_rate_for(repo: &str, subject: &str) -> Option<i64> {
++    source_rates()
++        .lock()
++        .unwrap()
++        .iter()
++        .find(|r| {
++            r.subject == subject && r.repo == repo && r.deadline > chrono::Utc::now().timestamp()
++        })
++        .map(|r| r.deadline)
++}
++pub fn remember_source_rate(epoch: &Lease, repo: &str, seconds: u64) -> AppResult<()> {
++    let mut rates = source_rates().lock().unwrap();
++    let now = chrono::Utc::now().timestamp();
++    rates.retain(|r| r.deadline > now && !(r.subject == epoch.subject && r.repo == repo));
++    rates.push(SourceRate {
++        subject: epoch.subject.clone(),
++        repo: repo.into(),
++        deadline: now + seconds.min(86_400) as i64,
++    });
++    if rates.len() > 1000 {
++        rates.remove(0);
++    }
++    if let Some((path, _)) = STORE.get() {
++        let parent = path.parent().ok_or_else(unavailable)?;
++        std::fs::create_dir_all(parent)?;
++        let mut temp = tempfile::NamedTempFile::new_in(parent)?;
++        serde_json::to_writer(&mut temp, &*rates)?;
++        temp.as_file().sync_all()?;
++        temp.persist(path.with_file_name("github-quota.json"))
++            .map_err(|_| unavailable())?;
++    }
++    Ok(())
++}
++
++#[cfg(test)]
++static QA_ENDPOINT: OnceLock<String> = OnceLock::new();
++#[cfg(test)]
++pub(crate) fn qa_identity_url() -> Option<String> {
++    QA_ENDPOINT.get().map(|base| format!("{base}/user"))
++}
++
++#[cfg(test)]
++mod lifecycle_tests {
++    use super::*;
++    use std::sync::atomic::{AtomicUsize, Ordering};
++    #[tokio::test]
++    async fn auth_lifecycle_isolated_process() {
++        // No process-global auth mutation may cancel another parallel Library/Marketplace test.
++        if std::env::var_os("SKILLHUB_AUTH_QA_CHILD").is_none() {
++            let output = std::process::Command::new(std::env::current_exe().unwrap())
++                .args([
++                    "--exact",
++                    "services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process",
++                    "--nocapture",
++                ])
++                .env("SKILLHUB_AUTH_QA_CHILD", "1")
++                .output()
++                .unwrap();
++            assert!(
++                output.status.success(),
++                "{}\n{}",
++                String::from_utf8_lossy(&output.stdout),
++                String::from_utf8_lossy(&output.stderr)
++            );
++            print!("{}", String::from_utf8_lossy(&output.stdout));
++            return;
++        }
++        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
++        QA_ENDPOINT
++            .set(format!("http://{}", listener.local_addr().unwrap()))
++            .unwrap();
++        let refreshes = Arc::new(AtomicUsize::new(0));
++        let requests = refreshes.clone();
++        let server = tokio::spawn(async move {
++            loop {
++                let (mut stream, _) = listener.accept().await.unwrap();
++                let refreshes = requests.clone();
++                tokio::spawn(async move {
++                    let mut data = vec![];
++                    let mut chunk = [0u8; 8192];
++                    let header_end = loop {
++                        let n = stream.read(&mut chunk).await.unwrap();
++                        assert!(n > 0);
++                        data.extend_from_slice(&chunk[..n]);
++                        if let Some(i) = data.windows(4).position(|w| w == b"\r\n\r\n") {
++                            break i + 4;
++                        }
++                    };
++                    let header = String::from_utf8_lossy(&data[..header_end]).to_string();
++                    let length = header
++                        .lines()
++                        .find_map(|l| {
++                            l.to_lowercase()
++                                .strip_prefix("content-length:")
++                                .and_then(|n| n.trim().parse::<usize>().ok())
++                        })
++                        .unwrap_or(0);
++                    while data.len() < header_end + length {
++                        let n = stream.read(&mut chunk).await.unwrap();
++                        assert!(n > 0);
++                        data.extend_from_slice(&chunk[..n]);
++                    }
++                    let body = if header.starts_with("POST /session ") {
++                        serde_json::json!({"session_id":"s".repeat(43),"client_id":"qa-client"})
++                    } else if header.starts_with("GET /user ") {
++                        serde_json::json!({"id":42,"login":"qa-public-user"})
++                    } else if header.starts_with("POST /refresh ") {
++                        refreshes.fetch_add(1, Ordering::SeqCst);
++                        serde_json::json!({"access_token":"qa-rotated-access","refresh_token":"qa-rotated-refresh","expires_in":3600,"refresh_token_expires_in":86400,"token_type":"bearer","scope":""})
++                    } else {
++                        serde_json::json!({"access_token":"qa-initial-access","refresh_token":"qa-initial-refresh","expires_in":1,"refresh_token_expires_in":86400,"token_type":"bearer","scope":"offline_access"})
++                    };
++                    // Even in QA, custom hosts must never receive an Authorization header.
++                    assert!(!header.to_lowercase().contains("authorization:"));
++                    let text = body.to_string();
++                    let response=format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",text.len());
++                    stream.write_all(response.as_bytes()).await.unwrap();
++                });
++            }
++        });
++        let dir = tempfile::tempdir().unwrap();
++        let pref = dir.path().join("auth/connection.state");
++        initialize(pref.clone(), "com.skillhub.auth-qa".into());
++        let old = lease();
++        let open = |url: String| -> AppResult<()> {
++            let url = url::Url::parse(&url).unwrap();
++            let q = url
++                .query_pairs()
++                .collect::<std::collections::HashMap<_, _>>();
++            let mut callback = url::Url::parse(&q["redirect_uri"]).unwrap();
++            callback
++                .query_pairs_mut()
++                .append_pair("state", &q["state"])
++                .append_pair("code", "one-time-qa-code");
++            tokio::spawn(async move {
++                reqwest::get(callback).await.unwrap();
++            });
++            Ok(())
++        };
++        assert_eq!(connect(open).await.unwrap().subject, Some(42));
++        assert_eq!(old.check().unwrap_err().code, "CANCELLED");
++        let active_status = serde_json::to_string(&status()).unwrap();
++        assert!(
++            !active_status.contains("qa-initial-access")
++                && !active_status.contains("qa-initial-refresh")
++        );
++        let db = crate::core::db::Database::open(&dir.path().join("library")).unwrap();
++        let sql =
++            serde_json::to_string(&crate::commands::read_app_payload(&db, false, true).unwrap())
++                .unwrap();
++        assert!(!sql.contains("qa-initial-access") && !sql.contains("qa-initial-refresh"));
++        let (backup, _) = crate::services::transfer::create_local_backup(
++            &db,
++            &dir.path().join("backups").to_string_lossy(),
++            "qa_auth",
++        )
++        .unwrap();
++        let mut archive = zip::ZipArchive::new(std::fs::File::open(backup).unwrap()).unwrap();
++        for i in 0..archive.len() {
++            use std::io::Read;
++            let mut bytes = Vec::new();
++            archive
++                .by_index(i)
++                .unwrap()
++                .read_to_end(&mut bytes)
++                .unwrap();
++            let text = String::from_utf8_lossy(&bytes);
++            assert!(
++                !text.contains("qa-initial-access")
++                    && !text.contains("qa-initial-refresh")
++                    && !text.contains("github-public-marketplace")
++            );
++        }
++        let current = lease();
++        let (a, b) = tokio::join!(authorization(&current), authorization(&current));
++        assert_eq!(a.unwrap().as_deref(), Some("qa-rotated-access"));
++        assert_eq!(b.unwrap().as_deref(), Some("qa-rotated-access"));
++        assert_eq!(refreshes.load(Ordering::SeqCst), 1);
++        assert_eq!(lease().generation, current.generation);
++        // A saved Keychain bundle survives a process-style memory clear; restore keeps subject identity.
++        session().write().unwrap().tokens = None;
++        restore(false).unwrap();
++        assert_eq!(lease().subject, "42");
++        let current = lease();
++        remember_source_rate(&current, "source-qa", 60).unwrap();
++        assert!(source_rate("source-qa").is_some());
++        // Rotation succeeded remotely but saving failed: never restore/retry the consumed old token.
++        session()
++            .write()
++            .unwrap()
++            .tokens
++            .as_mut()
++            .unwrap()
++            .expires_at = Some(0);
++        github_credentials::QA_FAIL_SAVE.store(true, Ordering::SeqCst);
++        assert!(authorization(&current).await.is_err());
++        github_credentials::QA_FAIL_SAVE.store(false, Ordering::SeqCst);
++        assert_eq!(status().state, "reconnect");
++        assert_eq!(std::fs::read(&pref).unwrap(), b"disabled");
++        assert_eq!(refreshes.load(Ordering::SeqCst), 2);
++        assert!(authorization(&current).await.is_err());
++        assert_eq!(refreshes.load(Ordering::SeqCst), 2);
++        restore(false).unwrap();
++        let before_disconnect = lease();
++        github_credentials::QA_FAIL_DELETE.store(true, Ordering::SeqCst);
++        assert!(disconnect().is_err());
++        assert_eq!(status().state, "disconnect_pending");
++        assert_eq!(lease().subject, "anonymous");
++        assert_eq!(before_disconnect.check().unwrap_err().code, "CANCELLED");
++        assert_eq!(std::fs::read(&pref).unwrap(), b"disabled");
++        github_credentials::QA_FAIL_DELETE.store(false, Ordering::SeqCst);
++        assert_eq!(disconnect().unwrap().state, "anonymous");
++        assert!(github_credentials::load("ignored", false).is_err());
++        let serialized = serde_json::to_string(&status()).unwrap();
++        assert!(!serialized.contains("access_token"));
++        assert!(!serialized.contains("refresh_token"));
++        for file in [pref.clone(), pref.with_file_name("github-quota.json")] {
++            let text = std::fs::read_to_string(file).unwrap();
++            assert!(!text.contains("qa-initial"));
++            assert!(!text.contains("qa-rotated"));
++        }
++        let cancelled = connect(|_| {
++            cancel();
++            Ok(())
++        })
++        .await;
++        assert_eq!(cancelled.unwrap_err().code, "CANCELLED");
++        assert_eq!(status().state, "anonymous");
++        assert!(github_credentials::load("ignored", false).is_err());
++        server.abort();
++        println!("AUTH_QA: PKCE callback, exact-host header isolation, single-flight rotation, restore, Keychain-save failure, local disconnect/delete failure, stale-generation fence and secret-free status/storage passed");
++    }
++}
+diff --git a/src/components/pages/GitHubConnectionSettings.tsx b/src/components/pages/GitHubConnectionSettings.tsx
+new file mode 100644
+index 0000000..cc1a95e
+--- /dev/null
++++ b/src/components/pages/GitHubConnectionSettings.tsx
+@@ -0,0 +1,52 @@
++import React, { useEffect, useRef, useState } from 'react';
++import { tauriBackend, extractErrorMessage, type GitHubConnectionStatus } from '../../services/tauri/tauriBackend';
++import { Button, Muted } from '../common/FormControls';
++import { useApp } from '../../state/AppContext';
++
++export const GitHubConnectionSettings: React.FC = () => {
++  const { state, update } = useApp();
++  const [status, setStatus] = useState<GitHubConnectionStatus | undefined>(state.githubConnection);
++  const [busy, setBusy] = useState(false);
++  const [disconnecting, setDisconnecting] = useState(false);
++  const [message, setMessage] = useState('');
++  const epoch = useRef(0);
++  useEffect(() => {
++    const current = ++epoch.current;
++    void tauriBackend.githubConnectionStatus().then(value => { if (epoch.current === current) setStatus(value); }).catch(() => { if (epoch.current === current) setMessage('Chưa đọc được trạng thái kết nối GitHub.'); });
++    return () => { epoch.current++; };
++  }, []);
++  useEffect(() => { if (state.githubConnection) setStatus(state.githubConnection); }, [state.githubConnection]);
++  const run = async (disconnect: boolean) => {
++    const current = ++epoch.current;
++    setBusy(true); setDisconnecting(disconnect); setMessage('');
++    try {
++      const value = await (disconnect ? tauriBackend.githubDisconnect() : tauriBackend.githubConnect());
++      if (current !== epoch.current) return;
++      setStatus(value);
++      update(s => { s.githubConnection = value; });
++    } catch (error) {
++      if (current !== epoch.current) return;
++      setMessage(extractErrorMessage(error).message);
++      const value = await tauriBackend.githubConnectionStatus().catch(() => undefined);
++      if (current === epoch.current && value) setStatus(value);
++    } finally { if (current === epoch.current) setBusy(false); }
++  };
++  const connected = status?.state === 'connected';
++  return <>
++    <h3>GitHub Marketplace</h3>
++    <div className="settingrow">
++      <div className="grow">
++        <strong>{connected ? `Đã kết nối GitHub: ${status.login}` : busy ? 'Đang chờ đăng nhập trên trình duyệt' : 'Kết nối GitHub tùy chọn'}</strong>
++        <Muted>Chỉ tìm và tải repository công khai. Có thể tiếp tục dùng danh mục đã lưu khi không đăng nhập.</Muted>
++        {status && !status.configured ? <Muted>Bản ứng dụng này chưa được cấu hình dịch vụ đăng nhập GitHub.</Muted> : null}
++        {status?.state === 'disconnect_pending' ? <Muted>Đã ngừng dùng token; chưa xóa được token trong Keychain. Hãy thử ngắt lại.</Muted> : null}
++        {message || status?.message ? <div role="status">{message || status?.message}</div> : null}
++        {status?.quotas?.map(q => <Muted key={q.resource}>{q.resource}: còn {q.remaining}/{q.limit} yêu cầu; đặt lại lúc {new Date(q.reset_at * 1000).toLocaleTimeString()}.</Muted>)}
++      </div>
++      {busy ? <Button label={disconnecting ? "Đang ngắt GitHub…" : "Hủy đăng nhập"} disabled={disconnecting} onClick={() => { void tauriBackend.githubCancelConnect(); }} /> : <>
++        <Button label={connected ? 'Đổi tài khoản GitHub' : 'Kết nối GitHub'} disabled={!status?.configured} onClick={() => void run(false)} />
++        {connected || status?.state === 'disconnect_pending' || status?.state === 'reconnect' ? <Button label="Ngắt GitHub trên máy này" onClick={() => void run(true)} /> : null}
++      </>}
++    </div>
++  </>;
++};
+diff --git a/src/services/tauri/marketplaceConnection.ts b/src/services/tauri/marketplaceConnection.ts
+new file mode 100644
+index 0000000..9ac4d42
+--- /dev/null
++++ b/src/services/tauri/marketplaceConnection.ts
+@@ -0,0 +1,14 @@
++import type { MarketplaceRepo, MarketplaceConnection } from '../../types/models';
++
++export function marketplaceConnection(repos: MarketplaceRepo[], now = Date.now()): MarketplaceConnection {
++  const errors = repos.filter(r => r.enabled && r.lastErrorCode);
++  if (errors.some(r => r.lastErrorCode === 'RATE_LIMITED' && Date.parse(r.nextRefreshAt || '') > now)) return 'rate';
++  if (errors.some(r => r.lastErrorCode === 'GITHUB_OFFLINE')) return 'offline';
++  return errors.length ? 'error' : 'ready';
++}
++
++export function marketplaceRetryAt(repos: MarketplaceRepo[], now = Date.now()): number | undefined {
++  const deadlines = repos.filter(r => r.enabled && r.lastErrorCode === 'RATE_LIMITED')
++    .map(r => Date.parse(r.nextRefreshAt || '')).filter(t => t > now);
++  return deadlines.length ? Math.min(...deadlines) : undefined;
++}
+diff --git a/tests/marketplace-connection.test.ts b/tests/marketplace-connection.test.ts
+new file mode 100644
+index 0000000..cf175ca
+--- /dev/null
++++ b/tests/marketplace-connection.test.ts
+@@ -0,0 +1,13 @@
++import { expect, it } from 'vitest';
++import { marketplaceConnection, marketplaceRetryAt } from '../src/services/tauri/marketplaceConnection';
++import { extractErrorMessage } from '../src/services/tauri/tauriBackend';
++it('expires rate warnings without claiming a successful refresh and ignores disabled sources', () => {
++  const now = Date.now();
++  const repo = { repo: 'qa/skills', enabled: true, state: 'error', count: 1, lastErrorCode: 'RATE_LIMITED', nextRefreshAt: new Date(now + 1000).toISOString() };
++  expect(marketplaceConnection([repo], now)).toBe('rate');
++  expect(marketplaceRetryAt([repo], now)).toBe(now + 1000);
++  expect(marketplaceConnection([repo], now + 1001)).toBe('error');
++  expect(marketplaceRetryAt([repo], now + 1001)).toBeUndefined();
++  expect(marketplaceConnection([{ ...repo, enabled: false }], now)).toBe('ready');
++  expect(extractErrorMessage({ code: 'RATE_LIMITED', message: 'wait', retry_after_secs: 42 }).retryAfterSecs).toBe(42);
++});

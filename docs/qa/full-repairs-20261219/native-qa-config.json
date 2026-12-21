@@ -1,0 +1,26 @@
+{
+  "productName": "Skillhub Repairs QA",
+  "identifier": "com.skillhub.system-consistency.qa.repairs20261219",
+  "build": {
+    "beforeBuildCommand": ""
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "app"
+    ]
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Skillhub Repairs QA",
+        "width": 1100,
+        "height": 760,
+        "minWidth": 520,
+        "minHeight": 500,
+        "resizable": true
+      }
+    ]
+  }
+}

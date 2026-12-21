@@ -66,6 +66,8 @@ fn inspect_session(
     let mut expected = HashMap::new();
     let mut source_names = Vec::new();
     let mut candidates = Vec::new();
+    // Classification is one snapshot; import_commit still rechecks the actual destination.
+    let skills = (fetch_skills_by_state(db, "active")?, fetch_skills_by_state(db, "trash")?);
 
     for (idx, raw) in raw_paths.iter().enumerate() {
         let path = PathBuf::from(raw);
@@ -99,7 +101,7 @@ fn inspect_session(
         if path.is_file() && ext == "zip" {
             let sub = staging_root.join(format!("zip-{}", idx));
             match db.archive_file(&path, false).and_then(|file| extract_zip_file(file, &sub)) {
-                Ok(()) => collect_skill_roots_in_dir(db, &sub, &mut candidates, true, &mut expected)?,
+                Ok(()) => collect_skill_roots_in_dir(db, &sub, &mut candidates, true, &mut expected, &skills)?,
                 Err(e) => {
                     candidates.push(ImportCandidateDto {
                         candidate_id: format!("cand-zip-err-{}", idx),
@@ -122,16 +124,18 @@ fn inspect_session(
             }
         } else if path.is_file() && ext == "md" {
             // Standalone SKILL.md (§5.1, §16.1, AC64): import only this file, never grab sibling files silently
-            let raw_text = fs::read_to_string(&path).map_err(|_| {
-                AppError::validation("Không đọc được nội dung UTF-8 của SKILL.md.")
-            })?;
-            match parse_and_validate_skill_md(&raw_text) {
+            let mut bytes = Vec::new();
+            fs::File::open(&path)?.take(crate::core::models::MAX_SKILL_MD_BYTES + 1).read_to_end(&mut bytes)?;
+            let oversized = bytes.len() as u64 > crate::core::models::MAX_SKILL_MD_BYTES;
+            let raw_text = if oversized { String::new() } else { String::from_utf8(bytes).map_err(|_| AppError::validation("Không đọc được nội dung UTF-8 của SKILL.md."))? };
+            let parsed = if oversized { Err(AppError::validation("SKILL.md vượt giới hạn 1 MiB.")) } else { parse_and_validate_skill_md(&raw_text) };
+            match parsed {
                 Ok(parsed) => {
                     let missing_refs = detect_missing_standalone_references(&raw_text);
                     let pkg_dir = staging_root.join(format!("md-{}", idx)).join(&parsed.name);
                     fs::create_dir_all(&pkg_dir)?;
                     fs::write(pkg_dir.join("SKILL.md"), raw_text.as_bytes())?;
-                    let mut cand = classify_staged_skill_dir(db, &pkg_dir, true, &mut expected)?;
+                    let mut cand = classify_staged_skill_dir(db, &pkg_dir, true, &mut expected, &skills)?;
                     if !missing_refs.is_empty() && cand.status != "invalid" && cand.status != "sensitive" {
                         cand.status = "invalid".into();
                         cand.reason = format!(
@@ -169,7 +173,7 @@ fn inspect_session(
                 .unwrap_or("skill");
             let sub = staging_root.join(format!("dir-{}", idx)).join(dir_name);
             match copy_dir_safe(&path, &sub, MAX_PACKAGE_BYTES, MAX_PACKAGE_FILES, MAX_PACKAGE_DEPTH) {
-                Ok(_) => collect_skill_roots_in_dir(db, &staging_root.join(format!("dir-{}", idx)), &mut candidates, true, &mut expected)?,
+                Ok(_) => collect_skill_roots_in_dir(db, &staging_root.join(format!("dir-{}", idx)), &mut candidates, true, &mut expected, &skills)?,
                 Err(e) => {
                     candidates.push(ImportCandidateDto {
                         candidate_id: format!("cand-dir-err-{}", idx),
@@ -347,6 +351,7 @@ fn collect_skill_roots_in_dir(
     out: &mut Vec<ImportCandidateDto>,
     require_folder_match: bool,
     expected: &mut HashMap<String, String>,
+    skills: &(Vec<crate::core::models::SkillDto>, Vec<crate::core::models::SkillDto>),
 ) -> AppResult<()> {
     let mut found_roots: Vec<PathBuf> = Vec::new();
 
@@ -387,16 +392,17 @@ fn collect_skill_roots_in_dir(
     }
 
     for root in found_roots {
-        out.push(classify_staged_skill_dir(db, &root, require_folder_match, expected)?);
+        out.push(classify_staged_skill_dir(db, &root, require_folder_match, expected, skills)?);
     }
     Ok(())
 }
 
 fn classify_staged_skill_dir(
-    db: &Database,
+    _db: &Database,
     pkg_dir: &Path,
     require_folder_match: bool,
     expected: &mut HashMap<String, String>,
+    skills: &(Vec<crate::core::models::SkillDto>, Vec<crate::core::models::SkillDto>),
 ) -> AppResult<ImportCandidateDto> {
     let inspected = inspect_package_dir(pkg_dir, require_folder_match)?;
     let fallback_name = pkg_dir
@@ -450,8 +456,7 @@ fn classify_staged_skill_dir(
     }
 
     let parsed = inspected.parsed.as_ref().unwrap();
-    let active = fetch_skills_by_state(db, "active")?;
-    let trash = fetch_skills_by_state(db, "trash")?;
+    let (active, trash) = skills;
 
     // Check exact hash match in active
     if let Some(same) = active.iter().find(|s| s.package_hash == inspected.package_hash) {

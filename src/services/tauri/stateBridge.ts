@@ -1,3 +1,4 @@
+import { marketplaceConnection } from './marketplaceConnection';
 import type {
   AgentConfig,
   AppState,
@@ -302,6 +303,7 @@ export function bootstrapDtoToAppState(
     inst,
     detail: activeDetail,
     selected: (prev?.selected ?? []).filter((id) => items.some((it) => it.id === id)),
+    githubConnection: dto.github_connection ?? prev?.githubConnection,
     lang: 'Tiếng Việt',
     library: dto.storage_root,
     nextId: alloc.getNextId(),
@@ -311,13 +313,11 @@ export function bootstrapDtoToAppState(
     })),
     mp: {
       ...base.mp,
+      networkError: prev?.backendMeta?.workspaceUuid === dto.workspace_uuid && prev?.library === dto.storage_root && prev?.githubConnection?.generation === dto.github_connection?.generation ? base.mp.networkError : undefined,
       repos: mpRepos,
       catalog: mpCatalog,
       refreshing: prev?.backendMeta?.workspaceUuid === dto.workspace_uuid && prev?.library === dto.storage_root ? base.mp.refreshing : false,
-      connection: mpRepos.some(r => r.enabled && r.lastErrorCode === 'RATE_LIMITED') ? 'rate'
-        : mpRepos.some(r => r.enabled && r.lastErrorCode === 'GITHUB_OFFLINE') ? 'offline'
-        : mpRepos.some(r => r.enabled && r.lastErrorCode) ? 'error'
-        : mpRepos.some(r => r.dataOrigin || r.lastCheckedAt) ? 'ready' : base.mp.connection,
+      connection: marketplaceConnection(mpRepos),
       refreshed: dto.catalog_entries.length > 0 || base.mp.refreshed,
     },
     scan: {
@@ -451,10 +451,11 @@ export function mergeReadSections(current:readonly string[],incoming:readonly st
 /** Apply one pinned body; result rows never own all previously opened discovery bodies. */
 export function applyMarketplaceDetail(
   state:AppState, item:MarketplaceSkill, detail:CatalogEntryDto,
-  owner:{workspace?:string;root:string;session?:string},
+  owner:{workspace?:string;root:string;session?:string;authGeneration?:number},
 ):MarketplaceSkill {
   const discovery=item.entryId?.startsWith('discovery:')===true;
   const cancelled=()=>({code:'CANCELLED',message:'Phiên bản danh mục hoặc thư viện đã thay đổi.'});
+  if(owner.authGeneration!==state.githubConnection?.generation)throw cancelled();
   if(state.backendMeta?.workspaceUuid!==owner.workspace||state.library!==owner.root||item.key!==detail.key||item.commitSha!==detail.commit_sha)throw cancelled();
   const mp=state.mp;
   if(discovery&&(!mp.discoveryActive||mp.discoverySessionId!==owner.session))throw cancelled();

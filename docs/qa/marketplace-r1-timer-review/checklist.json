@@ -1,0 +1,65 @@
+{
+  "files": [
+    {
+      "path": "src/components/pages/MarketplacePage.tsx",
+      "status": "modified",
+      "review": "reviewed",
+      "rules_group": 1,
+      "evidence": "Read full workspace patch and current caller context; latest product delta separately pinned."
+    },
+    {
+      "path": "src/services/tauri/catalogService.ts",
+      "status": "modified",
+      "review": "reviewed",
+      "rules_group": 1,
+      "evidence": "Read full workspace patch and current caller context; latest product delta separately pinned."
+    },
+    {
+      "path": "src/services/tauri/stateBridge.ts",
+      "status": "modified",
+      "review": "reviewed",
+      "rules_group": 1,
+      "evidence": "Read full workspace patch and current caller context; latest product delta separately pinned."
+    },
+    {
+      "path": "src/services/tauri/tauriBackend.ts",
+      "status": "modified",
+      "review": "reviewed",
+      "rules_group": 1,
+      "evidence": "Read full workspace patch and current caller context; latest product delta separately pinned."
+    },
+    {
+      "path": "src/state/AppContext.tsx",
+      "status": "modified",
+      "review": "reviewed",
+      "rules_group": 1,
+      "evidence": "Read full workspace patch and current caller context; latest product delta separately pinned."
+    }
+  ],
+  "workspaceDiffLines": 997,
+  "readChunks": [
+    [
+      1,
+      230
+    ],
+    [
+      231,
+      490
+    ],
+    [
+      491,
+      750
+    ],
+    [
+      751,
+      997
+    ]
+  ],
+  "workspaceDiffSha256": "bd06d6378fa792638ecb02c12d5b2da7100c8842c356d5b587ff50d423fa35a5",
+  "temporaryWorkspaceDiffRemoved": true,
+  "latestDelta": [
+    "src/components/pages/MarketplacePage.tsx",
+    "tests/github-marketplace-lifecycle.test.tsx"
+  ],
+  "unchangedFromPreFix": 351
+}

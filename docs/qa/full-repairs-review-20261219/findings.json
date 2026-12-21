@@ -1,0 +1,18 @@
+[
+  {
+    "path": "src/state/AppContext.tsx",
+    "start_line": 926,
+    "end_line": 929,
+    "category": "bug",
+    "severity": "high",
+    "content": "[R1] Discard đang chờ vẫn cho Tiếp tục chỉnh sửa/đóng modal. Nếu người dùng tiếp tục và gõ nội dung mới, lệnh native cũ vẫn DELETE editor_drafts; autosave xếp sau chỉ UPDATE 0 hàng rồi trả OK. Owner check ở finish giữ editor mới trên màn hình nhưng không giữ journal recovery. Controlled React/IPC probe thất bại với editorStillOpen=true và recoveryDraft=null; Rust/SQLite thật xác nhận save_returned_ok=true, recovery_rows=0. Cần khóa việc tiếp tục chỉnh sửa trong discard pending hoặc fence deletion theo đúng phiên draft và bảo toàn journal mới."
+  },
+  {
+    "path": "src-tauri/examples/repair_local_data.rs",
+    "start_line": 388,
+    "end_line": 394,
+    "category": "bug",
+    "severity": "medium",
+    "content": "[R2] Plan vừa Rename vừa RepairSlug cùng UUID luôn tự thất bại: make_plan xếp Rename trước và pin revision cũ cho RepairSlug. Rename tăng revision, khiến RepairSlug UPDATE không khớp và báo Skill changed; refusing slug repair dù không có thay đổi ngoài. Probe CAS/SQLite thật tái hiện lỗi; transaction rollback giữ nguyên dữ liệu nhưng không áp được kế hoạch hợp lệ. Cần phối hợp revision nội bộ hoặc gộp thay đổi cùng Skill, giữ kiểm tra stale plan/CAS và rollback."
+  }
+]

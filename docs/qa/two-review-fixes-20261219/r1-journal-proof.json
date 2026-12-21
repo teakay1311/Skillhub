@@ -1,0 +1,14 @@
+{
+  "failed_delete_kept_text": true,
+  "foreign_key_errors": 0,
+  "integrity_check": "ok",
+  "native_error_payload": {
+    "code": "INTERNAL_ERROR",
+    "kind": "internal",
+    "message": "Lỗi cơ sở dữ liệu cục bộ: r1-injected",
+    "title": "Không thể thực hiện"
+  },
+  "package_revision_group_unchanged": true,
+  "reopened_dirty_recovery": true,
+  "successful_delete_removed_journal": true
+}

@@ -1,0 +1,36 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-auth-followup-review-20261219/probe-source/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 22.00s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+
+thread 'services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser' (5060117) panicked at src/services/github_auth.rs:1031:13:
+
+running 1 test
+REVIEW_EARLY_CANCEL handle_before_cancel=false generation_before=0 generation_after_first_cancel=0 browser_opened_after_cancel=true final_error=CANCELLED
+test services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser ... FAILED
+
+failures:
+
+failures:
+    services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.01s
+
+
+
+thread 'services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser' (5060119) panicked at src/services/github_auth.rs:1056:9:
+Cancel must not be acknowledged before the native login can receive it
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser ... FAILED
+
+failures:
+
+failures:
+    services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.02s
+
+error: test failed, to rerun pass `--lib`

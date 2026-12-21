@@ -1,0 +1,16 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 5.51s
+     Running unittests src/lib.rs (src-tauri/target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 8 tests
+test services::github_runtime::tests::credentials_are_only_allowed_on_the_official_api_and_approved_paths ... ok
+test services::github_auth::tests::callback_validates_state_host_path_duplicates_and_denial ... ok
+test services::github_runtime::tests::secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden ... ok
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... ok
+test services::github_runtime::tests::system_consistency_transport_cooldown_prevents_early_http_and_caps_metadata ... ok
+test services::github_runtime::tests::ag_03_permission_denial_does_not_set_quota_cooldown ... ok
+test services::github_runtime::tests::system_consistency_transport_limits_api_and_background_slots ... ok
+test services::github_runtime::body_retry_test::truncated_body_retries_once_without_returning_partial_content ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 266 filtered out; finished in 1.04s
+

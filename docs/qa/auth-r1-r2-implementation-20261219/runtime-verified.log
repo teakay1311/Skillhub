@@ -1,0 +1,31 @@
+    Blocking waiting for file lock on build directory
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.07s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 8 tests
+test services::github_runtime::tests::credentials_are_only_allowed_on_the_official_api_and_approved_paths ... ok
+test services::github_runtime::tests::secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden ... ok
+
+running 1 test
+REVIEW_QUEUED_LOGOUT: backend_state=anonymous; requests_received_after_logout=0; prior_fake_authorization_received=false; final_error=CANCELLED
+test services::github_runtime::review_probes::queued_request_must_not_send_after_disconnect ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.06s
+
+test services::github_runtime::review_probes::queued_request_must_not_send_after_disconnect ... ok
+
+running 1 test
+REVIEW_INVALIDATION: http_calls=1; native_error=GITHUB_RECONNECT; backend_state=reconnect; backend_generation=2
+test services::github_runtime::review_probes::revoked_session_must_surface_reconnect_not_silent_cancel ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 297 filtered out; finished in 0.07s
+
+test services::github_runtime::review_probes::revoked_session_must_surface_reconnect_not_silent_cancel ... ok
+test services::github_runtime::tests::ag_03_permission_denial_does_not_set_quota_cooldown ... ok
+test services::github_runtime::tests::system_consistency_transport_cooldown_prevents_early_http_and_caps_metadata ... ok
+test services::github_runtime::tests::system_consistency_transport_limits_api_and_background_slots ... ok
+test services::github_runtime::body_retry_test::truncated_body_retries_once_without_returning_partial_content ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 290 filtered out; finished in 1.01s
+
