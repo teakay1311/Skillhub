@@ -1,0 +1,62 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/github-followup.test.tsx -t R2 readback reconciles
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"connected","generation":1},"statusReads":1,"dataReads":1}
+
+ ❯ tests/github-followup.test.tsx (17 tests | 1 failed | 16 skipped) 11ms
+   ↓ GH-01 remounting settings with native connecting preserves the cancel control
+   ↓ GH-04/08 coalesces hints and drops an old same-generation read
+   ↓ GH-03/08 a read failure retains confirmed status and does not retry itself
+   ↓ GH-02 command completion reconciles native reconnect instead of its stale payload
+   ↓ GH-02 command completion reconciles native connected instead of its stale payload
+   ↓ GH-02 command completion reconciles native anonymous instead of its stale payload
+   ↓ GH-03 cancel after remount handles acknowledgement/error=false without claiming unknown success
+   ↓ GH-03 cancel after remount handles acknowledgement/error=true without claiming unknown success
+   ↓ GH-07/08 canonical auth is applied before bridge derivations during a Library swap
+   ↓ GH-08 status-only refresh preserves discovery/cache and issues no catalog read
+   ↓ GH-01/07 provider intent and native start hint preserve Cancel across settings lifecycles
+   ↓ GH-04 a delayed event payload is a hint and cannot resurrect connecting with the same generation
+   ↓ GH-02 old provider completions cannot change a disposed provider or leave Cancel pending
+   ↓ GH-01 the disconnect title and control are distinct from login
+   ↓ GH-06 cancel keeps the original login intent through finalization; first cancel fails=false
+   ↓ GH-06 cancel keeps the original login intent through finalization; first cancel fails=true
+   × R2 readback reconciles native reconnect without an event through the real provider 10ms
+     → expected { configured: true, …(2) } to deeply equal { configured: true, …(2) }
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/github-followup.test.tsx > R2 readback reconciles native reconnect without an event through the real provider
+AssertionError: expected { configured: true, …(2) } to deeply equal { configured: true, …(2) }
+
+- Expected
++ Received
+
+  {
+    "configured": true,
+-   "generation": 2,
+-   "state": "reconnect",
++   "generation": 1,
++   "state": "connected",
+  }
+
+ ❯ tests/github-followup.test.tsx:164:45
+    162|  const ref={get current(){return app.getRawState();}};await refreshMar…
+    163|  console.log('R2_READBACK',JSON.stringify({native:reconnect,visible:ap…
+    164|  expect(app.getRawState().githubConnection).toEqual(reconnect);
+       |                                             ^
+    165| });
+    166| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 16 skipped (17)
+   Start at  20:35:43
+   Duration  450ms (transform 159ms, setup 0ms, collect 221ms, tests 11ms, environment 0ms, prepare 59ms)
+

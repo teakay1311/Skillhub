@@ -1,0 +1,31 @@
+
+> skill-manager@0.1.6 test
+> vitest run
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ✓ tests/review-completion.test.tsx (5 tests) 34ms
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 30ms
+ ✓ tests/state-bridge.test.ts (28 tests) 40ms
+ ✓ tests/fixes-regressions.test.tsx (2 tests) 66ms
+ ✓ tests/domain.test.ts (12 tests) 65ms
+ ✓ tests/github-followup.test.tsx (16 tests) 233ms
+stdout | tests/review-auth-invalidation.test.ts > must reconcile the native reconnect state after the refresh command loses its lease on 401
+REVIEW_FRONTEND_INVALIDATION: {"visibleState":"reconnect","visibleGeneration":2,"readbackCalls":1}
+
+ ✓ tests/review-auth-invalidation.test.ts (1 test) 3ms
+ ✓ tests/full-repairs.test.tsx (12 tests) 303ms
+ ✓ tests/marketplace-connection.test.ts (1 test) 2ms
+ ✓ tests/catalog-refresh.test.tsx (11 tests) 16ms
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 31ms
+ ✓ tests/discovery-links.test.ts (4 tests) 11ms
+ ✓ tests/discard-lifecycle.test.tsx (13 tests) 641ms
+ ✓ tests/parity-175.test.tsx (3 tests) 426ms
+   ✓ 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > preserves unaffected prototype scenarios and checks folder-sync scenarios separately  353ms
+
+ Test Files  14 passed (14)
+      Tests  137 passed (137)
+   Start at  20:09:22
+   Duration  1.41s (transform 1.20s, setup 0ms, collect 4.08s, tests 1.90s, environment 2ms, prepare 1.24s)
+

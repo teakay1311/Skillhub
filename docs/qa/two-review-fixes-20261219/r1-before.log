@@ -1,0 +1,84 @@
+
+> skill-manager@0.1.6 test
+> vitest run --run tests/discard-lifecycle.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ❯ tests/discard-lifecycle.test.tsx (10 tests | 8 failed) 4233ms
+   × R1-01 pending discard blocks close/navigation/input and runs the original continuation once 11ms
+     → expected 'error' to be 'discard' // Object.is equality
+   ✓ R1-02 a recognized native error unlocks only its owner and allows a single retry 104ms
+   × R1-03 unknown IPC outcome stays locked without retry or journal probing: Error: transport disconnected 1004ms
+     → expected undefined to be 'unknown' // Object.is equality
+   × R1-03 unknown IPC outcome stays locked without retry or journal probing: transport disconnected 1002ms
+     → expected undefined to be 'unknown' // Object.is equality
+   × R1-03 unknown IPC outcome stays locked without retry or journal probing: { message: 'busy' } 1002ms
+     → expected undefined to be 'unknown' // Object.is equality
+   × R1-03 unknown IPC outcome stays locked without retry or journal probing: { kind: 'made_up', code: 'x', title: 'x', message: 'x' } 1003ms
+     → expected undefined to be 'unknown' // Object.is equality
+   × R1-04 late resolve cannot close or unlock a new workspace operation 1ms
+     → expected undefined to be 'pending' // Object.is equality
+   × R1-04 late native-error cannot close or unlock a new workspace operation 0ms
+     → expected undefined to be 'pending' // Object.is equality
+   × R1-04 late unknown cannot close or unlock a new workspace operation 1ms
+     → expected undefined to be 'pending' // Object.is equality
+   ✓ R1-05 the existing draft queue drains before discard; a newly opened editor can save again 104ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/discard-lifecycle.test.tsx > R1-01 pending discard blocks close/navigation/input and runs the original continuation once
+AssertionError: expected 'error' to be 'discard' // Object.is equality
+
+Expected: "discard"
+Received: "error"
+
+ ❯ tests/discard-lifecycle.test.tsx:38:22
+     36|  const staleInput=input();actions.guard(next);actions.confirmDiscard()…
+     37|  actions.closeModal();actions.nav('marketplace');actions.openDetail(12…
+     38|  expect(state.modal).toBe('discard');expect(state.page).toBe('library'…
+       |                      ^
+     39|  staleInput.props.onChange({target:{value:'must not enter during disca…
+     40|  expect(state.editor?.text).toBe('first unsaved text');expect(timers.s…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/8]⎯
+
+ FAIL  tests/discard-lifecycle.test.tsx > R1-03 unknown IPC outcome stays locked without retry or journal probing: Error: transport disconnected
+ FAIL  tests/discard-lifecycle.test.tsx > R1-03 unknown IPC outcome stays locked without retry or journal probing: transport disconnected
+ FAIL  tests/discard-lifecycle.test.tsx > R1-03 unknown IPC outcome stays locked without retry or journal probing: { message: 'busy' }
+ FAIL  tests/discard-lifecycle.test.tsx > R1-03 unknown IPC outcome stays locked without retry or journal probing: { kind: 'made_up', code: 'x', title: 'x', message: 'x' }
+AssertionError: expected undefined to be 'unknown' // Object.is equality
+
+- Expected: 
+"unknown"
+
++ Received: 
+undefined
+
+ ❯ tests/discard-lifecycle.test.tsx:61:58
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/8]⎯
+
+ FAIL  tests/discard-lifecycle.test.tsx > R1-04 late resolve cannot close or unlock a new workspace operation
+ FAIL  tests/discard-lifecycle.test.tsx > R1-04 late native-error cannot close or unlock a new workspace operation
+ FAIL  tests/discard-lifecycle.test.tsx > R1-04 late unknown cannot close or unlock a new workspace operation
+AssertionError: expected undefined to be 'pending' // Object.is equality
+
+- Expected: 
+"pending"
+
++ Received: 
+undefined
+
+ ❯ tests/discard-lifecycle.test.tsx:74:77
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/8]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  8 failed | 2 passed (10)
+   Start at  17:17:10
+   Duration  4.74s (transform 240ms, setup 0ms, collect 317ms, tests 4.23s, environment 0ms, prepare 52ms)
+

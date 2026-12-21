@@ -1,0 +1,240 @@
+[
+  {
+    "name": "old-plan-single-proof-rename",
+    "args": [
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-rename/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/old-plan-single-proof-rename.json",
+      "--name",
+      "legacy-a=Approved A"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "apply-old-single-proof-rename",
+    "args": [
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-rename/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/old-plan-single-proof-rename.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-rename/receipt-new.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "rollback-single-proof-rename",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-rename/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-rename/receipt-new.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "old-plan-single-proof-slug",
+    "args": [
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-slug/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/old-plan-single-proof-slug.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "apply-old-single-proof-slug",
+    "args": [
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-slug/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/old-plan-single-proof-slug.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-slug/receipt-new.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "rollback-single-proof-slug",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-slug/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-slug/receipt-new.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "legacy-corrupt-snapshot",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/receipt-old.json"
+    ],
+    "exit": 1
+  },
+  {
+    "name": "legacy-newer-data",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/receipt-old.json"
+    ],
+    "exit": 1
+  },
+  {
+    "name": "legacy-rollback-new-tool",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/receipt-old.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "legacy-after-rollback",
+    "args": [
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-after-rollback.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "legacy-repeat-rollback",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/receipt-old.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "old-combined-plan-rejected",
+    "args": [
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/plan-old.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/rejected-receipt.json"
+    ],
+    "exit": 1
+  },
+  {
+    "name": "combined-reaudit",
+    "args": [
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/combined-reaudit.json",
+      "--name",
+      "legacy-a=Approved A"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "combined-reaudit-apply",
+    "args": [
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/combined-reaudit.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/receipt-current.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "combined-reaudit-rollback",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/receipt-current.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "final-binary-audit",
+    "args": [
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/final-binary-plan.json",
+      "--name",
+      "legacy-a=Approved A"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "final-binary-apply",
+    "args": [
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/final-binary-plan.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/final-binary-receipt.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "final-binary-rollback",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/final-binary-receipt.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "final-old-code-apply",
+    "args": [
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/plan-old.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/final-legacy-receipt.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "final-new-code-old-receipt-rollback",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/legacy/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/final-legacy-receipt.json"
+    ],
+    "exit": 0
+  }
+]

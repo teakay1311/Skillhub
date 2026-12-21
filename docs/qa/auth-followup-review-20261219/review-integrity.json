@@ -1,0 +1,14 @@
+{
+  "source_files_checked": 351,
+  "changed_or_missing_source_files": [],
+  "reviewed_count": 13,
+  "skipped_count": 0,
+  "temporary_diff_sha256": "b275990ec9915ee57aee6079caeedb302dfc7bae648da8359cac64dd02e80c7a",
+  "temporary_diff_removed_after_full_review": true,
+  "exclusion_counts": {
+    "user_exclude": 114,
+    "unsupported_ext": 3,
+    "default_path": 9,
+    "binary": 1
+  }
+}

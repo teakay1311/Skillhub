@@ -1,0 +1,23 @@
+{
+  "verdict": "Implemented F1/F2 and passed the approved focused acceptance checks.",
+  "source_root": "/private/tmp/skillhub-github-connection-refresh",
+  "base_head": "18e2f1e69872782c64e7d5273247141184971b03",
+  "changed_product_files": 3,
+  "added_test_files": 2,
+  "before_source_files": 351,
+  "after_source_files": 353,
+  "preserved_before_files": 348,
+  "new_features": false,
+  "native_ipc_dto_schema_dependency_worker_changes": false,
+  "native_smoke_runs": 0,
+  "real_github_keychain_agent_icloud_tested": false,
+  "frontend_passed": 184,
+  "frontend_test_files": 16,
+  "focused_passed": 74,
+  "new_lifecycle_cases": 32,
+  "original_review_regressions": 2,
+  "frontend_build": "passed",
+  "typescript_build": "passed",
+  "diff_check": "passed",
+  "separate_review_invoked": false
+}

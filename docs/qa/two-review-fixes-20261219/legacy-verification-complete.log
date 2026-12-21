@@ -1,0 +1,52 @@
+{
+  "legacy_receipt": {
+    "receipt_version": 1,
+    "old_operation_order": [
+      "rename",
+      "repair_slug",
+      "reindex",
+      "reindex"
+    ],
+    "new_tool_restored_original_fingerprint": true,
+    "original_fingerprint": "d8c8ed4c85ce826add97975da7661abf351d09b3d5dc0f7ecf0d3e8f3980e695",
+    "backup_corruption_rejected_without_DB_change": true,
+    "newer_data_rejected_without_DB_change": true,
+    "repeat_rollback_safe": true,
+    "CAS_and_links_unchanged": true,
+    "sync_flags_restored": [
+      [
+        1,
+        0
+      ]
+    ]
+  },
+  "old_plan_and_reaudit": {
+    "old_same_uuid_plan_rejected_before_DB_or_artifact_write": true,
+    "reaudited_operation_order": [
+      "repair_slug",
+      "rename",
+      "reindex"
+    ],
+    "revision_3_to_5": true,
+    "integrity_check": "ok",
+    "foreign_key_errors": 0,
+    "CAS_and_links_unchanged": true,
+    "rollback_restored_original_logical_database": true,
+    "single_operation_old_plans": [
+      {
+        "kind": "rename",
+        "old_plan_version": 1,
+        "accepted": true,
+        "rollback_restored_logical_database": true,
+        "CAS_and_links_unchanged": true
+      },
+      {
+        "kind": "slug",
+        "old_plan_version": 1,
+        "accepted": true,
+        "rollback_restored_logical_database": true,
+        "CAS_and_links_unchanged": true
+      }
+    ]
+  }
+}

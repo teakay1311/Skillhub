@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "root": "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-proof-slug/library",
+  "root_identity": "16777231:122794751",
+  "workspace": "94acaf59-dc2d-4f1f-8ab2-e4def8c4bb79",
+  "fingerprint": "3bad4e9793340154fe91a18046bbb5b4d349bdefeb63ff0529080d6ba4daa51b",
+  "approved_names": {},
+  "changes": [
+    {
+      "kind": "repair_slug",
+      "uuid": "legacy-a",
+      "before": "stale-slug",
+      "after": "legacy-a",
+      "hash": "196795cfce5345ed9b95c1158208f860d762ee33aac53e199e0aa115a66b6adf",
+      "revision": 3
+    },
+    {
+      "kind": "reindex",
+      "uuid": "legacy-a"
+    }
+  ],
+  "review": []
+}

@@ -1,0 +1,904 @@
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -1379,7 +1379,8 @@
+ #[tauri::command]
+ pub async fn github_connect(app: AppHandle) -> AppResult<crate::services::github_auth::Status> {
+     use tauri_plugin_opener::OpenerExt;
+-    let result = crate::services::github_auth::connect(|url| app.opener().open_url(url, None::<&str>).map_err(|_|AppError::internal("Không mở được trình duyệt đăng nhập."))).await;
++    let browser = app.clone();
++    let result = crate::services::github_auth::connect(move |url| browser.opener().open_url(url, None::<&str>).map_err(|_|AppError::internal("Không mở được trình duyệt đăng nhập."))).await;
+     let _=app.emit("github-connection-changed",crate::services::github_auth::status());
+     result
+ }
+--- a/src-tauri/src/core/github_credentials.rs
++++ b/src-tauri/src/core/github_credentials.rs
+@@ -55,9 +55,12 @@
+         Err(failure())
+     }
+ }
+-pub fn save(service: &str, bytes: &[u8]) -> AppResult<()> {
++pub fn save(service: &str, bytes: &[u8], interactive: bool) -> AppResult<()> {
+     #[cfg(test)]
+     if qa_enabled() {
++        QA_SAVE_POLICIES.lock().unwrap().push(interactive);
++        let hook = QA_BEFORE_SAVE.lock().unwrap().take();
++        if let Some(hook) = hook { hook(); }
+         if QA_FAIL_SAVE.load(std::sync::atomic::Ordering::SeqCst) {
+             return Err(failure());
+         }
+@@ -66,12 +69,12 @@
+     }
+     #[cfg(target_os = "macos")]
+     {
+-        security_framework::passwords::set_generic_password_options(bytes, options(service, true))
++        security_framework::passwords::set_generic_password_options(bytes, options(service, interactive))
+             .map_err(|_| failure())
+     }
+     #[cfg(not(target_os = "macos"))]
+     {
+-        let _ = (service, bytes);
++        let _ = (service, bytes, interactive);
+         Err(failure())
+     }
+ }
+@@ -111,6 +114,10 @@
+ pub(crate) static QA_FAIL_DELETE: std::sync::atomic::AtomicBool =
+     std::sync::atomic::AtomicBool::new(false);
+ #[cfg(test)]
++pub(crate) static QA_SAVE_POLICIES: std::sync::Mutex<Vec<bool>> = std::sync::Mutex::new(Vec::new());
++#[cfg(test)]
++pub(crate) static QA_BEFORE_SAVE: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
++#[cfg(test)]
+ fn qa_store() -> &'static std::sync::Mutex<Option<Vec<u8>>> {
+     static STORE: std::sync::OnceLock<std::sync::Mutex<Option<Vec<u8>>>> =
+         std::sync::OnceLock::new();
+--- a/src-tauri/src/services/fix_regressions.rs
++++ b/src-tauri/src/services/fix_regressions.rs
+@@ -269,10 +269,13 @@
+ }
+ #[test]
+ fn ic4_tilde_and_inverse_overlap_are_rejected() {
+- let base=std::env::current_dir().unwrap().join("target");fs::create_dir_all(&base).unwrap();
+- let t=tempfile::Builder::new().prefix("fix-tilde-").tempdir_in(&base).unwrap();
++ let base=std::env::var_os("SKILLHUB_QA_HOME_BASE").map(std::path::PathBuf::from).unwrap_or_else(||std::env::current_dir().unwrap().join("target"));
++ let base=base.canonicalize().expect("Set SKILLHUB_QA_HOME_BASE to an existing writable QA parent under Home");
++ let home=dirs::home_dir().expect("Home required by tilde fixture").canonicalize().unwrap();
++ assert!(base.is_dir() && base.starts_with(&home) && base!=home,"SKILLHUB_QA_HOME_BASE must be a QA directory under Home; do not change HOME");
++ let t=tempfile::Builder::new().prefix("fix-tilde-").tempdir_in(&base).expect("Cannot create fixture; set SKILLHUB_QA_HOME_BASE to a writable QA directory under Home");
+  let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();
+- let raw=format!("~/{}",parent.strip_prefix(dirs::home_dir().unwrap()).unwrap().to_string_lossy());
++ let raw=format!("~/{}",parent.strip_prefix(&home).expect("validated QA fixture must be under Home").to_string_lossy());
+  super::agents::agent_save(&db,super::agents::AgentSaveInput{agent_uuid:Some("00000000-0000-4000-8000-00000000a001".into()),display_name:"Claude Code".into(),global_root:raw,supports_project:true,project_subdir:Some(".claude/skills".into())}).unwrap();
+  assert!(folder_store::create(&db,&parent.to_string_lossy()).is_err());assert_eq!(fs::read_dir(&parent).unwrap().count(),0);
+  let other=t.path().join("other");fs::create_dir(&other).unwrap();let id=folder_store::create(&db,&other.to_string_lossy()).unwrap();let c=FolderClient::new(&db,&id).unwrap();
+--- a/src-tauri/src/services/github_auth.rs
++++ b/src-tauri/src/services/github_auth.rs
+@@ -226,16 +226,17 @@
+ }
+ pub fn cancel() {
+     let mut s = session().write().unwrap();
++    let Some(cancel) = s.cancel.take() else { return; };
+     s.generation += 1;
+-    if let Some(cancel) = s.cancel.take() {
+-        cancel.notify_one();
+-    }
++    cancel.notify_one();
+     s.status.state = if s.tokens.is_some() {
+         "connected"
+     } else {
+         "anonymous"
+     }
+     .into();
++    drop(s);
++    publish_status();
+ }
+ #[derive(Clone)]
+ pub struct Lease {
+@@ -399,10 +400,29 @@
+         login: user.login,
+     })
+ }
+-fn persist_tokens(tokens: &Tokens) -> AppResult<()> {
++fn persist_tokens(tokens: &Tokens, interactive: bool) -> AppResult<()> {
+     let (_, service) = STORE.get().ok_or_else(unavailable)?;
+-    github_credentials::save(service, &serde_json::to_vec(tokens)?)
+-}
++    github_credentials::save(service, &serde_json::to_vec(tokens)?, interactive)
++}
++
++// Callers own EXCLUSIVE through this commit and cleanup, even if their waiter is dropped.
++// SESSION stays locked across OS persistence to preserve save/delete ordering.
++async fn commit_tokens(tokens: Tokens, generation: u64, new_login: bool) -> AppResult<()> {
++    tokio::task::spawn_blocking(move || {
++        #[cfg(test)]
++        if QA_FAIL_COMMIT_JOIN.swap(false, std::sync::atomic::Ordering::SeqCst) { panic!("QA commit join failure before session lock"); }
++        let mut s = session().write().unwrap();
++        if s.generation != generation { return Err(AppError::cancelled()); }
++        preference(false)?;
++        persist_tokens(&tokens, new_login)?;
++        preference(true)?;
++        if new_login { install(&mut s, tokens); }
++        else { s.status.expires_at = tokens.expires_at; s.tokens = Some(tokens); }
++        Ok(())
++    }).await.map_err(|_| transport_error())?
++}
++#[cfg(test)]
++static QA_FAIL_COMMIT_JOIN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+ pub fn authorization(epoch: &Lease) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<Option<String>>> + Send + '_>> {
+     Box::pin(async move {
+     epoch.check()?;
+@@ -445,23 +465,19 @@
+             return Err(unavailable());
+         }
+         let refresh = old.refresh_token.as_ref().ok_or_else(unavailable)?;
+-        preference(false)?;
++        tokio::task::spawn_blocking(|| preference(false)).await.map_err(|_| transport_error())??;
+         let value = post("refresh", serde_json::json!({"refresh_token":refresh})).await?;
+         let next = validate_token(value, Some(old.subject), &epoch).await?;
+-        let mut s = session().write().unwrap();
+-        if s.generation != epoch.generation {
+-            return Err(AppError::cancelled());
+-        }
+-        persist_tokens(&next)?;
+-        preference(true)?;
+-        s.status.expires_at = next.expires_at;
+-        s.tokens = Some(next.clone());
+-        Ok(Some(next.access_token))
++        let access = next.access_token.clone();
++        commit_tokens(next, epoch.generation, false).await?;
++        Ok(Some(access))
+     }
+     .await;
+     if result.is_err() {
+-        let mut s = session().write().unwrap();
+-        if s.generation == epoch.generation {
++        let generation = epoch.generation;
++        tokio::task::spawn_blocking(move || {
++          let mut s = session().write().unwrap();
++          if s.generation == generation {
+             // A consumed/rotated refresh token must never be retried after an ambiguous result.
+             s.tokens = None;
+             s.generation += 1;
+@@ -469,13 +485,14 @@
+             s.status.message =
+                 Some("Cần kết nối lại GitHub; không gửi lại token làm mới cũ.".into());
+             let _ = preference(false);
+-        }
++          }
++        }).await.map_err(|_| transport_error())?;
+     }
+     if result.is_err() { publish_status(); }
+     result
+ }
+ 
+-pub async fn connect(open: impl FnOnce(String) -> AppResult<()>) -> AppResult<Status> {
++pub async fn connect(open: impl FnOnce(String) -> AppResult<()> + Send + 'static) -> AppResult<Status> {
+     let _connect = EXCLUSIVE.try_lock().map_err(|_| {
+         AppError::conflict(
+             "GITHUB_AUTH_IN_PROGRESS",
+@@ -484,11 +501,17 @@
+             None,
+         )
+     })?;
+-    let generation = lease().generation;
+-    let result = connect_inner(open).await;
+-    let mut s = session().write().unwrap();
+-    s.cancel = None;
+-    if result.is_err() && s.generation == generation {
++    let epoch = lease(); // Fence logout even before the owned login task is first polled.
++    // Like rotation, login owns its lifetime. Dropping an IPC waiter must not drop
++    // EXCLUSIVE while a blocking Keychain commit/its cleanup is still running.
++    tokio::spawn(async move {
++      let _connect = _connect;
++      let generation = epoch.generation;
++      let result = connect_inner(open, epoch).await;
++      tokio::task::spawn_blocking(move || {
++        let mut s = session().write().unwrap();
++        s.cancel = None;
++        if result.is_err() && s.generation == generation {
+         s.status.state = if s.tokens.is_some() {
+             "connected"
+         } else {
+@@ -499,12 +522,13 @@
+             .as_ref()
+             .err()
+             .map(|e| format!("{} ({})", e.message, e.code));
+-    }
+-    result
+-}
+-async fn connect_inner(open: impl FnOnce(String) -> AppResult<()>) -> AppResult<Status> {
++        }
++        result
++      }).await.map_err(|_| transport_error())?
++    }).await.map_err(|_| transport_error())?
++}
++async fn connect_inner(open: impl FnOnce(String) -> AppResult<()>, epoch: Lease) -> AppResult<Status> {
+     let (_, client_id) = config()?;
+-    let epoch = lease();
+     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+     let listener = TcpListener::bind("127.0.0.1:0")
+         .await
+@@ -526,6 +550,7 @@
+         s.cancel = Some(cancel.clone());
+         s.status.state = "connecting".into();
+     }
++    publish_status();
+     let start = post(
+         "session",
+         serde_json::json!({"state":state,"challenge":challenge,"redirect_uri":callback}),
+@@ -596,20 +621,8 @@
+     )
+     .await?;
+     let tokens = validate_token(value, None, &epoch).await?;
+-    let mut s = session().write().unwrap();
+-    if s.generation != epoch.generation {
+-        return Err(AppError::cancelled());
+-    }
+-    // Never enable auto-restore until the whole bundle has been saved atomically.
+-    preference(false)?;
+-    persist_tokens(&tokens)?;
+-    preference(true)?;
+-    install(&mut s, tokens);
+-    Ok(Status {
+-        configured: true,
+-        generation: s.generation,
+-        ..s.status.clone()
+-    })
++    commit_tokens(tokens, epoch.generation, true).await?;
++    Ok(status())
+ }
+ fn parse_callback(bytes: &[u8], authority: &str, expected: &str) -> AppResult<String> {
+     let request = std::str::from_utf8(bytes).map_err(|_| unavailable())?;
+@@ -870,7 +883,11 @@
+             });
+             Ok(())
+         };
++        let events=Arc::new(std::sync::Mutex::new(Vec::<String>::new()));let observed=events.clone();
++        set_status_callback(Arc::new(move |value| {observed.lock().unwrap().push(value.state);}));
+         assert_eq!(connect(open).await.unwrap().subject, Some(42));
++        assert_eq!(events.lock().unwrap().first().map(String::as_str),Some("connecting"));
++        assert_eq!(*github_credentials::QA_SAVE_POLICIES.lock().unwrap(),vec![true]);
+         assert_eq!(old.check().unwrap_err().code, "CANCELLED");
+         let active_status = serde_json::to_string(&status()).unwrap();
+         assert!(
+@@ -878,6 +895,24 @@
+                 && !active_status.contains("qa-initial-refresh")
+         );
+         let db = crate::core::db::Database::open(&dir.path().join("library")).unwrap();
++        let package_dir=dir.path().join("auth-data-package");std::fs::create_dir(&package_dir).unwrap();
++        std::fs::write(package_dir.join("SKILL.md"),"---\nname: auth-data-fixture\ndescription: QA\n---\n\nPreserve these bytes.\n").unwrap();
++        let package=db.cas().unwrap().store_package(&package_dir,false).unwrap();
++        {let conn=db.conn.lock().unwrap();
++         crate::services::library::store_package_metadata_tx(&conn,&package).unwrap();
++         conn.execute("INSERT INTO skills(skill_uuid,display_name,slug,package_hash,group_uuid,revision,state,created_at,updated_at) VALUES ('auth-data-fixture','Auth Data','auth-data-fixture',?1,?2,4,'active','qa','qa')",rusqlite::params![package.package_hash,crate::core::models::UNGROUPED_UUID]).unwrap();
++         crate::core::db::Database::upsert_skill_fts(&conn,"auth-data-fixture","Auth Data","QA",&package.skill_md_text,true).unwrap();
++        }
++        let data_snapshot=|| {
++            let conn=db.conn.lock().unwrap();let mut result=Vec::new();
++            for table in ["skills","packages","groups","agents","physical_installations","agent_consumers","sync_stores","skills_fts"] {
++                let mut stmt=conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid")).unwrap();let columns=stmt.column_count();
++                let rows=stmt.query_map([],|row|{(0..columns).map(|i|Ok(format!("{:?}",row.get_ref(i)?))).collect::<rusqlite::Result<Vec<String>>>()}).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
++                result.push((table.to_string(),rows));
++            }
++            result
++        };
++        let before_data=data_snapshot();let package_bytes=std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join("SKILL.md")).unwrap();
+         let sql =
+             serde_json::to_string(&crate::commands::read_app_payload(&db, false, true).unwrap())
+                 .unwrap();
+@@ -909,6 +944,7 @@
+         assert_eq!(a.unwrap().as_deref(), Some("qa-rotated-access"));
+         assert_eq!(b.unwrap().as_deref(), Some("qa-rotated-access"));
+         assert_eq!(refreshes.load(Ordering::SeqCst), 1);
++        assert_eq!(*github_credentials::QA_SAVE_POLICIES.lock().unwrap(),vec![true,false]);
+         assert_eq!(lease().generation, current.generation);
+         // A saved Keychain bundle survives a process-style memory clear; restore keeps subject identity.
+         session().write().unwrap().tokens = None;
+@@ -934,6 +970,16 @@
+         assert!(authorization(&current).await.is_err());
+         assert_eq!(refreshes.load(Ordering::SeqCst), 2);
+         restore(false).unwrap();
++        session().write().unwrap().tokens.as_mut().unwrap().expires_at=Some(0);
++        let before_join_failure=lease();
++        QA_FAIL_COMMIT_JOIN.store(true,Ordering::SeqCst);
++        assert!(authorization(&before_join_failure).await.is_err());
++        assert_eq!(status().state,"reconnect");
++        assert_eq!(std::fs::read(&pref).unwrap(),b"disabled");
++        assert_eq!(refreshes.load(Ordering::SeqCst),3);
++        assert!(authorization(&before_join_failure).await.is_err());
++        assert_eq!(refreshes.load(Ordering::SeqCst),3);
++        restore(false).unwrap();
+         let before_disconnect = lease();
+         github_credentials::QA_FAIL_DELETE.store(true, Ordering::SeqCst);
+         assert!(disconnect().is_err());
+@@ -961,6 +1007,12 @@
+         assert_eq!(status().state, "anonymous");
+         assert!(github_credentials::load("ignored", false).is_err());
+         server.abort();
++        assert_eq!(data_snapshot(),before_data);
++        assert_eq!(std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join("SKILL.md")).unwrap(),package_bytes);
++        let conn=db.conn.lock().unwrap();assert_eq!(conn.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!conn.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
++        let proof=serde_json::json!({"skill_rows":1,"linked_tables_unchanged":true,"package_bytes_unchanged":true,"revision_uuid_group_state_unchanged":true,"integrity_check":"ok","foreign_key_errors":0,"native_start_hint_observed":true,"real_agent_installations_tested":false});
++        if let Ok(path)=std::env::var("SKILLHUB_AUTH_FOLLOWUP_EVIDENCE") {std::fs::write(std::path::Path::new(&path).join("data-before-after.json"),serde_json::to_vec_pretty(&proof).unwrap()).unwrap();}
++        println!("AUTH_DATA: {proof}");
+         println!("AUTH_QA: PKCE callback, exact-host header isolation, single-flight rotation, restore, Keychain-save failure, local disconnect/delete failure, stale-generation fence and secret-free status/storage passed");
+     }
+ }
+--- a/src-tauri/src/services/review_auth_probes.rs
++++ b/src-tauri/src/services/review_auth_probes.rs
+@@ -1,6 +1,106 @@
+-// Review-only probes. This file exists only in a disposable source copy.
++// Regression probes isolated in child processes with fake credentials and loopback HTTP.
+ use super::*;
+ use std::sync::atomic::{AtomicUsize, Ordering};
++
++#[test]
++fn cancel_without_login_preserves_the_active_marketplace_lease() {
++    if isolated("services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease") { return; }
++    let dir = tempfile::tempdir().unwrap();
++    seed_review_session(dir.path().join("auth.state"), false);
++    let before = serde_json::to_value(status()).unwrap();
++    let active = lease();
++    cancel();
++    assert_eq!(serde_json::to_value(status()).unwrap(), before, "idle cancel must preserve status and generation");
++    assert!(active.check().is_ok(), "idle cancel must not fence a Marketplace request");
++}
++
++#[tokio::test]
++async fn active_cancel_publishes_once_and_late_commit_cannot_restore_the_session() {
++    if isolated("services::github_auth::review_probes::active_cancel_publishes_once_and_late_commit_cannot_restore_the_session") { return; }
++    let dir = tempfile::tempdir().unwrap();
++    seed_review_session(dir.path().join("auth.state"), false);
++    let before = lease();
++    let notifications = Arc::new(AtomicUsize::new(0));
++    let calls = notifications.clone();
++    set_status_callback(Arc::new(move |_| { calls.fetch_add(1, Ordering::SeqCst); }));
++    let cancel_handle = Arc::new(Notify::new());
++    { let mut s=session().write().unwrap(); s.cancel=Some(cancel_handle.clone());s.status.state="connecting".into(); }
++    let prior_bundle=github_credentials::load("ignored",false).unwrap();
++    cancel();
++    tokio::time::timeout(std::time::Duration::from_secs(1),cancel_handle.notified()).await.unwrap();
++    let after=serde_json::to_value(status()).unwrap();
++    cancel();
++    assert_eq!(serde_json::to_value(status()).unwrap(),after);
++    assert_eq!(notifications.load(Ordering::SeqCst),1);
++    assert_eq!(lease().generation,before.generation+1);
++    assert!(before.check().is_err());
++    let late=session().read().unwrap().tokens.clone().unwrap();
++    assert_eq!(commit_tokens(late,before.generation,true).await.unwrap_err().code,"CANCELLED");
++    assert_eq!(github_credentials::load("ignored",false).unwrap(),prior_bundle);
++}
++
++#[tokio::test(flavor="current_thread")]
++async fn logout_before_owned_login_starts_fences_the_original_intent() {
++    if isolated("services::github_auth::review_probes::logout_before_owned_login_starts_fences_the_original_intent") { return; }
++    let dir=tempfile::tempdir().unwrap();seed_review_session(dir.path().join("auth.state"),false);
++    let opened=Arc::new(std::sync::atomic::AtomicBool::new(false));let seen=opened.clone();
++    let pending=connect(move |_| {seen.store(true,Ordering::SeqCst);Ok(())});
++    tokio::pin!(pending);
++    tokio::select! {biased; _=&mut pending=>panic!("owned task should yield"), _=tokio::task::yield_now()=>{}}
++    disconnect().unwrap();
++    assert_eq!(pending.await.unwrap_err().code,"CANCELLED");
++    assert!(!opened.load(Ordering::SeqCst));assert_eq!(status().state,"anonymous");
++}
++
++#[tokio::test(flavor="current_thread")]
++async fn blocking_rotation_survives_waiter_drop_and_disconnect_cannot_be_undone() {
++    if isolated("services::github_auth::review_probes::blocking_rotation_survives_waiter_drop_and_disconnect_cannot_be_undone") { return; }
++    let dir=tempfile::tempdir().unwrap();let pref=dir.path().join("auth.state");
++    seed_review_session(pref.clone(),true);
++    let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
++    QA_ENDPOINT.set(format!("http://{}",listener.local_addr().unwrap())).unwrap();
++    let server=tokio::spawn(async move {
++        loop {
++            let (mut stream,_)=listener.accept().await.unwrap();
++            tokio::spawn(async move {
++                let mut bytes=Vec::new();let mut buffer=[0u8;4096];
++                loop { let n=stream.read(&mut buffer).await.unwrap(); if n==0{return;} bytes.extend_from_slice(&buffer[..n]); if bytes.windows(4).any(|w|w==b"\r\n\r\n"){break;} }
++                let body=if bytes.starts_with(b"POST /refresh ") {serde_json::json!({"access_token":"qa-new-access","refresh_token":"qa-new-refresh","token_type":"bearer","scope":"","expires_in":3600})}
++                    else {serde_json::json!({"id":42,"login":"review-fake-user"})};
++                let body=body.to_string();
++                stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await.unwrap();
++            });
++        }
++    });
++    github_credentials::QA_SAVE_POLICIES.lock().unwrap().clear();
++    let (entered,started)=tokio::sync::oneshot::channel();
++    let (release,wait)=std::sync::mpsc::channel();
++    *github_credentials::QA_BEFORE_SAVE.lock().unwrap()=Some(Box::new(move || {
++        entered.send(()).unwrap();
++        wait.recv_timeout(std::time::Duration::from_secs(5)).expect("bounded QA latch must be released");
++    }));
++    let epoch=lease();
++    let waiter=tokio::spawn(async move {authorization(&epoch).await});
++    tokio::time::timeout(std::time::Duration::from_secs(3),started).await.unwrap().unwrap();
++    // Reaching this point on a one-worker runtime proves the synchronous save is off-worker.
++    waiter.abort();assert!(waiter.await.unwrap_err().is_cancelled());
++    assert!(EXCLUSIVE.try_lock().is_err(),"rotation must retain its serializer after waiter cancellation");
++    let (reading,read_started)=tokio::sync::oneshot::channel();
++    let read_done=Arc::new(std::sync::atomic::AtomicBool::new(false));let done=read_done.clone();
++    let read=tokio::task::spawn_blocking(move || {reading.send(()).unwrap();let result=status();done.store(true,Ordering::SeqCst);result});
++    read_started.await.unwrap();assert!(!read_done.load(Ordering::SeqCst),"SESSION wait is an explicit retained limit");
++    let (deleting,delete_started)=tokio::sync::oneshot::channel();
++    let deleted=Arc::new(std::sync::atomic::AtomicBool::new(false));let finished=deleted.clone();
++    let logout=tokio::task::spawn_blocking(move || {deleting.send(()).unwrap();let result=disconnect();finished.store(true,Ordering::SeqCst);result});
++    delete_started.await.unwrap();assert!(!deleted.load(Ordering::SeqCst));
++    release.send(()).unwrap();read.await.unwrap();logout.await.unwrap().unwrap();
++    tokio::time::timeout(std::time::Duration::from_secs(2),async {loop {if let Ok(guard)=EXCLUSIVE.try_lock(){drop(guard);break;}tokio::task::yield_now().await;}}).await.unwrap();
++    assert_eq!(*github_credentials::QA_SAVE_POLICIES.lock().unwrap(),vec![false]);
++    assert_eq!(status().state,"anonymous");assert_eq!(std::fs::read(pref).unwrap(),b"disabled");
++    assert!(github_credentials::load("ignored",false).is_err());
++    server.abort();let _=server.await;
++    println!("KC_QA: background_noninteractive=true single_worker_progress=true waiter_drop_kept_serializer=true SESSION_status_wait_retained=true logout_not_undone=true");
++}
+ 
+ pub(crate) fn seed_review_session(path: std::path::PathBuf, expired: bool) {
+     initialize(path, "com.skillhub.disposable-review".into());
+@@ -12,7 +112,7 @@
+         subject: 42,
+         login: "review-fake-user".into(),
+     };
+-    persist_tokens(&tokens).unwrap();
++    persist_tokens(&tokens, true).unwrap();
+     preference(true).unwrap();
+     install(&mut session().write().unwrap(), tokens);
+ }
+--- a/src-tauri/src/services/review_runtime_probes.rs
++++ b/src-tauri/src/services/review_runtime_probes.rs
+@@ -1,4 +1,4 @@
+-// Review-only loopback transport adapter; never included in the reviewed implementation.
++// Regression probes for 401 and queued logout; compiled only in the test binary.
+ use super::*;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+ use tokio::{net::TcpListener, io::{AsyncReadExt,AsyncWriteExt}};
+--- a/src/components/pages/GitHubConnectionSettings.tsx
++++ b/src/components/pages/GitHubConnectionSettings.tsx
+@@ -1,52 +1,37 @@
+-import React, { useEffect, useRef, useState } from 'react';
+-import { tauriBackend, extractErrorMessage, type GitHubConnectionStatus } from '../../services/tauri/tauriBackend';
++import React, { useEffect } from 'react';
+ import { Button, Muted } from '../common/FormControls';
+ import { useApp } from '../../state/AppContext';
+ 
+ export const GitHubConnectionSettings: React.FC = () => {
+-  const { state, update } = useApp();
+-  const [status, setStatus] = useState<GitHubConnectionStatus | undefined>(state.githubConnection);
+-  const [busy, setBusy] = useState(false);
+-  const [disconnecting, setDisconnecting] = useState(false);
+-  const [message, setMessage] = useState('');
+-  const epoch = useRef(0);
+-  const acceptStatus = (value: GitHubConnectionStatus) => setStatus(current => !current || value.generation >= current.generation ? value : current);
+-  useEffect(() => {
+-    const current = ++epoch.current;
+-    void tauriBackend.githubConnectionStatus().then(value => { if (epoch.current === current) acceptStatus(value); }).catch(() => { if (epoch.current === current) setMessage('Chưa đọc được trạng thái kết nối GitHub.'); });
+-    return () => { epoch.current++; };
+-  }, []);
+-  useEffect(() => { if (state.githubConnection) acceptStatus(state.githubConnection); }, [state.githubConnection]);
+-  const run = async (disconnect: boolean) => {
+-    const current = ++epoch.current;
+-    setBusy(true); setDisconnecting(disconnect); setMessage('');
+-    try {
+-      const value = await (disconnect ? tauriBackend.githubDisconnect() : tauriBackend.githubConnect());
+-      if (current !== epoch.current) return;
+-      acceptStatus(value);
+-      update(s => { if (value.generation >= (s.githubConnection?.generation ?? 0)) s.githubConnection = value; });
+-    } catch (error) {
+-      if (current !== epoch.current) return;
+-      setMessage(extractErrorMessage(error).message);
+-      const value = await tauriBackend.githubConnectionStatus().catch(() => undefined);
+-      if (current === epoch.current && value) acceptStatus(value);
+-    } finally { if (current === epoch.current) setBusy(false); }
+-  };
++  const { state, githubActivity, refreshGitHubStatus, runGitHubAction } = useApp();
++  const status = state.githubConnection;
++  const { operation, checking, message } = githubActivity;
++  useEffect(() => { void refreshGitHubStatus(); }, [refreshGitHubStatus]);
++  const disconnecting = operation === 'disconnect';
++  const cancelling = operation === 'cancel';
++  const connecting = operation === 'connect' || status?.state === 'connecting';
+   const connected = status?.state === 'connected';
++  let title = 'Kết nối GitHub tùy chọn';
++  if (disconnecting) title = 'Đang ngắt kết nối GitHub…';
++  else if (cancelling) title = 'Đang hủy đăng nhập…';
++  else if (connecting) title = 'Đang chờ đăng nhập trên trình duyệt';
++  else if (connected) title = `Đã kết nối GitHub: ${status.login}`;
++  else if (checking && !status) title = 'Đang đọc trạng thái GitHub…';
+   return <>
+     <h3>GitHub Marketplace</h3>
+     <div className="settingrow">
+       <div className="grow">
+-        <strong>{connected ? `Đã kết nối GitHub: ${status.login}` : busy ? 'Đang chờ đăng nhập trên trình duyệt' : 'Kết nối GitHub tùy chọn'}</strong>
++        <strong>{title}</strong>
+         <Muted>Chỉ tìm và tải repository công khai. Có thể tiếp tục dùng danh mục đã lưu khi không đăng nhập.</Muted>
+         {status && !status.configured ? <Muted>Bản ứng dụng này chưa được cấu hình dịch vụ đăng nhập GitHub.</Muted> : null}
+         {status?.state === 'disconnect_pending' ? <Muted>Đã ngừng dùng token; chưa xóa được token trong Keychain. Hãy thử ngắt lại.</Muted> : null}
+         {message || status?.message ? <div role="status">{message || status?.message}</div> : null}
+         {status?.quotas?.map(q => <Muted key={q.resource}>{q.resource}: còn {q.remaining}/{q.limit} yêu cầu; đặt lại lúc {new Date(q.reset_at * 1000).toLocaleTimeString()}.</Muted>)}
+       </div>
+-      {busy ? <Button label={disconnecting ? "Đang ngắt GitHub…" : "Hủy đăng nhập"} disabled={disconnecting} onClick={() => { void tauriBackend.githubCancelConnect(); }} /> : <>
+-        <Button label={connected ? 'Đổi tài khoản GitHub' : 'Kết nối GitHub'} disabled={!status?.configured} onClick={() => void run(false)} />
+-        {connected || status?.state === 'disconnect_pending' || status?.state === 'reconnect' ? <Button label="Ngắt GitHub trên máy này" onClick={() => void run(true)} /> : null}
++      {disconnecting ? <Button label="Đang ngắt GitHub…" disabled /> : connecting || cancelling ?
++        <Button label={cancelling ? 'Đang hủy đăng nhập…' : 'Hủy đăng nhập'} disabled={cancelling} onClick={() => void runGitHubAction('cancel')} /> : <>
++        <Button label={connected ? 'Đổi tài khoản GitHub' : 'Kết nối GitHub'} disabled={!status?.configured || checking} onClick={() => void runGitHubAction('connect')} />
++        {connected || status?.state === 'disconnect_pending' || status?.state === 'reconnect' ? <Button label="Ngắt GitHub trên máy này" onClick={() => void runGitHubAction('disconnect')} /> : null}
+       </>}
+     </div>
+   </>;
+--- a/src/state/AppContext.tsx
++++ b/src/state/AppContext.tsx
+@@ -70,6 +70,9 @@
+ 
+ export interface AppActions {
+   state: AppState;
++  githubActivity: { operation: 'connect' | 'disconnect' | 'cancel' | null; checking: boolean; message: string };
++  refreshGitHubStatus: () => Promise<void>;
++  runGitHubAction: (kind: 'connect' | 'disconnect' | 'cancel') => Promise<void>;
+   update: (fn: (s: AppState) => void) => void;
+   refreshFromBackend: () => Promise<void>;
+   inspectImport: (input: boolean | string[]) => Promise<void>;
+@@ -158,6 +161,13 @@
+   const queuedReadSections = useRef<string[]>([]);
+   const backendSnapshot = useRef<AppBootstrapDto|undefined>(undefined);
+   const refreshQueuedRef = useRef<boolean>(false);
++  const githubRef = useRef({
++    alive: true, lifetime: 0, revision: 0, readId: 0, dirty: false,
++    confirmed: undefined as GitHubConnectionStatus | undefined,
++    flight: null as Promise<void> | null,
++    operation: null as { kind: 'connect' | 'disconnect' | 'cancel'; task?: Promise<unknown>; settled: boolean } | null,
++    checking: false, message: '', readError: '',
++  });
+ 
+   const rerender = useCallback(() => {
+     setVersion((v) => v + 1);
+@@ -390,6 +400,8 @@
+             const same=backendSnapshot.current?.workspace_uuid===envelope.workspace_uuid && backendSnapshot.current?.storage_root===envelope.storage_root;
+             if(requestedSections.length && !same){backendSnapshot.current=undefined;refreshQueuedRef.current=true;continue;}
+             const dto={...(same?backendSnapshot.current:{}),...envelope.data,capabilities:{...(same?backendSnapshot.current?.capabilities:{}),...envelope.data.capabilities}} as AppBootstrapDto;
++            // Auth belongs to this device/provider, including across Library swaps.
++            if (githubRef.current.confirmed) dto.github_connection = githubRef.current.confirmed;
+             if (refreshQueuedRef.current || revision !== catalogRevision.current) {
+               refreshQueuedRef.current = true;
+               continue;
+@@ -412,6 +424,95 @@
+       rerender();
+     }
+   }, [openModalInternal, rerender]);
++
++  const refreshGitHubStatus = useCallback((): Promise<void> => {
++    const owner = githubRef.current;
++    if (!owner.alive) return Promise.resolve();
++    owner.revision++;
++    owner.dirty = true;
++    if (owner.flight) return owner.flight;
++    const lifetime = owner.lifetime;
++    const active = () => owner.alive && owner.lifetime === lifetime;
++    owner.checking = true;
++    owner.readError = '';
++    const job = (async () => {
++      while (active() && owner.dirty) {
++        owner.dirty = false;
++        const revision = owner.revision, id = ++owner.readId;
++        try {
++          const next = await tauriBackend.githubConnectionStatus();
++          if (!active()) return;
++          if (id !== owner.readId || revision !== owner.revision) continue;
++          const previous = owner.confirmed ?? stateRef.current.githubConnection;
++          if (previous && next.generation < previous.generation) continue;
++          owner.confirmed = next;
++          stateRef.current.githubConnection = next;
++          const changed = previous && (previous.generation !== next.generation || previous.subject !== next.subject);
++          if (changed) {
++            detachCatalogRefresh(stateRef);
++            catalogRevision.current++;
++            stateRef.current.mp.networkError = undefined;
++            stateRef.current.mp.discoveryActive = false;
++            stateRef.current.mp.discovery = [];
++            stateRef.current.mp.discoverySessionId = undefined;
++            void refreshFromBackendInternal(false, ['catalog']);
++          }
++          rerender();
++        } catch (error) {
++          if (!active()) return;
++          if (revision !== owner.revision && owner.dirty) continue;
++          owner.readError = extractErrorMessage(error).message;
++          owner.dirty = false; // An IPC failure is not a signal to poll/retry forever.
++        }
++      }
++    })().finally(() => {
++      if (owner.flight !== job) return;
++      owner.flight = null;
++      owner.checking = false;
++      if (active()) rerender();
++    });
++    owner.flight = job;
++    rerender();
++    return job;
++  }, [refreshFromBackendInternal, rerender]);
++
++  const runGitHubAction = useCallback(async (kind: 'connect' | 'disconnect' | 'cancel') => {
++    const owner = githubRef.current;
++    if (!owner.alive) return;
++    if (owner.operation && !(kind === 'cancel' && owner.operation.kind === 'connect')) {
++      owner.message = 'Thao tác GitHub đang được xử lý.'; rerender(); return;
++    }
++    const previous = owner.operation;
++    const operation = { kind, task: undefined as Promise<unknown> | undefined, settled: false }, lifetime = owner.lifetime;
++    let acknowledged = false;
++    const active = () => owner.alive && owner.lifetime === lifetime;
++    owner.operation = operation;
++    owner.message = '';
++    owner.revision++;
++    rerender();
++    try {
++      const task = kind === 'connect' ? tauriBackend.githubConnect()
++        : kind === 'disconnect' ? tauriBackend.githubDisconnect() : tauriBackend.githubCancelConnect();
++      operation.task = task;
++      void refreshGitHubStatus();
++      await task;
++      acknowledged = true;
++      // Cancel acknowledges the signal, not the end of the original native command.
++      if (kind === 'cancel' && previous?.kind === 'connect') await previous.task?.catch(() => {});
++    } catch (error) {
++      if (active() && owner.operation === operation && extractErrorMessage(error).code !== 'CANCELLED') {
++        owner.message = extractErrorMessage(error).message;
++      }
++    } finally {
++      operation.settled = true;
++      // Command payloads are hints, including same-generation failure/timeout results.
++      if (active()) await refreshGitHubStatus();
++      if (active() && owner.operation === operation) {
++        owner.operation = kind === 'cancel' && !acknowledged && previous && !previous.settled ? previous : null;
++        rerender();
++      }
++    }
++  }, [refreshGitHubStatus, rerender]);
+ 
+   const runBackendInternal = useCallback(
+     async <T,>(task: () => Promise<T>, opts: RunBackendOptions<T> = {}): Promise<T | null> => {
+@@ -885,6 +986,13 @@
+   }, [cancelPreview, retryCancels, closeModalInternal, notifyInternal, openModalInternal, rerender]);
+ 
+   const actions: AppActions = {
++    githubActivity: {
++      operation: githubRef.current.operation?.kind ?? null,
++      checking: githubRef.current.checking,
++      message: githubRef.current.message || githubRef.current.readError,
++    },
++    refreshGitHubStatus,
++    runGitHubAction,
+     inspectImport,
+     state: stateRef.current,
+     update,
+@@ -1471,18 +1579,11 @@
+     }
+ 
+     let cancelled = false;
++    githubRef.current.alive = true;
+     let unlisteners: Array<() => void> = [];
+     const onGitHubChanged = (status: GitHubConnectionStatus) => {
+-      if (cancelled || status.generation < (stateRef.current.githubConnection?.generation ?? 0)) return;
+-      detachCatalogRefresh(stateRef);
+-      catalogRevision.current++;
+-      stateRef.current.githubConnection = status;
+-      stateRef.current.mp.networkError = undefined;
+-      stateRef.current.mp.discoveryActive = false;
+-      stateRef.current.mp.discovery = [];
+-      stateRef.current.mp.discoverySessionId = undefined;
+-      void refreshFromBackendInternal(false, ['catalog']);
+-      rerender();
++      if (cancelled || status.generation < (githubRef.current.confirmed?.generation ?? 0)) return;
++      void refreshGitHubStatus();
+     };
+ 
+     if (isTauriProductionMode()) {
+@@ -1492,6 +1593,7 @@
+           const envelope=await tauriBackend.appReadState([],id);const dto=envelope.data as AppBootstrapDto;
+           if (cancelled || envelope.request_id!==id || id!==readSequence.current) return;
+           if(revision!==catalogRevision.current){await refreshFromBackendInternal();return;}
++          if (githubRef.current.confirmed) dto.github_connection = githubRef.current.confirmed;
+           qaNativeStartup(envelope.startup_elapsed_ms);
+           backendSnapshot.current=dto;
+           stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
+@@ -1559,8 +1661,7 @@
+           });
+           unlisteners.push(stopDrop);
+           // Restore can complete before event subscription; reconcile metadata once, without network.
+-          const authStatus=await tauriBackend.githubConnectionStatus();
+-          if (!cancelled && authStatus.generation !== stateRef.current.githubConnection?.generation) onGitHubChanged(authStatus);
++          if (!cancelled) await refreshGitHubStatus();
+           if (cancelled) unlisteners.forEach(stop => stop());
+         } catch (err) {
+           if (cancelled) return;
+@@ -1576,6 +1677,13 @@
+ 
+     return () => {
+       cancelled = true;
++      const auth = githubRef.current;
++      auth.alive = false;
++      auth.lifetime++;
++      auth.revision++;
++      auth.flight = null;
++      auth.operation = null;
++      auth.checking = false;
+       detachCatalogRefresh(stateRef);
+       unlisteners.forEach((fn) => fn());
+       opTokenRef.current++;
+--- a/tests/fixes-regressions.test.tsx
++++ b/tests/fixes-regressions.test.tsx
+@@ -16,6 +16,8 @@
+   state.productionMode = true;
+   const ctx = {
+     state,
++    githubActivity: { operation: null, checking: false, message: '' },
++    refreshGitHubStatus: vi.fn(async () => {}), runGitHubAction: vi.fn(async () => {}),
+     update: (fn: (s: typeof state) => void) => fn(state),
+     openModal: vi.fn(), closeModal: vi.fn(), notify: vi.fn(),
+     nav: vi.fn(), openDetail: vi.fn(), showResult: vi.fn(), scanOpen: vi.fn(), scanStart: vi.fn(),
+--- a/tests/github-followup.test.tsx
++++ b/tests/github-followup.test.tsx
+@@ -0,0 +1,153 @@
++import React from 'react';
++import {renderToStaticMarkup} from 'react-dom/server';
++import {afterEach,expect,it,vi} from 'vitest';
++const lifecycle=vi.hoisted(()=>({effects:[] as Array<()=>unknown>,refs:[] as Array<{current:unknown}>,cursor:0,retain:false}));
++vi.mock('react',async original=>{
++ const actual=await original<typeof import('react')>();
++ return {...actual,useEffect:(fn:()=>unknown)=>lifecycle.effects.push(fn),useRef:(initial:unknown)=>{
++  if(!lifecycle.retain)return actual.useRef(initial);
++  const id=lifecycle.cursor++;return lifecycle.refs[id]??(lifecycle.refs[id]={current:initial});
++ }};
++});
++vi.mock('@tauri-apps/api/webview',()=>({getCurrentWebview:()=>({onDragDropEvent:async()=>()=>{}})}));
++import * as Context from '../src/state/AppContext';
++import {AppProvider,type AppActions} from '../src/state/AppContext';
++import {GitHubConnectionSettings} from '../src/components/pages/GitHubConnectionSettings';
++import {tauriBackend,type GitHubConnectionStatus} from '../src/services/tauri/tauriBackend';
++import type {AppBootstrapDto} from '../src/services/tauri/tauriBackend';
++
++afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();lifecycle.refs=[];lifecycle.effects=[];lifecycle.retain=false;});
++const status=(state='anonymous',generation=1):GitHubConnectionStatus=>({configured:true,state,generation});
++let rerenderProvider!:()=>void;
++function setup(){
++ lifecycle.refs=[];lifecycle.effects=[];
++ vi.stubGlobal('window',{setTimeout:()=>1,clearTimeout:()=>{}});
++ let app!:AppActions;function Capture(){app=React.useContext(Context.AppContext)!;return null;}
++ rerenderProvider=()=>{lifecycle.cursor=0;lifecycle.retain=true;renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);lifecycle.retain=false;};rerenderProvider();
++ vi.spyOn(Context,'useApp').mockImplementation(()=>({...app,state:app.getRawState()}));return app;
++}
++async function boot(app:AppActions){
++ vi.stubGlobal('window',{__TAURI_INTERNALS__:{},location:{search:''},setTimeout:()=>1,clearTimeout:()=>{}});
++ vi.spyOn(tauriBackend,'appReadState').mockImplementation(async(_sections,id)=>{
++  const snapshot=dto(app.getRawState().githubConnection??status());
++  return {request_id:id,dataset_generation:1,workspace_uuid:snapshot.workspace_uuid,storage_root:snapshot.storage_root,data:snapshot};
++ });
++ let handlers!:Parameters<typeof tauriBackend.subscribeEvents>[0];
++ vi.spyOn(tauriBackend,'subscribeEvents').mockImplementation(async value=>{handlers=value;return [];});
++ const effect=lifecycle.effects.find(fn=>fn.toString().includes('subscribeEvents'));expect(effect).toBeDefined();
++ const cleanup=effect!() as ()=>void;
++ await vi.waitFor(()=>expect(handlers).toBeDefined());await app.refreshGitHubStatus();
++ return {handlers,cleanup};
++}
++function deferred<T>() {let resolve!:(v:T)=>void,reject!:(e:unknown)=>void;const promise=new Promise<T>((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
++function dto(github:GitHubConnectionStatus,root='/qa/auth-library'):AppBootstrapDto {
++ return {workspace_uuid:root,storage_root:root,lang:'vi',watch_enabled:false,groups:[],skills:[],trash:[],agents:[],installations:[],scan_roots:[],catalog_repos:[],catalog_entries:[],sync_connection:{connected:false,name:'',folder_path:'',state:'disconnected',status:'',auto_sync:false,paused:false,device_uuid:'qa-device',device_name:'QA',dataset_epoch:1,remote_skill_count:0,conflict_backup_count:0,needs_first_setup:false,workspace_switched_store:false},device_profiles:[],conflict_backups:[],logs:[],capabilities:{},github_connection:github};
++}
++it('GH-01 remounting settings with native connecting preserves the cancel control',()=>{
++ const app=setup();app.getRawState().githubConnection=status('connecting');
++ const first=renderToStaticMarkup(<GitHubConnectionSettings/>);
++ const remounted=renderToStaticMarkup(<GitHubConnectionSettings/>);
++ expect(first).toContain('Hủy đăng nhập');expect(remounted).toContain('Hủy đăng nhập');
++ expect(remounted).not.toMatch(/>Kết nối GitHub<\/button>/);
++});
++
++it('GH-04/08 coalesces hints and drops an old same-generation read',async()=>{
++ const app=setup(),old=deferred<GitHubConnectionStatus>(),fresh=deferred<GitHubConnectionStatus>();
++ app.getRawState().githubConnection=status('connecting',3);
++ const read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockReturnValueOnce(old.promise).mockReturnValueOnce(fresh.promise);
++ const first=app.refreshGitHubStatus();for(let i=0;i<12;i++)void app.refreshGitHubStatus();
++ expect(read).toHaveBeenCalledTimes(1);old.resolve(status('connecting',3));
++ await vi.waitFor(()=>expect(read).toHaveBeenCalledTimes(2));expect(app.getRawState().githubConnection?.state).toBe('connecting');
++ fresh.resolve(status('reconnect',3));await first;expect(read).toHaveBeenCalledTimes(2);expect(app.getRawState().githubConnection?.state).toBe('reconnect');
++});
++
++it('GH-03/08 a read failure retains confirmed status and does not retry itself',async()=>{
++ const app=setup();const read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValueOnce(status('connecting',4)).mockRejectedValueOnce(new Error('IPC lost'));
++ await app.refreshGitHubStatus();await app.refreshGitHubStatus();await Promise.resolve();
++ expect(read).toHaveBeenCalledTimes(2);expect(app.getRawState().githubConnection?.state).toBe('connecting');
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Hủy đăng nhập');
++});
++
++it.each(['reconnect','connected','anonymous'])('GH-02 command completion reconciles native %s instead of its stale payload',async terminal=>{
++ const app=setup(),connect=deferred<GitHubConnectionStatus>();
++ vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValueOnce(status('connecting',2)).mockResolvedValueOnce(status(terminal,2));
++ const start=vi.spyOn(tauriBackend,'githubConnect').mockReturnValue(connect.promise);
++ const request=app.runGitHubAction('connect');await app.refreshGitHubStatus();
++ await app.runGitHubAction('connect');expect(start).toHaveBeenCalledTimes(1);
++ connect.resolve(status('connecting',2));await request;expect(app.getRawState().githubConnection?.state).toBe(terminal);
++});
++
++it.each([false,true])('GH-03 cancel after remount handles acknowledgement/error=%s without claiming unknown success',async fails=>{
++ const app=setup();app.getRawState().githubConnection=status('connecting',2);
++ const cancel=vi.spyOn(tauriBackend,'githubCancelConnect');
++ if(fails)cancel.mockRejectedValue(new Error('cancel IPC lost'));else cancel.mockResolvedValue(undefined);
++ vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status(fails?'connecting':'anonymous',fails?2:3));
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Hủy đăng nhập');
++ await app.runGitHubAction('cancel');expect(cancel).toHaveBeenCalledTimes(1);expect(app.getRawState().githubConnection?.state).toBe(fails?'connecting':'anonymous');
++});
++
++it('GH-07/08 canonical auth is applied before bridge derivations during a Library swap',async()=>{
++ const app=setup();const s=app.getRawState();s.productionMode=true;
++ vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connected',9));
++ await app.refreshGitHubStatus();const snapshot=dto(status('reconnect',1),'/qa/other-library');
++ vi.spyOn(tauriBackend,'appReadState').mockImplementation(async(_sections,id)=>({request_id:id,dataset_generation:1,workspace_uuid:snapshot.workspace_uuid,storage_root:snapshot.storage_root,data:snapshot}));
++ await app.refreshFromBackend();expect(app.getRawState().library).toBe('/qa/other-library');expect(app.getRawState().githubConnection).toEqual(status('connected',9));
++ app.getRawState().mp.networkError={code:'RATE_LIMITED',message:'preserve current auth warning'};
++ await app.refreshFromBackend();
++ expect(app.getRawState().mp.networkError?.message).toBe('preserve current auth warning');
++});
++
++it('GH-08 status-only refresh preserves discovery/cache and issues no catalog read',async()=>{
++ const app=setup();const s=app.getRawState();s.productionMode=true;s.githubConnection=status('anonymous',3);s.mp.discoveryActive=true;s.mp.discoverySessionId='keep-session';
++ const catalog=vi.spyOn(tauriBackend,'appReadState');vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connecting',3));
++ await app.refreshGitHubStatus();expect(catalog).not.toHaveBeenCalled();expect(s.mp.discoveryActive).toBe(true);expect(s.mp.discoverySessionId).toBe('keep-session');
++});
++
++it('GH-01/07 provider intent and native start hint preserve Cancel across settings lifecycles',async()=>{
++ const app=setup();const read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status());
++ const {handlers,cleanup}=await boot(app);const connect=deferred<GitHubConnectionStatus>();vi.spyOn(tauriBackend,'githubConnect').mockReturnValue(connect.promise);
++ const pending=app.runGitHubAction('connect');await app.refreshGitHubStatus();rerenderProvider();
++ // A new component instance must see the provider intent even before native starts.
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Hủy đăng nhập');
++ read.mockResolvedValue(status('connecting'));handlers.onGitHubChanged?.(status('connecting'));await app.refreshGitHubStatus();rerenderProvider();
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Hủy đăng nhập');
++ read.mockResolvedValue(status('reconnect'));connect.reject({code:'GITHUB_AUTH_DENIED',message:'Denied'});await pending;rerenderProvider();
++ const html=renderToStaticMarkup(<GitHubConnectionSettings/>);expect(html).not.toContain('>Hủy đăng nhập</button>');expect(html).toContain('Denied');cleanup();
++});
++
++it('GH-04 a delayed event payload is a hint and cannot resurrect connecting with the same generation',async()=>{
++ const app=setup();vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('reconnect',8));
++ const {handlers,cleanup}=await boot(app);handlers.onGitHubChanged?.(status('connecting',8));await app.refreshGitHubStatus();
++ expect(app.getRawState().githubConnection?.state).toBe('reconnect');cleanup();
++});
++
++it('GH-02 old provider completions cannot change a disposed provider or leave Cancel pending',async()=>{
++ const app=setup();const read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status());
++ const {cleanup}=await boot(app);const late=deferred<GitHubConnectionStatus>();vi.spyOn(tauriBackend,'githubConnect').mockReturnValue(late.promise);
++ const request=app.runGitHubAction('connect');await app.refreshGitHubStatus();cleanup();
++ const saved=app.getRawState().githubConnection;read.mockResolvedValue(status('connected',99));late.resolve(status('connected',99));await request;
++ expect(app.getRawState().githubConnection).toBe(saved);
++});
++
++it('GH-01 the disconnect title and control are distinct from login',async()=>{
++ const app=setup(),logout=deferred<GitHubConnectionStatus>();app.getRawState().githubConnection=status('reconnect',7);
++ vi.spyOn(tauriBackend,'githubDisconnect').mockReturnValue(logout.promise);vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('reconnect',7));
++ const request=app.runGitHubAction('disconnect');rerenderProvider();
++ const html=renderToStaticMarkup(<GitHubConnectionSettings/>);expect(html).toContain('Đang ngắt kết nối GitHub');expect(html).not.toContain('Đang chờ đăng nhập');
++ logout.resolve(status('anonymous',8));await request;
++});
++
++it.each([false,true])('GH-06 cancel keeps the original login intent through finalization; first cancel fails=%s',async fails=>{
++ const app=setup(),login=deferred<GitHubConnectionStatus>();
++ vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('anonymous',2));
++ const connect=vi.spyOn(tauriBackend,'githubConnect').mockReturnValue(login.promise);
++ const stop=vi.spyOn(tauriBackend,'githubCancelConnect').mockResolvedValue(undefined);
++ if(fails)stop.mockRejectedValueOnce(new Error('cancel signal lost'));
++ const first=app.runGitHubAction('connect');let cancel=app.runGitHubAction('cancel');
++ if(fails){await cancel;rerenderProvider();expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Hủy đăng nhập');cancel=app.runGitHubAction('cancel');}
++ await app.refreshGitHubStatus();await Promise.resolve();await Promise.resolve();rerenderProvider();
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Đang hủy đăng nhập');
++ await app.runGitHubAction('connect');expect(connect).toHaveBeenCalledTimes(1);
++ login.reject({code:'CANCELLED',message:'cancelled'});await first;await cancel;rerenderProvider();
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).not.toContain('Đang hủy đăng nhập');
++});
+--- a/tests/state-bridge.test.ts
++++ b/tests/state-bridge.test.ts
+@@ -373,6 +373,8 @@
+       state,
+       update: noop,
+       refreshFromBackend: async () => {},
++      githubActivity: { operation: null, checking: false, message: '' },
++      refreshGitHubStatus: async () => {}, runGitHubAction: async () => {},
+       runBackend: async () => null,
+       nav: noop,
+       guard: noop,

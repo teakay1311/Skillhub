@@ -1,3 +1,4 @@
+import { GitHubConnectionSettings } from './GitHubConnectionSettings';
 import React from 'react';
 import { useApp } from '../../state/AppContext';
 import { cloudDevices, cloudStatus } from '../../services/mock/cloudService';
@@ -112,7 +113,7 @@ export const SettingsPage: React.FC = () => {
                 checked={c.auto}
                 onChange={() => {
                   if (s.productionMode) {
-                    void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }));
+                    void runBackend(() => tauriBackend.syncSetSettings({ autoSync: !c.auto }), { actionKey: 'sync-auto' });
                     return;
                   }
                   update((st) => {
@@ -163,6 +164,8 @@ export const SettingsPage: React.FC = () => {
           </>
         ) : null}
 
+        {s.productionMode ? <GitHubConnectionSettings /> : null}
+
         <h3>Quét Skill</h3>
         <div className="settingrow">
           <div className="grow">
@@ -176,6 +179,7 @@ export const SettingsPage: React.FC = () => {
               if (s.productionMode) {
                 void runBackend(() =>
                   tauriBackend.settingsUpdate({ watchEnabled: !s.scan.watch }),
+                  { actionKey: 'settings-watch' },
                 );
                 return;
               }

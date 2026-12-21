@@ -1,0 +1,35 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/github-followup.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ❯ tests/github-followup.test.tsx (1 test | 1 failed) 12ms
+   × GH-01 remounting settings with native connecting preserves the cancel control 11ms
+     → expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Hủy đăng nhập'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/github-followup.test.tsx > GH-01 remounting settings with native connecting preserves the cancel control
+AssertionError: expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Hủy đăng nhập'
+
+Expected: "Hủy đăng nhập"
+Received: "<h3>GitHub Marketplace</h3><div class="settingrow"><div class="grow"><strong>Kết nối GitHub tùy chọn</strong><div class="muted wrap">Chỉ tìm và tải repository công khai. Có thể tiếp tục dùng danh mục đã lưu khi không đăng nhập.</div></div><button type="button" class="" data-focus="Kết nối GitHub" aria-label="Kết nối GitHub" title="Kết nối GitHub">Kết nối GitHub</button></div>"
+
+ ❯ tests/github-followup.test.tsx:20:16
+     18|  const first=renderToStaticMarkup(<GitHubConnectionSettings/>);
+     19|  const remounted=renderToStaticMarkup(<GitHubConnectionSettings/>);
+     20|  expect(first).toContain('Hủy đăng nhập');expect(remounted).toContain(…
+       |                ^
+     21|  expect(remounted).not.toMatch(/>Kết nối GitHub<\/button>/);
+     22| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  19:52:58
+   Duration  445ms (transform 142ms, setup 0ms, collect 196ms, tests 12ms, environment 0ms, prepare 60ms)
+

@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-f1-f2-review/baseline-source
+
+stdout | tests/review-generation-zero.test.tsx > a future deadline must still run after unknown auth recovers to anonymous generation zero
+REVIEW_GENERATION_ZERO {"before":"unknown","after":"anonymous/0","unchangedDeadline":true,"refreshCallsAtDeadline":1}
+
+stdout | tests/review-generation-zero.test.tsx > the real provider can reach unknown to anonymous/0 while the Marketplace timer is mounted
+REVIEW_PROVIDER_ZERO {"statusReads":2,"canonical":{"configured":true,"state":"anonymous","generation":0},"dataAvailable":1,"refreshCallsAtDeadline":1}
+
+ ✓ tests/review-generation-zero.test.tsx (2 tests) 17ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  08:38:09
+   Duration  381ms (transform 144ms, setup 0ms, collect 197ms, tests 17ms, environment 0ms, prepare 41ms)
+

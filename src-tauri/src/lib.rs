@@ -10,7 +10,7 @@ use crate::commands::AppBackendState;
 use crate::core::db::Database;
 
 fn validate_qa_storage(identifier:&str,configured:Option<&std::path::Path>,root:&std::path::Path)->Result<(),std::io::Error>{
-    if identifier!="com.skillhub.system-consistency.qa"{return Ok(());}
+    if identifier!="com.skillhub.system-consistency.qa" && !identifier.starts_with("com.skillhub.system-consistency.qa."){return Ok(());}
     let valid=configured.is_some_and(|p|p.is_absolute()&&p==root&&p.canonicalize().ok().as_deref()==Some(p)&&p.parent().and_then(|p|p.file_name()).is_some_and(|n|n.to_string_lossy().starts_with("Skillhub-QA-system-")));
     if valid{Ok(())}else{Err(std::io::Error::other("QA app requires an explicit isolated SKILL_MANAGER_DATA_DIR; default library is blocked"))}
 }
@@ -170,11 +170,27 @@ pub fn run() {
                 }
             });
 
+            let auth_path = app.path().app_local_data_dir()?.join("github-connection.state");
+            let auth_namespace = app.config().identifier.clone();
+            // Keychain restore never blocks bootstrap and is forbidden from showing UI.
+            let auth_events=app.handle().clone();
+            crate::services::github_auth::set_status_callback(Arc::new(move |status| {
+                let _=auth_events.emit("github-connection-changed",status);
+            }));
+            let auth_app=app.handle().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                crate::services::github_auth::initialize(auth_path, auth_namespace);
+                let _=auth_app.emit("github-connection-changed",crate::services::github_auth::status());
+            });
             app.manage(state);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             // Bootstrap & Settings
+            commands::github_connection_status,
+            commands::github_connect,
+            commands::github_disconnect,
+            commands::github_cancel_connect,
             commands::app_bootstrap,
             commands::app_read_state,
             commands::agents_discover,

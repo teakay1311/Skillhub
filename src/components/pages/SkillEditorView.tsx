@@ -1,12 +1,12 @@
 import React, { useRef } from 'react';
 import { useApp } from '../../state/AppContext';
-import { getRecords, getSkill, syncInstallStatus } from '../../services/mock/libraryService';
+import { getRecords, getSkill, isEditorDiscardLocked, syncInstallStatus } from '../../services/mock/libraryService';
 import { tauriBackend } from '../../services/tauri/tauriBackend';
 import { validateMD } from '../../services/validation';
 import { Button, IconButton, Spacer } from '../common/FormControls';
 
 export const SkillEditorView: React.FC = () => {
-  const { state: s, update, guard, openModal, notify, runBackend } = useApp();
+  const { state: s, update, guard, openModal, notify, runBackend, getRawState } = useApp();
   const draftTimerRef = useRef<number | null>(null);
   const e = s.editor;
   const clearPending = () => {
@@ -20,6 +20,7 @@ export const SkillEditorView: React.FC = () => {
   if (!v) return null;
 
   const handleToggleOrSave = () => {
+    if (isEditorDiscardLocked(getRawState())) return;
     if (e.mode === 'view') {
       if (s.productionMode && v.uuid) {
         void runBackend(() => tauriBackend.editorOpen(v.uuid!), {
@@ -102,9 +103,6 @@ export const SkillEditorView: React.FC = () => {
           label="Quay lại chi tiết"
           onClick={() =>
             guard(() => {
-              if (s.productionMode && v.uuid) {
-                void tauriBackend.editorDiscardDraft(v.uuid).catch(() => {});
-              }
               update((st) => {
                 st.editor = null;
               });
@@ -115,6 +113,7 @@ export const SkillEditorView: React.FC = () => {
         <Spacer />
         <Button
           label={e.mode === 'edit' ? 'Lưu' : 'Chỉnh sửa'}
+          disabled={isEditorDiscardLocked(s)}
           className="primary"
           onClick={handleToggleOrSave}
         />
@@ -126,8 +125,10 @@ export const SkillEditorView: React.FC = () => {
           data-field="md"
           aria-label="Nội dung chỉnh sửa"
           spellCheck={false}
+          readOnly={isEditorDiscardLocked(s)}
           value={e.text}
           onChange={(ev) => {
+            if (isEditorDiscardLocked(getRawState())) return;
             const nextText = ev.target.value;
             update((st) => {
               if (st.editor) st.editor.text = nextText;
@@ -135,6 +136,7 @@ export const SkillEditorView: React.FC = () => {
             if (s.productionMode && v.uuid) {
               if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
               const uid = v.uuid;
+              const workspace = s.backendMeta?.workspaceUuid, root = s.library;
               if (nextText === v.md && 'packageHash' in v && e.baseHash === v.packageHash) {
                 void tauriBackend
                   .editorSaveDraft(uid, nextText, false)
@@ -142,6 +144,8 @@ export const SkillEditorView: React.FC = () => {
                 return;
               }
               draftTimerRef.current = window.setTimeout(() => {
+                const latest = getRawState();
+                if (latest.library !== root || latest.backendMeta?.workspaceUuid !== workspace || latest.editor?.id !== e.id || latest.editor?.skillUuid !== e.skillUuid || latest.editor?.text !== nextText) return;
                 void tauriBackend.editorSaveDraft(uid, nextText, true).catch(() => {});
               }, 400);
             }

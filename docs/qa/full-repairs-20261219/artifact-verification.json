@@ -1,0 +1,30 @@
+{
+  "qa_bundle": "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app",
+  "final_executable_sha256": "ca28c731eb501edc97311f7e1c021e62cd4bd3adf417cda8766c0ea7beda468c",
+  "smoke_executable_sha256": "48b712b5dbf19a34ea5a22e5c5a10a0768bc026689a4f80eaf485811f4b66b4a",
+  "smoke_precedes_final_shared_path_guard": true,
+  "final_guard_verified_by": "path-shared-final.log + backend-final.log + check-final.log + final native build; no second smoke",
+  "checks": {
+    "file": {
+      "command": [
+        "file",
+        "src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app/Contents/MacOS/skill-manager"
+      ],
+      "exit_code": 0,
+      "output": "src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app/Contents/MacOS/skill-manager: Mach-O 64-bit executable arm64\n"
+    },
+    "codesign": {
+      "command": [
+        "codesign",
+        "--verify",
+        "--deep",
+        "--strict",
+        "src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app"
+      ],
+      "exit_code": 0,
+      "output": ""
+    }
+  },
+  "signing": "QA bundle required ad-hoc signing after bundling; initial resource signature rejected, then codesign --force --deep --sign - and strict verify passed",
+  "installer_release": false
+}

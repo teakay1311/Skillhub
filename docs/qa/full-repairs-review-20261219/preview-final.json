@@ -1,0 +1,916 @@
+{
+  "schema_version": "1",
+  "mode": "workspace",
+  "repository": "/private/tmp/skillhub-github-connection-refresh",
+  "total_files": 135,
+  "reviewable_count": 43,
+  "excluded_count": 92,
+  "total_insertions": 32727,
+  "total_deletions": 162,
+  "reviewable_files": [
+    {
+      "path": ".gitignore",
+      "status": "modified",
+      "insertions": 5,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/Cargo.toml",
+      "status": "modified",
+      "insertions": 5,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/examples/repair_local_data.rs",
+      "status": "modified",
+      "insertions": 53,
+      "deletions": 3
+    },
+    {
+      "path": "src-tauri/src/commands.rs",
+      "status": "modified",
+      "insertions": 32,
+      "deletions": 4
+    },
+    {
+      "path": "src-tauri/src/core/fs_atomic.rs",
+      "status": "modified",
+      "insertions": 33,
+      "deletions": 8
+    },
+    {
+      "path": "src-tauri/src/core/mod.rs",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/core/models.rs",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/lib.rs",
+      "status": "modified",
+      "insertions": 17,
+      "deletions": 1
+    },
+    {
+      "path": "src-tauri/src/services/cloud_sync.rs",
+      "status": "modified",
+      "insertions": 7,
+      "deletions": 1
+    },
+    {
+      "path": "src-tauri/src/services/fix_regressions.rs",
+      "status": "modified",
+      "insertions": 54,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/folder_store.rs",
+      "status": "modified",
+      "insertions": 6,
+      "deletions": 1
+    },
+    {
+      "path": "src-tauri/src/services/github_runtime.rs",
+      "status": "modified",
+      "insertions": 117,
+      "deletions": 12
+    },
+    {
+      "path": "src-tauri/src/services/marketplace.rs",
+      "status": "modified",
+      "insertions": 108,
+      "deletions": 34
+    },
+    {
+      "path": "src-tauri/src/services/mod.rs",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 1
+    },
+    {
+      "path": "src-tauri/src/services/scanner.rs",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 2
+    },
+    {
+      "path": "src-tauri/src/services/source_policy.rs",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/source_registry.rs",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/transfer.rs",
+      "status": "modified",
+      "insertions": 16,
+      "deletions": 11
+    },
+    {
+      "path": "src-tauri/src/services/watcher.rs",
+      "status": "modified",
+      "insertions": 72,
+      "deletions": 18
+    },
+    {
+      "path": "src/components/modals/CloudModals.tsx",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 1
+    },
+    {
+      "path": "src/components/modals/CoreModals.tsx",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 1
+    },
+    {
+      "path": "src/components/modals/MarketplaceModals.tsx",
+      "status": "modified",
+      "insertions": 14,
+      "deletions": 4
+    },
+    {
+      "path": "src/components/pages/AgentsPage.tsx",
+      "status": "modified",
+      "insertions": 3,
+      "deletions": 2
+    },
+    {
+      "path": "src/components/pages/MarketplacePage.tsx",
+      "status": "modified",
+      "insertions": 17,
+      "deletions": 8
+    },
+    {
+      "path": "src/components/pages/SettingsPage.tsx",
+      "status": "modified",
+      "insertions": 5,
+      "deletions": 1
+    },
+    {
+      "path": "src/components/pages/SkillDetailPane.tsx",
+      "status": "modified",
+      "insertions": 9,
+      "deletions": 1
+    },
+    {
+      "path": "src/components/pages/SkillEditorView.tsx",
+      "status": "modified",
+      "insertions": 0,
+      "deletions": 3
+    },
+    {
+      "path": "src/services/tauri/catalogService.ts",
+      "status": "modified",
+      "insertions": 13,
+      "deletions": 5
+    },
+    {
+      "path": "src/services/tauri/stateBridge.ts",
+      "status": "modified",
+      "insertions": 6,
+      "deletions": 5
+    },
+    {
+      "path": "src/services/tauri/tauriBackend.ts",
+      "status": "modified",
+      "insertions": 27,
+      "deletions": 5
+    },
+    {
+      "path": "src/state/AppContext.tsx",
+      "status": "modified",
+      "insertions": 78,
+      "deletions": 25
+    },
+    {
+      "path": "src/types/models.ts",
+      "status": "modified",
+      "insertions": 2,
+      "deletions": 0
+    },
+    {
+      "path": "services/github-oauth/worker.mjs",
+      "status": "added",
+      "insertions": 155,
+      "deletions": 0
+    },
+    {
+      "path": "services/github-oauth/worker.test.mjs",
+      "status": "added",
+      "insertions": 47,
+      "deletions": 0
+    },
+    {
+      "path": "services/github-oauth/wrangler.jsonc",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/examples/seed_repair_smoke.rs",
+      "status": "added",
+      "insertions": 22,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/resources/github-oauth.json",
+      "status": "added",
+      "insertions": 4,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/core/github_credentials.rs",
+      "status": "added",
+      "insertions": 118,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/github_auth.rs",
+      "status": "added",
+      "insertions": 970,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/review_auth_probes.rs",
+      "status": "added",
+      "insertions": 92,
+      "deletions": 0
+    },
+    {
+      "path": "src-tauri/src/services/review_runtime_probes.rs",
+      "status": "added",
+      "insertions": 60,
+      "deletions": 0
+    },
+    {
+      "path": "src/components/pages/GitHubConnectionSettings.tsx",
+      "status": "added",
+      "insertions": 53,
+      "deletions": 0
+    },
+    {
+      "path": "src/services/tauri/marketplaceConnection.ts",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0
+    }
+  ],
+  "excluded_files": [
+    {
+      "path": "docs/privacy.md",
+      "status": "modified",
+      "insertions": 10,
+      "deletions": 4,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "src-tauri/Cargo.lock",
+      "status": "modified",
+      "insertions": 28,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "src-tauri/src/services/catalog_ready_tests.rs",
+      "status": "modified",
+      "insertions": 88,
+      "deletions": 1,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "tests/catalog-refresh.test.tsx",
+      "status": "modified",
+      "insertions": 18,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "tests/state-bridge.test.ts",
+      "status": "modified",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/REPORT.md",
+      "status": "added",
+      "insertions": 92,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/SHA256SUMS",
+      "status": "added",
+      "insertions": 50,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/after-source-manifest.json",
+      "status": "added",
+      "insertions": 739,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/approved-plan.md",
+      "status": "added",
+      "insertions": 214,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/artifact-verification.json",
+      "status": "added",
+      "insertions": 30,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/backend-all.log",
+      "status": "added",
+      "insertions": 293,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/backend-final.log",
+      "status": "added",
+      "insertions": 292,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/baseline-red.log",
+      "status": "added",
+      "insertions": 75,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/before-source-manifest.json",
+      "status": "added",
+      "insertions": 734,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/build-final.log",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/build.log",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/check-backend.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/check-final.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/check-first.log",
+      "status": "added",
+      "insertions": 2,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/data-after.log",
+      "status": "added",
+      "insertions": 24,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/data-before.log",
+      "status": "added",
+      "insertions": 33,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/final-checks.json",
+      "status": "added",
+      "insertions": 12,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/frontend-all.log",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/frontend-final.log",
+      "status": "added",
+      "insertions": 28,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/frontend-focused.log",
+      "status": "added",
+      "insertions": 18,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/github-invalidation-after.log",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/github-logout-after.log",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/github-rotation-after.log",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/issue-matrix.json",
+      "status": "added",
+      "insertions": 152,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/launch-qa.swift",
+      "status": "added",
+      "insertions": 19,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/maintenance-tests-serial.log",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/maintenance-tests.log",
+      "status": "added",
+      "insertions": 27,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-build-final.log",
+      "status": "added",
+      "insertions": 41,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-build-sandbox-failure.log",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-build.log",
+      "status": "added",
+      "insertions": 41,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-cleanup.json",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-domain-after.json",
+      "status": "added",
+      "insertions": 89,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-domain-before.json",
+      "status": "added",
+      "insertions": 38,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-draft-before-discard.json",
+      "status": "added",
+      "insertions": 9,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-evidence.json",
+      "status": "added",
+      "insertions": 20356,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-launch-final.json",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-process.json",
+      "status": "added",
+      "insertions": 10,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-qa-config.json",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-runtime.log",
+      "status": "added",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-seed.log",
+      "status": "added",
+      "insertions": 5,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-sign-final.log",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-windows-final.json",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/native-windows.json",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/path-baseline-red.log",
+      "status": "added",
+      "insertions": 15,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/path-shared-final.log",
+      "status": "added",
+      "insertions": 38,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/qa-window.swift",
+      "status": "added",
+      "insertions": 8,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/repair-only.patch",
+      "status": "added",
+      "insertions": 1676,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/repair-scope.json",
+      "status": "added",
+      "insertions": 48,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/source-verification.json",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/typecheck-first.log",
+      "status": "added",
+      "insertions": 5,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/full-repairs-20261219/typecheck.log",
+      "status": "added",
+      "insertions": 4,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/REPORT.md",
+      "status": "added",
+      "insertions": 55,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/SHA256SUMS",
+      "status": "added",
+      "insertions": 31,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/auth-tests.log",
+      "status": "added",
+      "insertions": 47,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/backend-home-path-test.log",
+      "status": "added",
+      "insertions": 6,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/backend-tests-final.log",
+      "status": "added",
+      "insertions": 321,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/baseline.json",
+      "status": "added",
+      "insertions": 724,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/changed-sources.zip",
+      "status": "binary",
+      "insertions": 0,
+      "deletions": 0,
+      "exclude_reason": "binary"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/check.log",
+      "status": "added",
+      "insertions": 31,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/frontend-build.log",
+      "status": "added",
+      "insertions": 14,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/frontend-tests.log",
+      "status": "added",
+      "insertions": 24,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/github-tests.log",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/implementation.patch",
+      "status": "added",
+      "insertions": 2707,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-auth-before.json",
+      "status": "added",
+      "insertions": 36,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-auth-domain-integrity.json",
+      "status": "added",
+      "insertions": 41,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-auth-pending.json",
+      "status": "added",
+      "insertions": 37,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-keychain-disconnect.json",
+      "status": "added",
+      "insertions": 8,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-keychain-relaunch.json",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-keychain-signin.json",
+      "status": "added",
+      "insertions": 10,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-qa-build.log",
+      "status": "added",
+      "insertions": 52,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-qa-config.json",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/native-qa-root.json",
+      "status": "added",
+      "insertions": 4,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/reader-benchmark.log",
+      "status": "added",
+      "insertions": 333,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/scope.json",
+      "status": "added",
+      "insertions": 61,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/service-deploy-configured.log",
+      "status": "added",
+      "insertions": 26,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/service-deploy.log",
+      "status": "added",
+      "insertions": 25,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/service-health-configured.json",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/service-health.json",
+      "status": "added",
+      "insertions": 1,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/service-safe-exchange-before-fix.json",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/service-safe-exchange-probe.json",
+      "status": "added",
+      "insertions": 7,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/service-tests.log",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/source-manifest.json",
+      "status": "added",
+      "insertions": 34,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "docs/qa/github-connection-refresh/ui-identity-tests.log",
+      "status": "added",
+      "insertions": 16,
+      "deletions": 0,
+      "exclude_reason": "user_exclude"
+    },
+    {
+      "path": "services/github-oauth/README.md",
+      "status": "added",
+      "insertions": 29,
+      "deletions": 0,
+      "exclude_reason": "unsupported_ext"
+    },
+    {
+      "path": "tests/full-repairs.test.tsx",
+      "status": "added",
+      "insertions": 154,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "tests/marketplace-connection.test.ts",
+      "status": "added",
+      "insertions": 13,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    },
+    {
+      "path": "tests/review-auth-invalidation.test.ts",
+      "status": "added",
+      "insertions": 18,
+      "deletions": 0,
+      "exclude_reason": "default_path"
+    }
+  ]
+}

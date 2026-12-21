@@ -1,0 +1,10 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-full-review-20261219/probe-source/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 15.76s
+     Running unittests src/lib.rs (/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+test services::fix_regressions::review_r1_native_discard_then_queued_autosave_has_no_recovery_row ... R1_NATIVE_SQL save_returned_ok=true; recovery_rows=0; committed_package_unchanged=true
+ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 287 filtered out; finished in 0.02s
+

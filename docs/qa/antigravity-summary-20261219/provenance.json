@@ -1,0 +1,15 @@
+{
+  "source_transcript": "/Users/teakay/.gemini/antigravity/brain/cb23d1c3-b639-4be8-a44e-77d69de0132d/.system_generated/logs/transcript_full.jsonl",
+  "source_sha256": "60dadcc6d840e9006b3ce656dfd479cfe32ed260d6ac4336ed75bc5633fd7641",
+  "antigravity_report_created_at": "2026-12-19T05:04:17Z",
+  "project": "/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub",
+  "scope": "main source, not GitHub OAuth implementation worktree",
+  "reported_needs_fix": {
+    "high": 1,
+    "medium": 11
+  },
+  "reported_not_prioritized": 10,
+  "existing_separate_github_findings": 3,
+  "independent_runtime_reproduction_this_turn": false,
+  "production_source_changed": false
+}

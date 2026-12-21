@@ -1,0 +1,164 @@
+{
+  "rules": [
+    {
+      "path": ".gitignore",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "docs/privacy.md",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/Cargo.lock",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/Cargo.toml",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/commands.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/core/mod.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/core/models.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/lib.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/services/catalog_ready_tests.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/services/github_runtime.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/services/marketplace.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/services/mod.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/components/modals/MarketplaceModals.tsx",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/components/pages/MarketplacePage.tsx",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/components/pages/SettingsPage.tsx",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/services/tauri/catalogService.ts",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/services/tauri/stateBridge.ts",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/services/tauri/tauriBackend.ts",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/state/AppContext.tsx",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/types/models.ts",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "tests/catalog-refresh.test.tsx",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "tests/state-bridge.test.ts",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "services/github-oauth/README.md",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "services/github-oauth/worker.mjs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "services/github-oauth/worker.test.mjs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "services/github-oauth/wrangler.jsonc",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/resources/github-oauth.json",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/core/github_credentials.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src-tauri/src/services/github_auth.rs",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/components/pages/GitHubConnectionSettings.tsx",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "src/services/tauri/marketplaceConnection.ts",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    },
+    {
+      "path": "tests/marketplace-connection.test.ts",
+      "rule": "Review correctness, security, lifecycle and linked-data preservation against the accepted optional GitHub PKCE connection and Marketplace update/quota plan. Verify concrete reachable defects; preserve existing Library, Agent, backup and sync behavior.",
+      "merge_system_rule": true
+    }
+  ]
+}

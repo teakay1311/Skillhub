@@ -1,0 +1,206 @@
+[
+  {
+    "name": "ind-old-audit",
+    "command": [
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/repair-legacy",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-audit.json",
+      "--name",
+      "legacy-a=Approved A"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-old-apply",
+    "command": [
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/repair-legacy",
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-audit.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-receipt.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-after-old-apply",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-after-old-apply.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-corrupt-rollback",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-receipt.json"
+    ],
+    "exit": 1
+  },
+  {
+    "name": "ind-corrupt-no-change",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-corrupt-no-change.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-newer-before",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-newer-before.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-newer-rollback",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-receipt.json"
+    ],
+    "exit": 1
+  },
+  {
+    "name": "ind-newer-after",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-newer-after.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-legacy-rollback",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-receipt.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-legacy-restored",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/legacy-receipt/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-legacy-restored.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-old-combined",
+    "command": [
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/repair-legacy",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/combined/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-combined.json",
+      "--name",
+      "legacy-a=Approved A"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-reject-old-combined",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/combined/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-old-combined.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-rejected-receipt.json"
+    ],
+    "exit": 1
+  },
+  {
+    "name": "ind-new-combined",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/combined/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-new-combined.json",
+      "--name",
+      "legacy-a=Approved A"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-combined-apply",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/combined/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-new-combined.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-combined-receipt.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-combined-rollback",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/combined/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-combined-receipt.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "ind-combined-restored",
+    "command": [
+      "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data",
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-review-20261219/maintenance-probes/combined/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-review-20261219/ind-combined-restored.json"
+    ],
+    "exit": 0
+  }
+]

@@ -1,0 +1,38 @@
+{
+  "skills": {
+    "rows": 2,
+    "sha256": "3c14f84f22ac95f7fcce4f1e4d3cebeca4714febd847d3414a55e9d0acb1ec2c"
+  },
+  "groups": {
+    "rows": 1,
+    "sha256": "c33d82cfd637d4b369cd6b810340ba2ea37c0616fb7f474abe5e2c0a36f89d94"
+  },
+  "packages": {
+    "rows": 2,
+    "sha256": "d536762e81e6f472340c837171d45ad133f3cd098ecaa1e6fb244ec893934f69"
+  },
+  "physical_installations": {
+    "rows": 0,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "agent_consumers": {
+    "rows": 0,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "agents": {
+    "rows": 6,
+    "sha256": "d73ab835f4ef5c8528da70c91ee8c33095f2ded69f2b50633c6c0c45e0e3caef"
+  },
+  "catalog_repos": {
+    "rows": 4,
+    "sha256": "be2ac81e0ac18244848eddafe0893bb94038c0546d83b85ef94f2f58bf23a19e"
+  },
+  "catalog_entries": {
+    "rows": 0,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  },
+  "sync_stores": {
+    "rows": 0,
+    "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+  }
+}

@@ -84,14 +84,14 @@ pub fn canonicalize_best_effort(path: &Path) -> PathBuf {
     let mut cur = path.to_path_buf();
     let mut tail = Vec::new();
     while !cur.exists() {
-        if let Some(name) = cur.file_name() {
-            tail.push(name.to_os_string());
-        } else {
-            break;
+        // Preserve unresolved ParentDir rather than stopping early or guessing through a future symlink.
+        match cur.components().next_back() {
+            Some(Component::Normal(name)) => tail.push(name.to_os_string()),
+            Some(Component::ParentDir) => tail.push("..".into()),
+            Some(Component::CurDir) => tail.push(".".into()),
+            _ => break,
         }
-        if !cur.pop() {
-            break;
-        }
+        if !cur.pop() { break; }
     }
     let mut base = fs::canonicalize(&cur).unwrap_or(cur);
     for seg in tail.into_iter().rev() {
@@ -125,7 +125,32 @@ pub fn is_symlink_or_escapes_root(target: &Path, authorized_root: &Path) -> bool
     }
     let canon_root = canonicalize_best_effort(authorized_root);
     let canon_target = canonicalize_best_effort(target);
-    !canon_target.starts_with(&canon_root)
+    canon_target.components().any(|c| matches!(c, Component::ParentDir))
+        || !canon_target.starts_with(&canon_root)
+}
+
+#[cfg(test)]
+mod repair_path_tests {
+    use super::*;
+    #[test]
+    fn repair_ag05_unresolved_parent_is_denied_without_changing_existing_symlink_semantics() {
+        let dir=tempfile::tempdir().unwrap();
+        let root=dir.path().canonicalize().unwrap().join("authorized");fs::create_dir(&root).unwrap();
+        let outside=dir.path().join("outside");fs::create_dir(&outside).unwrap();
+        let unresolved=root.join("missing/../../outside/file");
+        assert!(is_symlink_or_escapes_root(&unresolved,&root));
+        assert!(canonicalize_best_effort(&unresolved).components().any(|c|matches!(c,Component::ParentDir)));
+        let db=crate::core::db::Database::open(&dir.path().join("library")).unwrap();
+        let conn=db.conn.lock().unwrap();
+        let context=crate::services::source_registry::projection_context(&conn,&[]).unwrap();
+        assert!(context.protects(&unresolved));
+        assert!(crate::services::source_registry::protection_reason_with_context(&conn,&unresolved,&context.namespace).unwrap().is_some());
+        assert!(!is_symlink_or_escapes_root(&root.join("new/file"),&root));
+        std::os::unix::fs::symlink(&outside,root.join("alias")).unwrap();
+        let path=root.join("alias/..");
+        assert_eq!(canonicalize_best_effort(&path),fs::canonicalize(path).unwrap());
+        assert!(is_symlink_or_escapes_root(&root.join("alias"),&root));
+    }
 }
 
 /// Ensures at least `required_bytes + DISK_HEADROOM_BYTES` (256 MiB) are available on target volume (§16.1).

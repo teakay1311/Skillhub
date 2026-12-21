@@ -1,0 +1,26 @@
+{
+  "source_files_checked": 350,
+  "changed_during_review": [],
+  "matches_implementation_final_manifest": true,
+  "latest_repair_files": [
+    "src-tauri/examples/repair_local_data.rs",
+    "src-tauri/src/services/fix_regressions.rs",
+    "src/components/modals/CoreModals.tsx",
+    "src/components/modals/ModalHost.tsx",
+    "src/components/pages/SkillEditorView.tsx",
+    "src/services/mock/libraryService.ts",
+    "src/services/tauri/tauriBackend.ts",
+    "src/state/AppContext.tsx",
+    "src/types/models.ts",
+    "tests/discard-lifecycle.test.tsx",
+    "tests/full-repairs.test.tsx"
+  ],
+  "legacy_source_differences_vs_frozen_pre_fix": [
+    "src-tauri/examples/repair_local_data.rs"
+  ],
+  "source_branch": "codex/github-connection-refresh",
+  "head": "18e2f1e69872782c64e7d5273247141184971b03",
+  "workspace_diff_sha256": "587deb43578844a342aa48039a9160942d7b34b4f7ad454924284326b6ecaf7a",
+  "temporary_diff_read_lines": 894,
+  "temporary_diff_removed_after_review": true
+}

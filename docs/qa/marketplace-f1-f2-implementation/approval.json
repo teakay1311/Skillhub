@@ -1,0 +1,7 @@
+{
+  "source": "User message in current chat",
+  "text": "Tôi duyệt kế hoạch và đề xuất phù hợp nhất, hãy triển khai kế hoạch",
+  "plan_page": "page_e452bb4189a4819196b30712633d3c27",
+  "approved_sequence": 3,
+  "scope": "F1/F2 implementation and focused checks; no release/merge/deploy"
+}

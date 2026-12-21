@@ -45,3 +45,9 @@ export function getVisibleSkills(s: AppState): SkillItem[] {
 export function isEditorDirty(s: AppState): boolean {
   return s.editor?.mode === 'edit' && s.editor.text !== getSkill(s, s.editor.id)?.md;
 }
+
+export function isEditorDiscardLocked(s: AppState): boolean {
+  const operation = s.editorDiscard;
+  return Boolean(operation && operation.root === s.library && operation.workspace === s.backendMeta?.workspaceUuid
+    && operation.id === s.editor?.id && operation.skillUuid === s.editor?.skillUuid);
+}

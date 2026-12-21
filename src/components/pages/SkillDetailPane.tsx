@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { useApp } from '../../state/AppContext';
 import { getRecords, getSkill } from '../../services/mock/libraryService';
 import { mpGet } from '../../services/mock/marketplaceService';
@@ -17,8 +17,11 @@ export const SkillDetailPane: React.FC = () => {
     exportSkills,
     notify,
     mpOpen,
+    getRawState,
   } = useApp();
 
+  const previewEpoch = useRef(0);
+  useEffect(() => { previewEpoch.current++; return () => { previewEpoch.current++; }; }, [s.detail,s.library,s.backendMeta?.workspaceUuid]);
   const v = getSkill(s, s.detail);
   if (!v) return null;
 
@@ -132,6 +135,9 @@ export const SkillDetailPane: React.FC = () => {
                 icon={relPath.endsWith('/') ? 'folder' : 'file'}
                 className="menurow"
                 onClick={() => {
+                  const epoch = ++previewEpoch.current;
+                  const owner = {root:s.library,workspace:s.backendMeta?.workspaceUuid,id:v.id,uuid:v.uuid};
+                  const current = () => { const st=getRawState(); return epoch===previewEpoch.current && st.library===owner.root && st.backendMeta?.workspaceUuid===owner.workspace && st.detail===owner.id && getSkill(st,st.detail)?.uuid===owner.uuid; };
                   if (relPath === 'SKILL.md') {
                     update((st) => {
                       st.editor = { id: v.id, mode: 'view', text: v.md };
@@ -140,6 +146,7 @@ export const SkillDetailPane: React.FC = () => {
                     void tauriBackend
                       .skillReadFilePreview(v.uuid, relPath)
                       .then((preview) => {
+                        if (!current()) return;
                         openModal('files', {
                           folder: relPath,
                           id: v.id,
@@ -150,6 +157,7 @@ export const SkillDetailPane: React.FC = () => {
                         });
                       })
                       .catch((err) => {
+                        if (!current()) return;
                         openModal('error', {
                           title: 'Không thể đọc tệp',
                           message: String(err?.message || err),

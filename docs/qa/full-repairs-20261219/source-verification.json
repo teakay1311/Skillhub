@@ -1,0 +1,16 @@
+{
+  "main_root": "/Users/teakay/Downloads/U\u031b\u0301NG DU\u0323NG + EXTENSIONS/Skill Hub",
+  "baseline_files": 722,
+  "changed_or_missing_main_files": [],
+  "repair_changed_files": 33,
+  "new_files": [
+    "src-tauri/examples/seed_repair_smoke.rs",
+    "src-tauri/src/services/review_auth_probes.rs",
+    "src-tauri/src/services/review_runtime_probes.rs",
+    "tests/full-repairs.test.tsx",
+    "tests/review-auth-invalidation.test.ts"
+  ],
+  "removed_files": [],
+  "preexisting_delta_snapshot_sha256": "455021dc9b19df01071cf6da1ef1396919abc4cef2f8eab1f9ce0f6240eb7991",
+  "main_source_unchanged": true
+}

@@ -1,0 +1,41 @@
+
+> skill-manager@0.1.6 tauri
+> tauri build --debug --bundles app --config docs/qa/full-repairs-20261219/native-qa-config.json
+
+        Info Looking up installed tauri packages to check mismatched versions...
+   Compiling objc2-exception-helper v0.1.1
+   Compiling objc2 v0.6.5
+   Compiling ring v0.17.14
+   Compiling libsqlite3-sys v0.30.1
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+   Compiling objc2-foundation v0.3.2
+   Compiling block2 v0.6.2
+   Compiling objc2-core-foundation v0.3.2
+   Compiling wry v0.58.2
+   Compiling dispatch2 v0.3.1
+   Compiling rustls v0.23.49
+   Compiling rustls-webpki v0.103.17
+   Compiling rusqlite v0.32.1
+   Compiling tokio-rustls v0.26.6
+   Compiling objc2-quartz-core v0.3.2
+   Compiling objc2-uniform-type-identifiers v0.3.2
+   Compiling hyper-rustls v0.27.10
+   Compiling reqwest v0.12.28
+   Compiling objc2-app-kit v0.3.2
+   Compiling objc2-web-kit v0.3.2
+   Compiling tao v0.38.0
+   Compiling window-vibrancy v0.8.1
+   Compiling muda v0.22.2
+   Compiling rfd v0.18.0
+   Compiling tauri-runtime v2.13.1
+   Compiling tauri-runtime-wry v2.14.0
+   Compiling tauri v2.13.1
+   Compiling tauri-plugin-fs v2.8.0
+   Compiling tauri-plugin-opener v2.7.3
+   Compiling tauri-plugin-dialog v2.9.0
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 26.27s
+       Built application at: /private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/skill-manager
+    Bundling Skillhub Repairs QA.app (/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app)
+    Finished 1 bundle at:
+        /private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app (82.58 MiB)
+

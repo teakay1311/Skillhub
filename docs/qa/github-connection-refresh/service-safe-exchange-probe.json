@@ -1,0 +1,7 @@
+{
+  "http_status": 502,
+  "error": "bad_verification_code",
+  "phase": null,
+  "request_used_fake_code": true,
+  "user_token_received": false
+}

@@ -1,0 +1,67 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/github-followup.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+ ❯ tests/github-followup.test.tsx (17 tests | 2 failed) 230ms
+   ✓ GH-01 remounting settings with native connecting preserves the cancel control 7ms
+   ✓ GH-04/08 coalesces hints and drops an old same-generation read 53ms
+   ✓ GH-03/08 a read failure retains confirmed status and does not retry itself 1ms
+   ✓ GH-02 command completion reconciles native reconnect instead of its stale payload 1ms
+   ✓ GH-02 command completion reconciles native connected instead of its stale payload 0ms
+   ✓ GH-02 command completion reconciles native anonymous instead of its stale payload 0ms
+   ✓ GH-03 cancel after remount handles acknowledgement/error=false without claiming unknown success 1ms
+   ✓ GH-03 cancel after remount handles acknowledgement/error=true without claiming unknown success 1ms
+   ✓ GH-07/08 canonical auth is applied before bridge derivations during a Library swap 1ms
+   ✓ GH-08 status-only refresh preserves discovery/cache and issues no catalog read 1ms
+   ✓ GH-01/07 provider intent and native start hint preserve Cancel across settings lifecycles 53ms
+   ✓ GH-04 a delayed event payload is a hint and cannot resurrect connecting with the same generation 51ms
+   ✓ GH-02 old provider completions cannot change a disposed provider or leave Cancel pending 51ms
+   ✓ GH-01 the disconnect title and control are distinct from login 1ms
+   × GH-06 cancel keeps the original login intent through finalization; first cancel fails=false 3ms
+     → expected "githubConnect" to be called 1 times, but got 0 times
+   × GH-06 cancel keeps the original login intent through finalization; first cancel fails=true 3ms
+     → expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Hủy đăng nhập'
+   ✓ R2 readback reconciles native reconnect without an event through the real provider 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/github-followup.test.tsx > GH-06 cancel keeps the original login intent through finalization; first cancel fails=false
+AssertionError: expected "githubConnect" to be called 1 times, but got 0 times
+ ❯ tests/github-followup.test.tsx:151:55
+    149|  await app.refreshGitHubStatus();await Promise.resolve();await Promise…
+    150|  expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('…
+    151|  await app.runGitHubAction('connect');expect(connect).toHaveBeenCalled…
+       |                                                       ^
+    152|  login.reject({code:'CANCELLED',message:'cancelled'});await first;awai…
+    153|  expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).not.toConta…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/github-followup.test.tsx > GH-06 cancel keeps the original login intent through finalization; first cancel fails=true
+AssertionError: expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Hủy đăng nhập'
+
+Expected: "Hủy đăng nhập"
+Received: "<h3>GitHub Marketplace</h3><div class="settingrow"><div class="grow"><strong>Kết nối GitHub tùy chọn</strong><div class="muted wrap">Chỉ tìm và tải repository công khai. Có thể tiếp tục dùng danh mục đã lưu khi không đăng nhập.</div></div><button type="button" class="" data-focus="Kết nối GitHub" aria-label="Kết nối GitHub" title="Kết nối GitHub">Kết nối GitHub</button></div>"
+
+ ❯ tests/github-followup.test.tsx:148:102
+    146|  if(fails)stop.mockRejectedValueOnce(new Error('cancel signal lost'));
+    147|  const first=app.runGitHubAction('connect');let cancel=app.runGitHubAc…
+    148|  if(fails){await cancel;rerenderProvider();expect(renderToStaticMarkup…
+       |                                                                                                      ^
+    149|  await app.refreshGitHubStatus();await Promise.resolve();await Promise…
+    150|  expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 15 passed (17)
+   Start at  20:38:22
+   Duration  667ms (transform 156ms, setup 0ms, collect 217ms, tests 230ms, environment 0ms, prepare 64ms)
+

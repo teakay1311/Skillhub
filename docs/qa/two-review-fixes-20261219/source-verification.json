@@ -1,0 +1,29 @@
+{
+  "implementation_root": "/private/tmp/skillhub-github-connection-refresh",
+  "branch": "codex/github-connection-refresh",
+  "source_before_files": 349,
+  "source_after_files": 350,
+  "final_source_manifest_mismatches": [],
+  "changed_files": [
+    "src-tauri/examples/repair_local_data.rs",
+    "src-tauri/src/services/fix_regressions.rs",
+    "src/components/modals/CoreModals.tsx",
+    "src/components/modals/ModalHost.tsx",
+    "src/components/pages/SkillEditorView.tsx",
+    "src/services/mock/libraryService.ts",
+    "src/services/tauri/tauriBackend.ts",
+    "src/state/AppContext.tsx",
+    "src/types/models.ts",
+    "tests/discard-lifecycle.test.tsx",
+    "tests/full-repairs.test.tsx"
+  ],
+  "main_baseline_files": 722,
+  "main_changed_or_missing": [],
+  "preexisting_delta_snapshot_sha256": "8e32c343ba5cb7d40fb76f31eb657778c69933da1e16f3dd3144ef5409e1b817",
+  "legacy_product_source_matches_snapshot_except_cfg_test_generator": [
+    "src-tauri/examples/repair_local_data.rs"
+  ],
+  "frozen_original_example_sha256": "ca25dfc99394928f213e07ca9ce58a2ed6f6fb81faa8e2e0af26a4f32cc22426",
+  "legacy_test_addition_patch": "legacy-generator.patch",
+  "code_committed_or_merged": false
+}

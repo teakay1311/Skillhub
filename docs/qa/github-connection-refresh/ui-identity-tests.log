@@ -1,0 +1,16 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/state-bridge.test.ts tests/catalog-refresh.test.tsx tests/marketplace-detail-race.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ✓ tests/catalog-refresh.test.tsx (11 tests) 15ms
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 21ms
+ ✓ tests/state-bridge.test.ts (28 tests) 29ms
+
+ Test Files  3 passed (3)
+      Tests  54 passed (54)
+   Start at  00:40:27
+   Duration  530ms (transform 349ms, setup 0ms, collect 733ms, tests 65ms, environment 0ms, prepare 144ms)
+

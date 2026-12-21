@@ -1,0 +1,16 @@
+{
+  "head_unchanged": true,
+  "unexpected_new_source_entries": [],
+  "changed_product_files": [
+    "src/components/pages/MarketplacePage.tsx",
+    "src/services/tauri/catalogService.ts",
+    "src/state/AppContext.tsx"
+  ],
+  "added_files": [
+    "tests/github-marketplace-lifecycle.test.tsx",
+    "tests/github-marketplace-ordering.test.tsx"
+  ],
+  "unchanged_before_files": 348,
+  "after_manifest_matches_current": true,
+  "rollback": "Apply only implementation.patch in reverse; preserve accumulated pre-existing worktree changes."
+}

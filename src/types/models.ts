@@ -126,6 +126,7 @@ export interface MarketplaceSkill {
 }
 
 export interface MarketplaceState {
+  networkError?: { code: string; message: string; retryAt?: number };
   discoveryActive?:boolean; discovery?:MarketplaceSkill[]; discoveryQuery?:string;
   discoverySessionId?:string; discoveryPage?:number; discoveryPaused?:boolean; discoveryHasNext?:boolean; discoveryMessage?:string;
 
@@ -452,6 +453,7 @@ export interface BackendRuntimeMeta {
 }
 
 export interface AppState {
+  githubConnection?: import('../services/tauri/tauriBackend').GitHubConnectionStatus;
   mp: MarketplaceState;
   cloud: CloudState;
   scan: ScanState;
@@ -472,6 +474,13 @@ export interface AppState {
   trash: SkillItem[];
   agent: string | null;
   editor: EditorState | null;
+  editorDiscard?: {
+    workspace?: string;
+    root: string;
+    id: number;
+    skillUuid?: string;
+    phase: 'pending' | 'unknown';
+  };
   lang: string;
   library: string;
   draft: ModalDraft;

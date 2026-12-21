@@ -1,0 +1,215 @@
+--- a/src/components/pages/MarketplacePage.tsx
++++ b/src/components/pages/MarketplacePage.tsx
+@@ -71,10 +71,10 @@
+     const future=m.repos.filter(r=>r.enabled).map(r=>Date.parse(r.nextRefreshAt||'')).filter(t=>Number.isFinite(t)&&t>Date.now());
+     if(!future.length)return;
+     let active = true;
+-    const workspace = s.backendMeta?.workspaceUuid, root = s.library, generation = s.githubConnection?.generation;
++    const workspace = s.backendMeta?.workspaceUuid, root = s.library, generation = s.githubConnection?.generation ?? 0;
+     const timer=window.setTimeout(()=>{
+       const current = getRawState();
+-      if(active && current.backendMeta?.workspaceUuid === workspace && current.library === root && current.githubConnection?.generation === generation) mpEnsureCatalog?.();
++      if(active && current.backendMeta?.workspaceUuid === workspace && current.library === root && (current.githubConnection?.generation ?? 0) === generation) mpEnsureCatalog?.();
+     },Math.min(2_147_000_000,Math.max(250,Math.min(...future)-Date.now()+50)));
+     return()=>{active=false;window.clearTimeout(timer);};
+   },[s.productionMode,s.backendMeta?.workspaceUuid,s.library,sourceSchedule,m.refreshing]);
+--- a/tests/github-marketplace-lifecycle.test.tsx
++++ b/tests/github-marketplace-lifecycle.test.tsx
+@@ -70,20 +70,27 @@
+   writeFileSync(`${process.env.SKILLHUB_F1_F2_QA}/linked-data-before-after.json`, JSON.stringify(linkedSnapshots, null, 2));
+ });
+ 
+-async function setup(initial = fixture(), mount = true) {
++async function setup(initial = fixture(), mount = true, bootstrapStatusError = false) {
+   let app!: AppActions, mounted = false, stopped = false, payload = initial, native = initial.github_connection!;
+   let handlers!: Parameters<typeof tauriBackend.subscribeEvents>[0];
+   const listeners = new Map<string, Set<() => void>>();
+   const timers = new Map<number, {callback: () => void; native: ReturnType<typeof setTimeout>}>();
+   const callbacks: Array<() => void> = []; let nextTimer = 1;
++  const timerEvents: Array<{id: number; scheduledAt: number; delay: number; firedAt?: number; cancelledAt?: number}> = [];
+   vi.stubGlobal('window', {__TAURI_INTERNALS__: {}, location: {search: ''},
+-    setTimeout: (callback: () => void, delay: number) => { const id = nextTimer++; callbacks.push(callback); const native = setTimeout(() => {timers.delete(id); callback();}, delay); timers.set(id, {callback, native}); return id; },
+-    clearTimeout: (id: number) => { const timer = timers.get(id); if (timer) clearTimeout(timer.native); timers.delete(id); },
++    setTimeout: (callback: () => void, delay: number) => {
++      const id = nextTimer++, event = {id, scheduledAt: Date.now(), delay, firedAt: undefined as number | undefined, cancelledAt: undefined as number | undefined};
++      timerEvents.push(event);
++      const dispatch = () => {event.firedAt = Date.now(); timers.delete(id); callback();};
++      callbacks.push(dispatch); const native = setTimeout(dispatch, delay); timers.set(id, {callback: dispatch, native}); return id;
++    },
++    clearTimeout: (id: number) => { const timer = timers.get(id); if (timer) {clearTimeout(timer.native); timerEvents.find(event => event.id === id)!.cancelledAt = Date.now();} timers.delete(id); },
+     addEventListener: (name: string, fn: () => void) => { if (!listeners.has(name)) listeners.set(name, new Set()); listeners.get(name)!.add(fn); },
+     removeEventListener: (name: string, fn: () => void) => listeners.get(name)?.delete(fn),
+   });
+   vi.stubGlobal('document', {getElementById: () => null, activeElement: null, addEventListener: () => {}, removeEventListener: () => {}});
+   const status = vi.spyOn(tauriBackend, 'githubConnectionStatus').mockImplementation(async () => native);
++  if (bootstrapStatusError) status.mockRejectedValueOnce(new Error('Temporary status IPC failure'));
+   const reads = vi.spyOn(tauriBackend, 'appReadState').mockImplementation(async (_sections, id) => ({request_id: id, dataset_generation: 1, workspace_uuid: payload.workspace_uuid, storage_root: payload.storage_root, data: payload}));
+   const network = vi.spyOn(tauriBackend, 'marketplaceRefreshIndex').mockResolvedValue([]);
+   vi.spyOn(tauriBackend, 'subscribeEvents').mockImplementation(async next => {handlers = next; return [];});
+@@ -116,8 +123,10 @@
+   return {
+     get app() {return app;}, get payload() {return payload;}, set payload(value: AppBootstrapDto) {payload = value;},
+     get native() {return native;}, set native(value: GitHubConnectionStatus) {native = value;},
+-    reads, status, network, flush, handlers, callbacks, timers, listeners,
++    reads, status, network, flush, handlers, callbacks, timers, listeners, timerEvents,
++    async dispatchTimer(id: number) {const timer = timers.get(id); expect(timer).toBeDefined(); clearTimeout(timer!.native); timer!.callback(); await flush();},
+     async mount() {mounted = true; await flush();}, stopPage, stop,
++    async renderPage() {hooks.units.marketplace.dirty = true; await flush();},
+     async online() {for (const fn of [...(listeners.get('online') ?? [])]) fn(); await flush();},
+     settings() {return renderToStaticMarkup(<GitHubConnectionSettings/>);},
+   };
+@@ -353,3 +362,154 @@
+   const mixed = h.app.refreshFromBackend(); await h.flush(); h.handlers.onLibraryChanged?.(); pending.resolve(h.native); await mixed; await h.flush(); check('mixed-queue');
+   h.stop(); check('unmount'); evidence('linked-data', {checkpoints: stages, skills: 1, customGroups: 1, packagesReferenced: 1, agents: 1, physicalInstallations: 1, consumerLinks: 1, drafts: 1, unchanged: true, realNativeData: false});
+ });
++
++// R1: unknown and anonymous/0 share the existing public catalog timer identity.
++const zero = (): GitHubConnectionStatus => ({configured: true, state: 'anonymous', generation: 0});
++function futureFixture(deadline = 10_000, status = zero()) {
++  const data = fixture(status);
++  data.catalog_repos[0].next_refresh_at = new Date(Date.now() + deadline).toISOString();
++  return data;
++}
++function counts(h: Awaited<ReturnType<typeof setup>>) {
++  return {N: h.network.mock.calls.length, S: h.status.mock.calls.length, R: h.reads.mock.calls.length};
++}
++function delta(h: Awaited<ReturnType<typeof setup>>, before: ReturnType<typeof counts>) {
++  const now = counts(h); return {N: now.N - before.N, S: now.S - before.S, R: now.R - before.R};
++}
++function stopped(h: Awaited<ReturnType<typeof setup>>) {
++  h.stop(); expect(h.timers.size).toBe(0); expect(h.listeners.get('online')?.size).toBe(0);
++  return {timers: h.timers.size, onlineListeners: h.listeners.get('online')?.size};
++}
++
++it('R1 probe Page: the original timer survives unknown to anonymous/0', async () => {
++  const h = await setup(futureFixture(), false);
++  h.app.getRawState().githubConnection = undefined; await h.mount();
++  const timer = [...h.timers.keys()]; expect(timer).toHaveLength(1);
++  h.app.getRawState().githubConnection = zero(); await h.renderPage();
++  expect([...h.timers.keys()]).toEqual(timer); expect(h.network).not.toHaveBeenCalled();
++  const before = counts(h); await vi.advanceTimersByTimeAsync(10_050); await h.flush();
++  expect(delta(h, before)).toEqual({N: 1, S: 0, R: 1});
++  evidence('R1-probe-page', {before: 'unknown', after: 'anonymous/0', timerRetained: true, callback: delta(h, before), cleanup: stopped(h)});
++});
++
++it('R1 probe Provider: bootstrap IPC failure then background anonymous/0 preserves the deadline', async () => {
++  const h = await setup(futureFixture(), true, true);
++  expect(h.app.getRawState().githubConnection).toBeUndefined(); expect(h.status).toHaveBeenCalledTimes(1);
++  expect(h.app.githubActivity.message).toContain('Temporary status IPC failure');
++  const timer = [...h.timers.keys()]; expect(timer).toHaveLength(1);
++  h.handlers.onGitHubChanged?.(zero()); await h.flush();
++  expect(h.app.getRawState().githubConnection).toEqual(zero()); expect(h.status).toHaveBeenCalledTimes(2);
++  expect([...h.timers.keys()]).toEqual(timer); expect(h.network).not.toHaveBeenCalled();
++  const recovery = counts(h); await vi.advanceTimersByTimeAsync(10_050); await h.flush();
++  expect(delta(h, recovery)).toEqual({N: 1, S: 0, R: 1});
++  evidence('R1-probe-provider', {recovery, callback: delta(h, recovery), timerRetained: true, cleanup: stopped(h)});
++});
++
++it.each([
++  ['R1-T1', 10_000, 5_000, 10_050],
++  ['R1-T2', 10_000, 10_025, 10_050],
++  ['R1-T3', 10_000, 10_049, 10_050],
++  ['R1-T4', 10_000, 10_200, 10_200],
++  ['R1-T6', 100, 150, 250],
++] as const)('%s keeps the original unknown/0 timer through recovery at %i/%i/%i ms', async (id, T, acceptedAt, dispatchedAt) => {
++  const t0 = Date.now(), D = Math.max(250, T + 50), h = await setup(futureFixture(T), true, true);
++  const original = [...h.timers.keys()]; expect(original).toHaveLength(1);
++  expect(h.timerEvents[0].delay).toBe(D); expect(h.app.getRawState().githubConnection).toBeUndefined();
++  const before = linked(h.app); linkedSnapshots.push({stage: `${id}-unknown`, data: before});
++  const check = (stage: string) => {const data = linked(h.app); expect(data).toEqual(before); linkedSnapshots.push({stage: `${id}-${stage}`, data});};
++  if (id === 'R1-T4') vi.setSystemTime(t0 + acceptedAt);
++  else await vi.advanceTimersByTimeAsync(acceptedAt);
++  h.handlers.onGitHubChanged?.(zero()); await h.flush();
++  expect(Date.now() - t0).toBe(acceptedAt); expect(h.app.getRawState().githubConnection).toEqual(zero());
++  expect(h.app.githubActivity.message).toBe(''); expect(h.network).not.toHaveBeenCalled(); check('accepted');
++  expect([...h.timers.keys()]).toEqual(original); expect(h.timerEvents).toHaveLength(1);
++  const recovery = counts(h); expect(recovery.S).toBe(2);
++  if (id === 'R1-T4') await h.dispatchTimer(original[0]);
++  else {
++    await vi.advanceTimersByTimeAsync(D - acceptedAt - 1); await h.flush(); expect(h.network).not.toHaveBeenCalled();
++    await vi.advanceTimersByTimeAsync(1); await h.flush();
++  }
++  expect(h.timerEvents[0].firedAt! - t0).toBe(dispatchedAt);
++  expect(delta(h, recovery)).toEqual({N: 1, S: 0, R: 1}); expect(h.network.mock.calls[0][1]).toBe('auto'); check('callback');
++  await vi.advanceTimersByTimeAsync(500); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  const cleanup = stopped(h); check('cleanup');
++  evidence(id, {t0: 0, T, D, acceptedAt, callbackAt: h.timerEvents[0].firedAt! - t0, generationBefore: 'unknown', generationAfter: 0, workspace: h.app.getRawState().backendMeta?.workspaceUuid, root: h.app.getRawState().library, recovery, callback: delta(h, recovery), timerRetained: true, linkedUnchanged: true, cleanup});
++});
++
++it('R1-T5 recovery after the settled deadline job does not run a catch-up refresh', async () => {
++  const t0 = Date.now(), h = await setup(futureFixture(), true, true);
++  // The catalog readback must not itself accept the recovery before this case's D+1 event.
++  h.status.mockRejectedValueOnce(new Error('Still unavailable at deadline'));
++  await vi.advanceTimersByTimeAsync(10_050); await h.flush();
++  expect(h.network).toHaveBeenCalledTimes(1); expect(h.app.getRawState().mp.refreshing).toBe(false);
++  expect(h.app.getRawState().githubConnection).toBeUndefined(); expect(h.app.githubActivity.message).toContain('Still unavailable at deadline');
++  const before = counts(h); await vi.advanceTimersByTimeAsync(1); h.handlers.onGitHubChanged?.(zero()); await h.flush();
++  expect(h.app.getRawState().githubConnection).toEqual(zero()); expect(h.network).toHaveBeenCalledTimes(1);
++  expect(delta(h, before)).toEqual({N: 0, S: 1, R: 1});
++  evidence('R1-T5', {t0: 0, T: 10_000, D: 10_050, acceptedAt: Date.now() - t0, callbackAt: h.timerEvents[0].firedAt! - t0, afterRecovery: delta(h, before), totalN: 1, cleanup: stopped(h)});
++});
++
++it.each([
++  ['unknown-to-1', undefined, 1], ['0-to-1', 0, 1], ['1-to-2', 1, 2],
++] as const)('R1 generation fence %s cancels old callbacks and keeps the new owner usable', async (id, previous, next) => {
++  const h = await setup(futureFixture(10_000, auth('anonymous', previous ?? 0)), true, previous === undefined);
++  expect(h.app.getRawState().githubConnection?.generation).toBe(previous);
++  const oldTimer = [...h.timers.keys()][0], stale = h.callbacks.at(-1)!, oldOnline = [...h.listeners.get('online')!][0];
++  await vi.advanceTimersByTimeAsync(5_000);
++  h.native = auth('connected', next); h.payload = {...h.payload, github_connection: h.native};
++  h.handlers.onGitHubChanged?.(h.native); await h.flush();
++  expect(h.timers.has(oldTimer)).toBe(false); expect(h.timerEvents[0].cancelledAt).toBeDefined();
++  const before = counts(h); stale(); await h.flush(); expect(delta(h, before)).toEqual({N: 0, S: 0, R: 0});
++  expect(h.listeners.get('online')?.has(oldOnline)).toBe(true); // Online is not an auth trigger.
++  await vi.advanceTimersByTimeAsync(5_050); await h.flush(); expect(delta(h, before)).toEqual({N: 1, S: 0, R: 1});
++  evidence(`R1-${id}`, {oldGeneration: previous ?? 'unknown', newGeneration: next, oldCallback: {N: 0, S: 0, R: 0}, newCallback: delta(h, before), cleanup: stopped(h)});
++});
++
++it.each(['root', 'workspace', 'remount'] as const)('R1 %s cleanup fences the old owner while the current timer works', async change => {
++  const h = await setup(futureFixture()), oldTimer = [...h.timers.keys()][0], stale = h.callbacks.at(-1)!, online = [...h.listeners.get('online')!][0];
++  await vi.advanceTimersByTimeAsync(5_000);
++  if (change === 'remount') {
++    h.stopPage(); expect(h.timers.size).toBe(0); expect(h.listeners.get('online')?.size).toBe(0);
++    await h.mount();
++  } else {
++    const state = h.app.getRawState();
++    if (change === 'root') state.library = '/qa/r1-other-root';
++    else state.backendMeta = {...state.backendMeta!, workspaceUuid: 'r1-other-workspace'};
++    await h.renderPage();
++  }
++  expect(h.timers.has(oldTimer)).toBe(false); expect(h.listeners.get('online')?.has(online)).toBe(false);
++  // Accept the new owner's full snapshot before measuring its timer's readback.
++  const state = h.app.getRawState(); h.payload = {...h.payload, storage_root: state.library, workspace_uuid: state.backendMeta!.workspaceUuid};
++  if (change !== 'remount') {await h.app.refreshFromBackend(); await h.flush();}
++  const before = counts(h); stale(); online(); await h.flush(); expect(delta(h, before)).toEqual({N: 0, S: 0, R: 0});
++  await vi.advanceTimersByTimeAsync(5_050); await h.flush(); expect(delta(h, before)).toEqual({N: 1, S: 0, R: 1});
++  evidence(`R1-owner-${change}`, {oldTimerActive: false, oldListenerActive: false, oldCallbacks: {N: 0, S: 0, R: 0}, currentCallback: delta(h, before), cleanup: stopped(h)});
++});
++
++it.each(['disabled', 'future', 'quota', 'throttle'] as const)('R1 preserved callback respects the current %s frontend gate', async gate => {
++  const h = await setup(futureFixture(), true, true);
++  h.handlers.onGitHubChanged?.(zero()); await h.flush();
++  if (gate === 'throttle') {
++    // Seed the same owner's attempt within five minutes, without the rateExpired exception.
++    h.app.mpRefresh(); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  }
++  // Manual refresh also owns a toast timer; dispatch the catalog deadline specifically.
++  const timer = [...h.timerEvents].reverse().find(event => event.delay === 10_050 && h.timers.has(event.id))!.id;
++  const state = h.app.getRawState();
++  if (gate === 'disabled') state.mp.repos[0].enabled = false;
++  if (gate === 'future' || gate === 'quota') state.mp.repos[0].nextRefreshAt = new Date(Date.now() + 60_000).toISOString();
++  if (gate === 'quota') state.mp.repos[0].lastErrorCode = 'RATE_LIMITED';
++  vi.setSystemTime(Date.now() + 10_050);
++  const before = counts(h); await h.dispatchTimer(timer); expect(delta(h, before)).toEqual({N: 0, S: 0, R: 0});
++  evidence(`R1-gate-${gate}`, {gate, needsLiveIndex: state.mp.repos[0].needsLiveIndex, enabled: state.mp.repos[0].enabled, nextRefreshAt: state.mp.repos[0].nextRefreshAt, lastErrorCode: state.mp.repos[0].lastErrorCode, now: Date.now(), seededAttempt: gate === 'throttle', callback: delta(h, before), cleanup: stopped(h)});
++});
++
++it('R1 timer, online and auto triggers share one pending job after anonymous/0 recovery', async () => {
++  const h = await setup(futureFixture(), true, true); h.handlers.onGitHubChanged?.(zero()); await h.flush();
++  const pending = deferred<any>(); h.network.mockReturnValueOnce(pending.promise);
++  await vi.advanceTimersByTimeAsync(10_050); await h.flush(); expect(h.network).toHaveBeenCalledTimes(1);
++  const before = counts(h); await h.online(); h.app.mpEnsureCatalog(); await h.flush();
++  expect(delta(h, before)).toEqual({N: 0, S: 0, R: 0});
++  pending.resolve([]); await h.flush(); expect(delta(h, before)).toEqual({N: 0, S: 0, R: 1});
++  evidence('R1-single-flight', {totalN: 1, extraTriggerN: 0, completion: delta(h, before), cleanup: stopped(h)});
++});

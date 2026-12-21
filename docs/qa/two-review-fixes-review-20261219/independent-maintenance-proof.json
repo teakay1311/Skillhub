@@ -1,0 +1,11 @@
+{
+  "old_binary_receipt_compatible": true,
+  "bad_snapshot_and_newer_data_rejected_without_mutation": true,
+  "combined_revision_3_to_5_rollback_exact": true,
+  "old_combined_plan_rejected_before_write": true,
+  "CAS_package_identity_and_links_preserved": true,
+  "binary_sha256": {
+    "/private/tmp/skillhub-two-fixes-implementation-20261219/repair-legacy": "7c2bdd0221d790bda1da5b15e9cc64fa9da56e992165430bcc6a248989ce00d3",
+    "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data": "ad0e2f96bea15cedd7c9838ce802911145f17e9e7cebd3735b3d30ac867d3ec5"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "mode": "delegation",
+  "selection_mode": "workspace",
+  "repository": "/private/tmp/skillhub-github-connection-refresh",
+  "total_files": 43,
+  "reviewed_files": 43,
+  "skipped_files": 0,
+  "coverage_rate": 100.0,
+  "detected_files": 135,
+  "excluded_files": 92,
+  "excluded_reasons": {
+    "unsupported_ext": 3,
+    "default_path": 6,
+    "user_exclude": 82,
+    "binary": 1
+  },
+  "skipped": [],
+  "note": "100% of scoped OCR reviewable entries, not 100% of all detected files. docs/qa/** explicitly excluded as generated/historical artifacts; OCR default test/unsupported exclusions retained."
+}

@@ -1,0 +1,152 @@
+[
+  {
+    "id": "AG-01",
+    "status": "implemented",
+    "change": "Marketplace replace và scanner replace cập nhật `skills.slug` cùng package/source/revision/FTS; giữ UUID, override, group và bản cài Agent. Bổ sung sửa slug vào công cụ bảo trì có plan/backup/rollback, không tự chạy.",
+    "evidence_or_basis": "`repair_ag01_replace_renamed_package_preserves_identity_and_backup_restore`, `repair_ag01_scanner_rename_keeps_uuid_and_updates_slug_for_backup`; maintenance `repair_ag01_slug_plan_is_verified_atomic_and_reversible_without_touching_package`."
+  },
+  {
+    "id": "AG-02",
+    "status": "implemented",
+    "change": "`marketplace::download_checked` kiểm tra nhóm còn active ngay trong transaction insert. Nhóm đã xóa trả validation, không tạo Skill mồ côi. Replace giữ nhóm hiện hữu.",
+    "evidence_or_basis": "`repair_ag02_deleted_group_is_validation_and_does_not_publish`; nguồn cũ đỏ trong `baseline-red.log`, nguồn mới xanh trong `backend-final.log`."
+  },
+  {
+    "id": "AG-03",
+    "status": "implemented",
+    "change": "Replace do trùng slug cũng tạo backup đã xác minh. Pin UUID/hash/revision trước backup, đối chiếu lại trước commit để không ghi nhầm đích khi dữ liệu đổi.",
+    "evidence_or_basis": "`repair_ag03_slug_collision_replace_has_verified_backup`; test backup/restore và các regression backup hiện có cùng qua."
+  },
+  {
+    "id": "AG-04",
+    "status": "implemented",
+    "change": "Watcher gom event có giới hạn, worker đợi dataset read guard; ghi rescan epoch trước phát callback. Sau swap chỉ yêu cầu rescan không kèm đường dẫn root cũ. Không chặn notify callback chờ dataset.",
+    "evidence_or_basis": "`repair_ag04_event_waits_for_dataset_and_never_publishes_old_paths_after_swap`; `backend-final.log`."
+  },
+  {
+    "id": "AG-05",
+    "status": "implemented",
+    "change": "`canonicalize_best_effort` giữ `..` chưa thể phân giải; containment và source policy từ chối đường dẫn chưa xác minh. Guard registry đặt tại hàm dùng chung, phủ cả projection/contextual caller. Đường dẫn có thật vẫn dùng canonical semantics của filesystem.",
+    "evidence_or_basis": "`repair_ag05_unresolved_parent_is_denied_without_changing_existing_symlink_semantics`; nguồn cũ đỏ thật trong `path-baseline-red.log`; `path-shared-final.log` và bộ backend cuối xanh."
+  },
+  {
+    "id": "AG-06",
+    "status": "implemented",
+    "change": "`sync_restore_conflict_backup` kiểm tra CAS/hash/validation/sensitive trước restore; package metadata, Skill, override và FTS trong một transaction. Giữ UUID mới của restore và group fallback hiện có.",
+    "evidence_or_basis": "`repair_ag06_conflict_restore_rebuilds_missing_package_metadata_and_rolls_back_partial_sql`; tiêm lỗi SQL kiểm tra không để bản ghi nửa vời."
+  },
+  {
+    "id": "GH-R1",
+    "status": "implemented",
+    "change": "Rotation sở hữu task riêng, sống tiếp khi caller dataset bị hủy; mutex hiện có serialize/recheck. Không dùng lại refresh cũ sau kết quả mơ hồ; generation chặn lưu phiên sau logout.",
+    "evidence_or_basis": "`cancelled_rotation_must_not_retry_old_refresh`: server giả nhận đúng một refresh; caller mới dùng kết quả đã rotate. Probe chạy subprocess riêng."
+  },
+  {
+    "id": "GH-R2",
+    "status": "implemented",
+    "change": "Giữ `GITHUB_RECONNECT` qua refresh catalogue; phát event trạng thái sau invalidation; readback UI khi CANCELLED cùng workspace; UI bỏ status generation cũ.",
+    "evidence_or_basis": "`revoked_session_must_surface_reconnect_not_silent_cancel`, `tests/review-auth-invalidation.test.ts`, các test connection/catalogue hiện có."
+  },
+  {
+    "id": "GH-R3",
+    "status": "implemented",
+    "change": "Kiểm lại auth lease sau khi chờ toàn bộ semaphore, sát bước dispatch và mỗi retry. Không chuyển auth probe vào trong permit để tránh deadlock refresh.",
+    "evidence_or_basis": "`queued_request_must_not_send_after_disconnect`: server giả không nhận request đang xếp hàng sau ngắt phiên; không gửi bearer cũ."
+  },
+  {
+    "id": "AG-07",
+    "status": "implemented",
+    "change": "Reset Marketplace thoát Discovery rỗng và xóa query/session/progress/selection; giữ catalogue đã lưu và Library.",
+    "evidence_or_basis": "`AG07 reset exits empty discovery and keeps the cached catalog and Library`."
+  },
+  {
+    "id": "AG-08",
+    "status": "implemented",
+    "change": "Modal Agent edit chỉ khóa đổi Global root khi có bản cài managed/adopted Global; Project/unmanaged không bị chặn nhầm. Backend vẫn kiểm tra quyền và trạng thái mới nhất.",
+    "evidence_or_basis": "`AG08 Global root edit permits Project/unmanaged but blocks managed Global`; các regression Agent/project/backend hiện có."
+  },
+  {
+    "id": "AG-09",
+    "status": "implemented",
+    "change": "Escape/Cmd+K dùng state hiện thời; discard lưu owner workspace/root/Skill/nội dung khi xin xác nhận. Callback cũ không đóng editor mới sau readback/swap.",
+    "evidence_or_basis": "`AG09/10 a readback replacing AppState preserves the same discard owner, not a newer editor`; test shortcut/editor hiện có và đối chiếu caller trong AppContext."
+  },
+  {
+    "id": "AG-10",
+    "status": "implemented",
+    "change": "Chờ native discard thành công mới xóa editor và điều hướng; thất bại giữ draft/recovery, thông báo và cho retry; chặn double-submit. IPC kiểm workspace dưới dataset guard. Bỏ native discard gọi trùng ở SkillEditorView.",
+    "evidence_or_basis": "`AG10 failed discard retains editor and recovery ownership; retry advances only once`; kiểm tra reject/retry và owner trong deferred IPC. Native nhập dirty text không kiểm chứng được, xem mục 5."
+  },
+  {
+    "id": "AG-11",
+    "status": "implemented",
+    "change": "Wizard cloud kiểm tra owner/token/workspace sau readback; completion cũ không mở lại `cloudFirst` hoặc sửa busy của lượt mới. Đóng wizard không tự hủy kết nối đã commit.",
+    "evidence_or_basis": "`AG11 closing connect during readback does not reopen cloudFirst`; source giữ metadata connection hiện có. Không kết nối iCloud thật trong đợt này."
+  },
+  {
+    "id": "AG-12",
+    "status": "implemented",
+    "change": "`runBackend` chống trùng theo action/resource ở Settings, repo, Trash và backup. Các dòng độc lập chạy được; cùng resource báo đang xử lý; completion/error muộn không đóng modal mới. Giữ backend dataset/publication lock.",
+    "evidence_or_basis": "3 test `AG12`: independent rows/duplicate resource, late failure, và independent row không mở khóa modal đang chạy."
+  },
+  {
+    "id": "LOW-01",
+    "status": "implemented",
+    "change": "Đã sửa",
+    "evidence_or_basis": "Import inspect lấy snapshot active/trash một lần, truyền cho các classifier; giữ kiểm tra freshness lúc commit. Bỏ truy vấn lặp theo từng candidate, không tuyên bố số đo tăng tốc chưa benchmark. Regression import đầy đủ qua."
+  },
+  {
+    "id": "LOW-02",
+    "status": "implemented",
+    "change": "Đã sửa",
+    "evidence_or_basis": "Đọc standalone Markdown có giới hạn 1 MiB + 1 byte; quá cỡ tạo candidate invalid mà không staging cả body. `repair_low02_oversized_standalone_is_invalid_without_staging_its_body` qua."
+  },
+  {
+    "id": "LOW-03",
+    "status": "no_product_change_after_triage",
+    "change": "Không thay đổi",
+    "evidence_or_basis": "Dataset guard qua download hiện bảo vệ publication và cancellation; đơn giản bỏ guard có thể làm hỏng dữ liệu. Migration bận là hành vi khóa hiện có. Chưa có bằng chứng cần đổi contract; không claim đã đo latency thực tế. Network vẫn có timeout."
+  },
+  {
+    "id": "LOW-04",
+    "status": "implemented",
+    "change": "Đã sửa",
+    "evidence_or_basis": "Kiểm tra overlap sync store bằng filesystem dev/inode ở ancestor, phủ alias khác hoa/thường và child chưa tồn tại. Không lowercase toàn hệ thống. `repair_low04_case_alias_and_missing_child_cannot_overlap_active_sync_store` qua."
+  },
+  {
+    "id": "LOW-05",
+    "status": "implemented",
+    "change": "Đã sửa fixture",
+    "evidence_or_basis": "Fixture n3 dùng lại retry_storage_busy chỉ trong test cho migration thành công; không đổi retry production. Test n3 và bộ backend cuối qua."
+  },
+  {
+    "id": "LOW-06",
+    "status": "implemented",
+    "change": "Đã sửa",
+    "evidence_or_basis": "Agent discovery báo lỗi qua notification hiện có, không catch im lặng. Test `LOW06 reports discovery failure using the existing notification flow` qua."
+  },
+  {
+    "id": "LOW-07",
+    "status": "implemented",
+    "change": "Đã sửa",
+    "evidence_or_basis": "Preview file kiểm request epoch + workspace/root/Skill khi success/error; bỏ response cũ khi đổi Skill. Test `LOW07 ignores an old file preview after selecting a different skill` qua."
+  },
+  {
+    "id": "LOW-08",
+    "status": "implemented",
+    "change": "Đã sửa",
+    "evidence_or_basis": "UI coi `NOASSERTION` cần review giống backend; giữ confirmation/risk gate. Test `LOW08 NOASSERTION preserves the update review gate in the UI` qua."
+  },
+  {
+    "id": "LOW-09",
+    "status": "no_product_change_after_triage",
+    "change": "Không cần sửa logic",
+    "evidence_or_basis": "Banner cũ không ngăn gửi lại form đã sửa; test `LOW09 validation text does not block resubmitting corrected existing form data` xác nhận. Giữ validation lúc submit hiện có, không thêm UX ngoài phạm vi."
+  },
+  {
+    "id": "LOW-10",
+    "status": "no_product_change_after_triage",
+    "change": "Chưa có lỗi tái hiện cần sửa",
+    "evidence_or_basis": "Sidebar có hành vi overlay ở viewport hẹp và dock/collapse ở viewport rộng theo breakpoint849. Source/parity không chứng minh thao tác thiết yếu bị mất; không redesign. Không tuyên bố đã thử mọi kích thước màn hình."
+  }
+]

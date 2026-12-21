@@ -1,0 +1,476 @@
+{
+  "approval": "Tôi duyệt kế hoạch và đề xuất phù hợp nhất, hãy triển khai kế hoạch",
+  "plan": {
+    "metadata": {
+      "page_id": "page_a93969c4bd5c81918a2487cab1220659",
+      "layout": "document",
+      "namespace": "plans",
+      "namespace_properties_schema_version": 1,
+      "namespace_properties_revision": 1,
+      "namespace_properties": {
+        "status": "draft"
+      },
+      "symbol": null,
+      "title": "Sửa R1 timer Marketplace khi khôi phục GitHub",
+      "preview": "Khôi phục lượt tự cập nhật Marketplace đến hạn khi trạng thái GitHub chuyển từ chưa xác nhận sang anonymous generation 0. Chỉ xử lý R1 mới của vòng review F1/F2; bảo toàn các bản sửa trước và dữ liệu liên kết. Đây là kế hoạch đề xuất, chưa ",
+      "creator_account_user_id": "user-euZUyzV21EuTFAlZyfab47kw__62b36511-9059-4af4-a767-5b8baa20fa0a",
+      "owner_workspace_id": "62b36511-9059-4af4-a767-5b8baa20fa0a",
+      "parent": {
+        "page_id": "page_6b13e673849c819193054e1b3cb160df",
+        "title": "My Plans"
+      },
+      "drive_scope": "space",
+      "drive_space_id": "page_space_27dad146f80c8191834c75774a6497b4",
+      "library_container_id": "fde3_cGFnZV9hOTM5NjljNGJkNWM4MTkxOGEyNDg3Y2FiMTIyMDY1OQ_8118d70088b0819183c230cba1cf9949",
+      "file_upload_page_id": "page_a93969c4bd5c81918a2487cab1220659",
+      "position": 1390526581543936,
+      "created_at": "2026-12-21T03:31:26.742753Z",
+      "updated_at": "2026-12-21T03:37:15.957293Z",
+      "deleted_at": null,
+      "current_sequence": 3,
+      "projection_through_sequence": 3,
+      "access": {
+        "can_read": true,
+        "can_comment": true,
+        "can_write": true,
+        "can_share": true,
+        "can_delete": true,
+        "sources": [
+          "library"
+        ]
+      },
+      "url": "https://chatgpt.com/space/page_a93969c4bd5c81918a2487cab1220659"
+    },
+    "content": {
+      "schema_version": 2,
+      "symbol": null,
+      "title": "Sửa R1 timer Marketplace khi khôi phục GitHub",
+      "title_hash": "e2a4d0e4289470126761c65453400e31d83386feab8601e3175a65d705b4e435",
+      "blocks": [
+        {
+          "id": "ef7fea7b-e4ff-44e3-95ec-34eb71af5804",
+          "kind": "markdown",
+          "markdown": "Khôi phục lượt tự cập nhật Marketplace đến hạn khi trạng thái GitHub chuyển từ chưa xác nhận sang anonymous generation 0. Chỉ xử lý R1 mới của vòng review F1/F2; bảo toàn các bản sửa trước và dữ liệu liên kết. Đây là kế hoạch đề xuất, chưa sửa code hoặc chạy thêm test.",
+          "hash": "eecdc666cb5355f6cb3403a202527b070ac352d6135a84fba1f475bd59045e85",
+          "metadata": {}
+        },
+        {
+          "id": "3a919d5e-fe94-4221-bb87-e3843b7f606d",
+          "kind": "markdown",
+          "markdown": "# 1. Căn cứ và phạm vi",
+          "hash": "6d9147dd59b785465ef7e3cd2d1e17b5c78aac004cd379f22a7e70a5c26c321b",
+          "metadata": {}
+        },
+        {
+          "id": "53b91f46-07d0-42e0-aba3-05034533c27b",
+          "kind": "markdown",
+          "markdown": "R1 mức Medium nằm ở `src/components/pages/MarketplacePage.tsx:55,74–80`. Chứng cứ ở `docs/qa/marketplace-f1-f2-review/`: hai probe độc lập cùng source đạt 2/2 trên bản trước F1/F2, thất bại 2/2 trên bản hiện tại. Mong đợi 1 lệnh refresh tại deadline nhưng thực tế 0; probe tích hợp đã đi qua AppProvider/bootstrap lỗi status/background event thật với IPC được mock.",
+          "hash": "5aa43d59f6958dea9f7935ea23f171c727378b57f8f077172d08d808348fafbe",
+          "metadata": {}
+        },
+        {
+          "id": "c73de300-6160-4ff2-ac17-9eb6089a3f14",
+          "kind": "markdown",
+          "markdown": "Nguồn cần triển khai sau khi duyệt: `/private/tmp/skillhub-github-connection-refresh`, nhánh `codex/github-connection-refresh`, HEAD nền `18e2f1e69872782c64e7d5273247141184971b03`. Khi lập kế hoạch, 353/353 file còn khớp manifest cuối lượt review. Trước khi sửa cần ghim lại manifest/delta để giữ các thay đổi cũ chưa commit.",
+          "hash": "1f8a603573b95e23fcf4338524c00365473053616171a79f87f2d0eb90362133",
+          "metadata": {}
+        },
+        {
+          "id": "1e8009c3-2278-44cb-8693-f1fed4226ca3",
+          "kind": "markdown",
+          "markdown": "Giữ bốn nguồn, kết nối GitHub tùy chọn, tìm kiếm/khám phá, cache, cập nhật thủ công/online/timer, download, Library/nhóm, Agent, editor và sync. Không thêm tính năng, dependency, native command/DTO, schema hoặc migration; không đổi Keychain/Worker. Không build DMG, commit, merge, push hoặc deploy trong đợt sửa này.",
+          "hash": "93b833c76eb051a692991e035ca70e3fb7a7aa852b7b491364878f21dd3ad1fb",
+          "metadata": {}
+        },
+        {
+          "id": "129cfd31-c73c-4422-9759-2931433583b7",
+          "kind": "markdown",
+          "markdown": "Kết quả 184/184 frontend test và build của vòng review trước là nền đối chiếu, không phải kết quả của bản sửa sắp tới. Review chỉ chứng minh lệnh IPC, không đo HTTP GitHub, độ ổn định mạng hoặc mọi chức năng trên máy thật.",
+          "hash": "339b1be982beff42a3bdc47390f4edf292b1f7278518e3748d6aefc23563e18b",
+          "metadata": {}
+        },
+        {
+          "id": "26005e65-7a23-4bb6-aee6-064593e3a4bf",
+          "kind": "markdown",
+          "markdown": "# 2. Nguyên nhân và phương án nhỏ nhất",
+          "hash": "c6bb15cc42c015b390f4faa4e4d3e1e805763019d552986318c706167ba96b89",
+          "metadata": {}
+        },
+        {
+          "id": "21fce86a-9d9e-4bd6-af4a-2e9cebaf4656",
+          "kind": "markdown",
+          "markdown": "`sourceSchedule` đã dùng `generation ?? 0` và catalogService cũng dùng cách biểu diễn này cho public catalog job. Tuy nhiên, timer capture generation raw là undefined và callback lại so raw generation. Vì vậy unknown và 0 không làm dependency đổi, nhưng callback coi chúng khác nhau và bỏ qua cập nhật.",
+          "hash": "92094a73033531282c44ed61add3f9b39f7de0b74a67cf5b7851017659967ab8",
+          "metadata": {}
+        },
+        {
+          "id": "0de37d95-7a56-4b36-82cd-c9ad53ae5049",
+          "kind": "markdown",
+          "markdown": "| Thời điểm | Hiện tại | Sau điều chỉnh đề xuất |\n|---|---|---|\n| Timer được hẹn, auth chưa xác nhận | Chữ ký lịch là 0, capture là undefined | Chữ ký và định danh timer đều là 0; canonical vẫn undefined |\n| Background status xác nhận anonymous/0; repo/deadline giữ nguyên | Effect không chạy lại; capture vẫn undefined | Giữ timer đã hẹn; định danh timer vẫn khớp |\n| Timer hợp lệ đến lượt chạy | 0 !== undefined nên bỏ qua | So cùng cách biểu diễn; đi qua scheduler hiện có đúng 1 lần nếu đủ điều kiện |",
+          "hash": "ce42417fd5759f02ce34791094794fa8333de8afd71f90f5968680cb6b0a5f8e",
+          "metadata": {
+            "layout": "normal",
+            "tableWidths": [
+              [
+                246.57687099395142,
+                225.91473323101923,
+                256.5083957750293
+              ]
+            ],
+            "__page_initial_table_v1": [
+              1721240932,
+              20851,
+              1721240932,
+              20852
+            ]
+          }
+        },
+        {
+          "id": "ac317a97-cd41-4939-a7ac-ac74497eb89f",
+          "kind": "markdown",
+          "markdown": "**Đề xuất:** chuẩn hóa riêng định danh timer ở cả hai đầu bằng cùng quy tắc `generation ?? 0`: lúc capture và lúc đọc current trong callback. Giữ phép so strict equality, active flag, workspace/root, cleanup và dependencies hiện có. Đây dự kiến là hai biểu thức trong một effect, không cần helper, ref hoặc manager mới.",
+          "hash": "b3321b2d5abc47d182e0de729240e88caebb7c716038d49bc4851b128ce63e78",
+          "metadata": {}
+        },
+        {
+          "id": "8e6e868d-f0d6-4fd6-96d1-1967806ec73e",
+          "kind": "markdown",
+          "markdown": "**Không thay canonical auth.** Trạng thái chưa xác nhận vẫn là undefined cho đến khi coordinator chấp nhận status; không giả gán anonymous, xóa readError, cấp credential hoặc thay quyền. Cách quy đổi chỉ dùng cho định danh timer/public catalog, phù hợp cách catalogService đang dùng; native lease tiếp tục kiểm tra phiên thật.",
+          "hash": "bd431e3e95e1613219e2594333e7cf3f818b4937cc21a8c3e74b2f3c06670585",
+          "metadata": {}
+        },
+        {
+          "id": "e7d5100b-4219-4744-b143-9ac00fb9dd92",
+          "kind": "markdown",
+          "markdown": "Generation thực sự khác nhau, chẳng hạn 0 → 1 hoặc 1 → 2, vẫn đổi chữ ký lịch; timer cũ vẫn phải cleanup và không được mở request. Không bỏ guard để làm test xanh.",
+          "hash": "a200af5c04d3eb84b2f1e6d5de732b7ef9d1003966c5072205b7ec33c9be9499",
+          "metadata": {}
+        },
+        {
+          "id": "85cec9b9-84d8-449c-b525-c687c5a706e6",
+          "kind": "markdown",
+          "markdown": "Không chọn phương án chỉ thêm raw generation vào dependency hoặc đổi marker unknown trong key: nó làm cleanup/rearm cho unknown → 0. Với bộ lọc chỉ nhận deadline tương lai hiện tại, việc rearm sát lúc deadline vừa qua có thể làm mất chính callback đang chờ. Giữ timer đã hẹn tránh tạo thêm nhánh bắt kịp deadline hoặc retry mới.",
+          "hash": "39240bec721b3acbb782cf445db9aafa83ee88243bd352f7c09aa533ff25d112",
+          "metadata": {}
+        },
+        {
+          "id": "09175d03-5667-41ab-922b-b25f99c21e99",
+          "kind": "markdown",
+          "markdown": "# 3. Hành vi cần giữ và phần liên quan",
+          "hash": "c2f899fea4e27ab4e094c2d0f7b3d0a934a5128dc605ea3801dbf09020024815",
+          "metadata": {}
+        },
+        {
+          "id": "f6e7372d-464f-42d4-a7b6-c1b6b030af5a",
+          "kind": "markdown",
+          "markdown": "| Phần | Cần làm sau khi duyệt |\n|---|---|\n| src/components/pages/MarketplacePage.tsx | Chỉ đồng nhất generation ?? 0 tại capture/check của timer; giữ auto-ensure effect, sourceConfig/catalogScheduleRevision, guard và deadline |\n| tests/github-marketplace-lifecycle.test.tsx | File regression đích: đưa hai probe R1 vào harness hiện có và mở rộng case timing/owner; chỉ bổ sung điểm điều khiển status IPC/clock/callback cần thiết, không tạo framework mới |\n| AppContext.tsx | Chỉ xác minh: unknown giữ undefined đến acceptance, acceptedReadId/readError của F2 và cause/observed/eligible revision của F1 giữ nguyên |\n| catalogService.ts và stateBridge.ts | Chỉ xác minh: auto/manual, single-flight, throttle/cooldown, RefreshResult và mapping không đổi |\n| Library/Skill/group/package/Agent/editor/sync | Chỉ xác minh quan hệ và trạng thái thao tác; không sửa nghiệp vụ để xử lý timer |",
+          "hash": "2b66482abb919563d98c8e7d64662018b9ad76e2560d4ec66950797f4d92c34e",
+          "metadata": {
+            "layout": "normal",
+            "tableWidths": [
+              [
+                253.08657108460108,
+                475.91342891539887
+              ]
+            ],
+            "__page_initial_table_v1": [
+              1721240932,
+              20854,
+              1721240932,
+              20855
+            ]
+          }
+        },
+        {
+          "id": "63caea21-c577-4c09-a5d7-473c70eb68f5",
+          "kind": "markdown",
+          "markdown": "Không chuẩn hóa auth toàn ứng dụng hoặc đổi chữ ký native; không bổ sung một trigger tải ngay khi đăng nhập/khôi phục status. Auth-only vẫn 0 tải tức thì; timer đã được hẹn là trigger độc lập khi đến lượt chạy. Manual, online, mount và thay đổi cấu hình nguồn tiếp tục qua luồng hiện có.",
+          "hash": "3509af74538ecb1d1667b03054daf55d4a790e8acdb88d073b1c55e1ec10b1ce",
+          "metadata": {}
+        },
+        {
+          "id": "a3a95a47-12b2-43ce-8698-d1b1e2427455",
+          "kind": "markdown",
+          "markdown": "Nếu chứng cứ mới đòi hỏi sửa caller ngoài MarketplacePage, phải chỉ rõ quan hệ trực tiếp với R1 và phạm vi bổ sung trước; không tự mở rộng thành sửa scheduler/coordinator hoặc audit toàn ứng dụng.",
+          "hash": "575d3f146cf2292863744b864f80a94f182c7536a181d865d6905598b3d74d37",
+          "metadata": {}
+        },
+        {
+          "id": "91bfd1eb-9fd0-4a2d-8915-3f0394feb880",
+          "kind": "markdown",
+          "markdown": "# 4. Ma trận kiểm chứng tập trung",
+          "hash": "0acea2fd6311781a8bd008469e3664953027fc3c22aa97f390d31ec667b651d8",
+          "metadata": {}
+        },
+        {
+          "id": "a76924ec-ee8b-4253-81ce-c8b63bc2222b",
+          "kind": "markdown",
+          "markdown": "Đếm riêng N=marketplaceRefreshIndex, S=githubConnectionStatus, R=appReadState. Mỗi case reset fixture và ghi mốc bắt đầu cửa sổ đếm; không tính các lệnh chuẩn bị vào số tăng thêm của callback. Case dương: một repo QA enabled, needsLiveIndex=false, deadline tương lai, không inflight/cooldown, throttle cho phép khi timer chạy. Giữ repo/deadline/workspace/root qua unknown → 0 để dependency khác không che lỗi.",
+          "hash": "150d95966d0853b0cd2798a487e55c204ff1243eb6063f930ed986d8bca9dbb8",
+          "metadata": {}
+        },
+        {
+          "id": "bd051a9a-f4ec-4425-ba3a-f92b4fbcd54a",
+          "kind": "markdown",
+          "markdown": "Hai probe tham chiếu nằm ở docs/qa/marketplace-f1-f2-review/review-generation-zero.test.tsx: probe Page timer và probe AppProvider/bootstrap IPC lỗi rồi nhận background event. Sau khi được duyệt, chuyển hai tình huống này vào tests/github-marketplace-lifecycle.test.tsx, giữ đường gọi component/provider/catalogService thật của harness. tests/github-marketplace-ordering.test.tsx, tests/github-followup.test.tsx và tests/catalog-refresh.test.tsx là regression F1/F2/caller chạy xác minh, dự kiến không sửa.",
+          "hash": "54882e2be28f4bd356e76b7e161600979dcf3a81f1e72bebd47ab8438a8c897f",
+          "metadata": {}
+        },
+        {
+          "id": "00d2058e-58b8-45d5-b880-8d4a5d71458c",
+          "kind": "markdown",
+          "markdown": "## Phục hồi generation 0 và deadline",
+          "hash": "9a76955a7d4ffaf06cba5cc358a35848ae1c32dc261d3309a531170b65400f4c",
+          "metadata": {}
+        },
+        {
+          "id": "b85cd90e-974b-4282-a91e-9d3b58f3db67",
+          "kind": "markdown",
+          "markdown": "| Case timing trong fixture chuẩn | Điều kiện đạt |\n|---|---|\n| R1-T1: native status được accepted tại 5.000 ms, trước T | N=0 sau recovery; tại 10.049 ms vẫn 0; callback tại D gọi 1 lần |\n| R1-T2: accepted tại 10.025 ms, sau T nhưng trước D | N=0 ngay recovery; timer cũ không bị thay/hủy; callback tại D gọi 1 lần |\n| R1-T3: accepted tại D−1=10.049 ms | Flush status/readback/effects mà không vượt D; N vẫn 0; thực thi callback hợp lệ tại D thì N=1 |\n| R1-T4: callback vẫn pending, accepted trước khi callback thực chạy tại 10.200 ms | Log chứng minh Date.now tại callback là 10.200 ms; N=0 trước callback, N=1 sau; không chạy lặp |\n| R1-T5: callback tại D và command đã settle, recovery tại D+1=10.051 ms | Đã có N=1 trước recovery; sau recovery/flush vẫn 1, không tải bù lần hai |",
+          "hash": "efd9651fca76291417f09c035aaa2e76d457e05d579a8d71546a3f36463627f6",
+          "metadata": {
+            "layout": "normal",
+            "tableWidths": [
+              [
+                319.7950002276763,
+                409.2049997723237
+              ]
+            ],
+            "__page_initial_table_v1": [
+              1721240932,
+              20857,
+              1721240932,
+              20858
+            ]
+          }
+        },
+        {
+          "id": "94f53eef-ec63-4fd8-b092-3a668740a6dc",
+          "kind": "markdown",
+          "markdown": "Quy ước thời gian tương đối: bắt đầu hẹn t0=0; deadline dữ liệu T; thời điểm callback được hẹn D=t0+min(2.147.000.000, max(250, T−t0+50)) ms. Fixture chuẩn dùng T=10.000 ms nên D=10.050 ms. Tại T hoặc giữa T và D chưa có callback là đúng; không coi đó là lỗi. Giữ nguyên công thức, khoảng đệm 50 ms, minimum 250 ms và maximum delay của sản phẩm.",
+          "hash": "8659a80578129cbb7295635621f70889f1c47833f87f80dec8accdd65e6a1db0",
+          "metadata": {}
+        },
+        {
+          "id": "71bf5628-fec8-40f0-a22a-e88ac09e9c90",
+          "kind": "markdown",
+          "markdown": "Bổ sung R1-T6 để kiểm nhánh minimum: T=100 ms, D=250 ms, recovery accepted tại 150 ms. N=0 sau recovery và tại 249 ms; callback tại 250 ms mới làm N=1. Hai probe gốc phải đỏ trên source hiện tại và xanh sau sửa; các ca timing được thêm sau phê duyệt, không dùng log cũ thay kết quả mới.",
+          "hash": "5837720988fcf0552bb2c6ddcc3d1dc88a4df5dfa59df7e5b9e8aacb659f27b6",
+          "metadata": {}
+        },
+        {
+          "id": "d87ed8db-2e60-4106-b5bf-bae6ee17260a",
+          "kind": "markdown",
+          "markdown": "Case muộn phải tách wall clock khỏi lịch dispatch bằng điểm điều khiển của harness hiện có: giữ callback pending, ghi clock lúc recovery và lúc callback thực chạy, thực thi đúng một lần rồi đánh dấu đã tiêu thụ/cleanup. Chỉ advanceTimersByTime tới 10.200 ms có thể vẫn chạy callback đúng D, nên cách đó một mình không chứng minh callback chạy muộn. Case D+1 yêu cầu job trước đã settle; không trộn với case inflight.",
+          "hash": "4d389bc193a48dce875277ed63fc21618abbf51532f9448c24aae30a8e78deb3",
+          "metadata": {}
+        },
+        {
+          "id": "46781e78-10fc-411a-90c2-3256aa213f68",
+          "kind": "markdown",
+          "markdown": "## Hàng rào và chức năng hiện có",
+          "hash": "911fe9ac66f787d0ad7c464540cd3ab7c333bc66ab50a58affff123df2732658",
+          "metadata": {}
+        },
+        {
+          "id": "7538a267-3164-4b92-a547-66279cffa381",
+          "kind": "markdown",
+          "markdown": "| Case giữ hàng rào/chức năng | Điều kiện đạt định lượng |\n|---|---|\n| Unknown → generation khác 0; 0 → 1; 1 → 2 | Tự gọi lại callback đã cleanup của timer cũ: tăng N=0; timer owner mới đủ điều kiện được phép tăng 1 tại lịch của nó |\n| Đổi root/workspace, unmount/remount | Callback owner cũ tăng N=0; sau cleanup, timer/listener của owner cũ còn hoạt động=0; mount owner mới đủ điều kiện có đúng 1 job |\n| Repo disabled hoặc auto gate thật sự chặn do chưa đến hạn/quota/throttle | Mỗi trigger auto bị chặn tăng N=0; fixture ghi rõ gate và thời hạn, không nới gate để test đạt |\n| Hai trigger cùng owner khi một refresh job đang pending | Tổng native refresh job=1; lệnh gọi trùng tăng N=0; resolve/reject job rồi cleanup sạch |\n| Manual/online/mount và bảo toàn F1/F2 | Mỗi trigger độc lập đủ điều kiện có 1 job đúng mode; auth-only trước D tăng N=0; status IPC lỗi/lý do native không bị timer identity xóa hoặc giả xác nhận |",
+          "hash": "40ffc7545bf36bb0dfaf35ca94c0f13e70872ee5d23e1dce82dc7f332738a49f",
+          "metadata": {
+            "layout": "normal",
+            "tableWidths": [
+              [
+                311.13694477395546,
+                417.86305522604454
+              ]
+            ],
+            "__page_initial_table_v1": [
+              1721240932,
+              20860,
+              1721240932,
+              20861
+            ]
+          }
+        },
+        {
+          "id": "689fc34f-7ef2-44e1-b275-01257e8d8259",
+          "kind": "markdown",
+          "markdown": "Fixture quota âm dùng điều kiện frontend gate thực sự chặn, ví dụ repo đã có live index và nextRefreshAt còn tương lai hoặc RATE_LIMITED chưa hết hạn; fixture throttle phải ghi nhận attempt cùng owner trong 5 phút và không có ngoại lệ rateExpired. Không áp N=0 cho giới hạn chỉ native kiểm tra. Manual trước deadline vẫn giữ cách gọi manual hiện có; không ép một callback vượt quota.",
+          "hash": "a86a929382d3811e9880d4c1c424942e222ee55531bcedd964a18cd10a74738a",
+          "metadata": {}
+        },
+        {
+          "id": "2831f17b-59c3-4d26-8843-255eacc6bd33",
+          "kind": "markdown",
+          "markdown": "Trong cửa sổ callback hợp lệ và data/auth không đổi: tăng N=1, S=0; hoàn tất catalog job được phép tăng R=1 cho readback hiện có. Các S/R do bootstrap hoặc background recovery được ghi riêng; không tính thành side effect mới của timer. Case gate chặn hoặc callback owner cũ tăng N/S/R=0 từ callback đó. Ghi riêng idle/queued job để không nhầm một lệnh được chia sẻ thành hai lệnh.",
+          "hash": "9665df053bea8744e875132545ef5581458ba2f45a4e7116c92ae2dedddfd4ee",
+          "metadata": {}
+        },
+        {
+          "id": "f1e5c982-cf48-4dfa-8266-29d50686b100",
+          "kind": "markdown",
+          "markdown": "Harness phải chạy các effect theo dependency, callback và cleanup thật của component; không mock callback thành hàm tự tăng counter. Giữ timer/deadline không đổi qua unknown → 0 trong các ca chính, xác nhận không có cleanup/rearm chỉ vì chuyển tiếp này. Mock ở ranh giới IPC và clock; không thêm dependency hoặc framework.",
+          "hash": "3876dbce4ef5b6bc89b9a5bba47b37213fff70fce1c396e180610b66c3e19160",
+          "metadata": {}
+        },
+        {
+          "id": "b0b93fcf-2157-4fcf-a876-cca58d8c7488",
+          "kind": "markdown",
+          "markdown": "Sau mỗi case, command/promise được resolve/reject và flush có giới hạn; gọi cleanup để không còn timer/listener của owner đã hủy. Lưu log gồm case ID, t0/T/D, thời điểm accepted/callback, generation trước/sau, owner, N/S/R và số tài nguyên còn hoạt động. Không dùng real sleep, mạng hoặc dữ liệu thật.",
+          "hash": "4da37c254d726a862965cd17872c9b3e67a35752aed365641de73462b0cde987",
+          "metadata": {}
+        },
+        {
+          "id": "3af10544-68b8-4502-b2de-1f084903c3c0",
+          "kind": "markdown",
+          "markdown": "# 5. Dữ liệu liên kết và hồi quy",
+          "hash": "32c11578d4ca0c857f1e513fe8837315fe6ba7122a29889f7dc70f633d494d4f",
+          "metadata": {}
+        },
+        {
+          "id": "9a46f71a-f7c8-4dd0-ac3f-4ef7bc063d02",
+          "kind": "markdown",
+          "markdown": "Tái sử dụng fixture có dữ liệu và snapshot đã dùng cho F1/F2, không tạo một hệ thống fixture mới. Giữ tối thiểu group tùy chỉnh, Skill active có UUID/revision/package hash xác định, package fixture có nội dung/file, Agent, installation/consumer link và editor draft chưa lưu.",
+          "hash": "b13b2425c5fe4ae4737648c4668b7a758a3f804c8c6a978830c4b9175f8aa875",
+          "metadata": {}
+        },
+        {
+          "id": "a186c689-38fd-4d73-b569-58f14f2b7206",
+          "kind": "markdown",
+          "markdown": "So trước/sau unknown, accepted anonymous/0, callback đến hạn và cleanup: Skill vẫn trỏ đúng group/package; installation/consumer vẫn trỏ đúng Skill/Agent; stable UI ID, revision, nội dung draft/base hash, Library root và sync settings không bị timer/auth ghi đè. Kiểm fixture có dữ liệu và tham chiếu giải được, không so các mảng rỗng.",
+          "hash": "dd2882754939db92948eb7e468df7f4700e553c3940671ee60df970bce57cee2",
+          "metadata": {}
+        },
+        {
+          "id": "bc6c5dbf-c597-42a9-af3c-f6ce8ea61a07",
+          "kind": "markdown",
+          "markdown": "Canonical/message/quota và catalog metadata được phép đổi đúng status/snapshot đã xác nhận; không buộc toàn bộ state bất biến. Timer identity có giá trị 0 không được làm canonical từ undefined thành anonymous trước acceptance.",
+          "hash": "ffa3dbb27089811ae42d95e31891b649c57fb4a4cdf573bfee4480a8771e5144",
+          "metadata": {}
+        },
+        {
+          "id": "5f2b7298-ee58-4705-97bc-af6665458cfd",
+          "kind": "markdown",
+          "markdown": "Sau sửa chạy nhóm R1 trong tests/github-marketplace-lifecycle.test.tsx và hai tình huống probe gốc đã chuyển vào đó. Chạy một lượt toàn suite frontend hiện có rồi npm run build (gồm TypeScript build); các file regression F1/F2, cache/detail/discovery, bridge, editor/discard vẫn được giữ. Ghi số test thực tế sau bổ sung, không mặc định con số 184 cũ là kết quả mới. Chỉ lặp/mở rộng khi có sửa mới hoặc failure cần xác minh.",
+          "hash": "999e59433c00fb33ede31db7e5c4507fbcbc2a7663d026a66125b1085b3f5e9d",
+          "metadata": {}
+        },
+        {
+          "id": "04a9f2f2-f305-42c6-9635-f30c73bd13ea",
+          "kind": "markdown",
+          "markdown": "**Smoke native dự kiến 0.** Không đăng nhập thật hoặc dùng Keychain/Agent/Library/iCloud thật; không chạy lại native/backend/Worker/maintenance khi không đổi. Kết quả harness là kiểm chứng frontend, không được mô tả thành browser DOM/native UI hoặc live GitHub. Nếu có khoảng trống nền tảng bắt buộc, báo lý do và chốt trước một smoke cô lập.",
+          "hash": "d976c5c15032d3b88e68b4778cb7126ace391fb83448e1d7daaba298fd67736d",
+          "metadata": {}
+        },
+        {
+          "id": "71024066-ed4e-40af-a7c4-90697a8975da",
+          "kind": "markdown",
+          "markdown": "# 6. Trình tự, bằng chứng và hoàn tác",
+          "hash": "d92bf797e92abd769aba4f250504046d6981f3ab852989d48373105d6f24f984",
+          "metadata": {}
+        },
+        {
+          "id": "f6a91b84-1bac-4955-8aa2-44f8c3bf82f9",
+          "kind": "markdown",
+          "markdown": "| Bước sau khi được duyệt | Đầu ra | Thời gian |\n|---|---|---|\n| 1. Ghim manifest/delta, port hai probe | Đỏ đúng R1, không nhầm source hoặc mất công việc cũ | 10–15 phút |\n| 2. Đồng nhất timer identity | Chỉ sửa phần capture/check cần thiết, giữ ownership/deadline/canonical | 5–10 phút |\n| 3. Kiểm chứng tập trung và suite/build | Ma trận timing/fences, dữ liệu liên kết và hồi quy đạt | 15–20 phút |\n| 4. So source và bàn giao | Patch riêng, log mới, snapshot fixture, giới hạn rõ | 5–10 phút |",
+          "hash": "6507d41eef5b22170ac7c861f552a76b2b22b3812d17ca5330c2c3763f3bb2ea",
+          "metadata": {
+            "layout": "normal",
+            "tableWidths": [
+              [
+                251.56712774613507,
+                360.43287225386496,
+                117
+              ]
+            ],
+            "__page_initial_table_v1": [
+              1721240932,
+              20863,
+              1721240932,
+              20864
+            ]
+          }
+        },
+        {
+          "id": "b0914a48-45da-4cfb-9880-379f9b3d99d7",
+          "kind": "markdown",
+          "markdown": "Tổng dự kiến **35–55 phút**. Hai file dự kiến điều chỉnh là src/components/pages/MarketplacePage.tsx và tests/github-marketplace-lifecycle.test.tsx. Giữ nguyên các caller, kiểu dữ liệu và dependency ngoài phạm vi này; mọi nhu cầu mở rộng phải có chứng cứ trực tiếp với R1.",
+          "hash": "e6cb7e4a1143206a76307f2f1702973b6813d2f9474d97df1b4dc2232f63cd21",
+          "metadata": {}
+        },
+        {
+          "id": "5978055a-05d5-4390-948b-c0ea0bbcd628",
+          "kind": "markdown",
+          "markdown": "Hồ sơ cần có approved plan, manifest trước/sau, delta riêng R1, log hai probe đỏ→xanh, số IPC và mốc thời gian từng case, snapshot dữ liệu liên kết, kết quả suite/build và danh sách phần chưa kiểm chứng. Bằng chứng review cũ chỉ làm nền; không gọi đó là test của bản sửa mới.",
+          "hash": "6a09364a5a2d0f8e6f573752ae833dca230e039f8c30a945521eabc225791d72",
+          "metadata": {}
+        },
+        {
+          "id": "fc952372-9c29-4454-8a22-1aed67f16bd9",
+          "kind": "markdown",
+          "markdown": "Hoàn tác chỉ patch R1; không reset worktree, xóa cache/nghiệp vụ hoặc thay credential. Chưa nghiệm thu nếu callback cũ lọt qua, timer hợp lệ còn bị mất, có refresh tức thì do auth hoặc test/build có failure chưa giải thích.",
+          "hash": "e732e3ab087bbe931f0e61cda7ee3e5dd736e3b3965483234e0a5eed57587730",
+          "metadata": {}
+        },
+        {
+          "id": "34899194-c648-4a9e-b443-6a87d4d5a641",
+          "kind": "markdown",
+          "markdown": "# Phần cần duyệt",
+          "hash": "07fab1633650507ccff7c90876ff5fb48cbdb7fb2d5f7c94e0df83e44cf59de7",
+          "metadata": {}
+        },
+        {
+          "id": "c9c20af4-b020-497a-9dda-36aa70ab7888",
+          "kind": "markdown",
+          "markdown": "Phạm vi và yêu cầu nghiệp vụ đã rõ; không có quyết định sản phẩm mới cần chốt. Chuẩn hóa định danh timer là phương án kỹ thuật đề xuất, không thay nghĩa canonical auth hoặc quyền GitHub.",
+          "hash": "2b7094566bddace051d5c42cf9161e3aa5bade6c1a8fed1907dc4aed52b4a990",
+          "metadata": {}
+        },
+        {
+          "id": "edec8281-8426-4380-b020-a09eb4d60d0e",
+          "kind": "markdown",
+          "markdown": "Người dùng đang yêu cầu lập kế hoạch; chỉ sau khi duyệt và yêu cầu triển khai mới bắt đầu sửa/test. Lượt này đã đối chiếu source/chứng cứ và tạo tài liệu; 353 file thuộc manifest nguồn vẫn giữ nguyên.",
+          "hash": "522bbcb79440889465682f6c94d9e4011402e4de09e38ba57351f4d6804f50ca",
+          "metadata": {}
+        },
+        {
+          "id": "bcf168e6-c12a-4ab6-96fe-97000eef3d2a",
+          "kind": "markdown",
+          "markdown": "# Tự đánh giá kế hoạch",
+          "hash": "c5559a679d231b98a0040f34ab26b617af718f07df776f60bc6d35835c5bb602",
+          "metadata": {}
+        },
+        {
+          "id": "cdfc15e0-36bb-4fa0-851c-135098d96d8b",
+          "kind": "markdown",
+          "markdown": "**Mức đầy đủ thiết kế sau điều chỉnh: 10/10.** Kế hoạch đã đóng hai chi tiết còn thiếu của bản 9,5/10: thời gian T/D và thứ tự callback có số đo cụ thể; file regression, gate dương/âm, số IPC và cleanup có điều kiện nghiệm thu rõ.",
+          "hash": "59ef3e25796b92ed8ec525b118688b107a018a3e87dc5e4343f7239f2a95a6e5",
+          "metadata": {}
+        },
+        {
+          "id": "8e2292ec-2686-4eb4-8bc8-a3a6aa699d21",
+          "kind": "markdown",
+          "markdown": "| Khoảng trống cũ | Điều đã làm rõ | Cách kiểm chứng sau khi triển khai |\n|---|---|---|\n| Chưa tách rõ deadline dữ liệu và callback | T=10.000, D=10.050; case trước/sát/qua hạn, callback thực chạy muộn và minimum T=100/D=250 | Log thời gian thực tại acceptance/callback cùng N trước/sau; không đổi sản phẩm để khớp test |\n| Chưa chỉ định file/gate đủ cụ thể | Một file component và một file regression; N/S/R theo cửa sổ đếm; owner/gate/single-flight/cleanup rõ | Hai probe đỏ→xanh, case âm 0, callback hợp lệ 1, một inflight job và tài nguyên owner cũ 0 |",
+          "hash": "edd47cd99b1957cbbbe03557677d0cb17be532b38c953cdf36d1eb98939dd9aa",
+          "metadata": {}
+        },
+        {
+          "id": "13ea5e32-503e-48dc-aee8-8917873b9b6d",
+          "kind": "markdown",
+          "markdown": "Đánh giá 10/10 nói về độ đầy đủ của thiết kế và tiêu chí kiểm chứng, không phải chứng nhận ứng dụng đã hết lỗi. Chỉ sau triển khai và kiểm chứng mới xác nhận hành vi thực tế; lượt điều chỉnh này không sửa code hoặc chạy test và không thêm quyết định sản phẩm mới cần chốt.",
+          "hash": "7ce32f064c6402d69b2c4849cb4c87478783c3d94c47c798aa10fa1de2783d08",
+          "metadata": {}
+        }
+      ],
+      "markdown": "Khôi phục lượt tự cập nhật Marketplace đến hạn khi trạng thái GitHub chuyển từ chưa xác nhận sang anonymous generation 0. Chỉ xử lý R1 mới của vòng review F1/F2; bảo toàn các bản sửa trước và dữ liệu liên kết. Đây là kế hoạch đề xuất, chưa sửa code hoặc chạy thêm test.\n\n# 1. Căn cứ và phạm vi\n\nR1 mức Medium nằm ở `src/components/pages/MarketplacePage.tsx:55,74–80`. Chứng cứ ở `docs/qa/marketplace-f1-f2-review/`: hai probe độc lập cùng source đạt 2/2 trên bản trước F1/F2, thất bại 2/2 trên bản hiện tại. Mong đợi 1 lệnh refresh tại deadline nhưng thực tế 0; probe tích hợp đã đi qua AppProvider/bootstrap lỗi status/background event thật với IPC được mock.\n\nNguồn cần triển khai sau khi duyệt: `/private/tmp/skillhub-github-connection-refresh`, nhánh `codex/github-connection-refresh`, HEAD nền `18e2f1e69872782c64e7d5273247141184971b03`. Khi lập kế hoạch, 353/353 file còn khớp manifest cuối lượt review. Trước khi sửa cần ghim lại manifest/delta để giữ các thay đổi cũ chưa commit.\n\nGiữ bốn nguồn, kết nối GitHub tùy chọn, tìm kiếm/khám phá, cache, cập nhật thủ công/online/timer, download, Library/nhóm, Agent, editor và sync. Không thêm tính năng, dependency, native command/DTO, schema hoặc migration; không đổi Keychain/Worker. Không build DMG, commit, merge, push hoặc deploy trong đợt sửa này.\n\nKết quả 184/184 frontend test và build của vòng review trước là nền đối chiếu, không phải kết quả của bản sửa sắp tới. Review chỉ chứng minh lệnh IPC, không đo HTTP GitHub, độ ổn định mạng hoặc mọi chức năng trên máy thật.\n\n# 2. Nguyên nhân và phương án nhỏ nhất\n\n`sourceSchedule` đã dùng `generation ?? 0` và catalogService cũng dùng cách biểu diễn này cho public catalog job. Tuy nhiên, timer capture generation raw là undefined và callback lại so raw generation. Vì vậy unknown và 0 không làm dependency đổi, nhưng callback coi chúng khác nhau và bỏ qua cập nhật.\n\n| Thời điểm | Hiện tại | Sau điều chỉnh đề xuất |\n|---|---|---|\n| Timer được hẹn, auth chưa xác nhận | Chữ ký lịch là 0, capture là undefined | Chữ ký và định danh timer đều là 0; canonical vẫn undefined |\n| Background status xác nhận anonymous/0; repo/deadline giữ nguyên | Effect không chạy lại; capture vẫn undefined | Giữ timer đã hẹn; định danh timer vẫn khớp |\n| Timer hợp lệ đến lượt chạy | 0 !== undefined nên bỏ qua | So cùng cách biểu diễn; đi qua scheduler hiện có đúng 1 lần nếu đủ điều kiện |\n\n**Đề xuất:** chuẩn hóa riêng định danh timer ở cả hai đầu bằng cùng quy tắc `generation ?? 0`: lúc capture và lúc đọc current trong callback. Giữ phép so strict equality, active flag, workspace/root, cleanup và dependencies hiện có. Đây dự kiến là hai biểu thức trong một effect, không cần helper, ref hoặc manager mới.\n\n**Không thay canonical auth.** Trạng thái chưa xác nhận vẫn là undefined cho đến khi coordinator chấp nhận status; không giả gán anonymous, xóa readError, cấp credential hoặc thay quyền. Cách quy đổi chỉ dùng cho định danh timer/public catalog, phù hợp cách catalogService đang dùng; native lease tiếp tục kiểm tra phiên thật.\n\nGeneration thực sự khác nhau, chẳng hạn 0 → 1 hoặc 1 → 2, vẫn đổi chữ ký lịch; timer cũ vẫn phải cleanup và không được mở request. Không bỏ guard để làm test xanh.\n\nKhông chọn phương án chỉ thêm raw generation vào dependency hoặc đổi marker unknown trong key: nó làm cleanup/rearm cho unknown → 0. Với bộ lọc chỉ nhận deadline tương lai hiện tại, việc rearm sát lúc deadline vừa qua có thể làm mất chính callback đang chờ. Giữ timer đã hẹn tránh tạo thêm nhánh bắt kịp deadline hoặc retry mới.\n\n# 3. Hành vi cần giữ và phần liên quan\n\n| Phần | Cần làm sau khi duyệt |\n|---|---|\n| src/components/pages/MarketplacePage.tsx | Chỉ đồng nhất generation ?? 0 tại capture/check của timer; giữ auto-ensure effect, sourceConfig/catalogScheduleRevision, guard và deadline |\n| tests/github-marketplace-lifecycle.test.tsx | File regression đích: đưa hai probe R1 vào harness hiện có và mở rộng case timing/owner; chỉ bổ sung điểm điều khiển status IPC/clock/callback cần thiết, không tạo framework mới |\n| AppContext.tsx | Chỉ xác minh: unknown giữ undefined đến acceptance, acceptedReadId/readError của F2 và cause/observed/eligible revision của F1 giữ nguyên |\n| catalogService.ts và stateBridge.ts | Chỉ xác minh: auto/manual, single-flight, throttle/cooldown, RefreshResult và mapping không đổi |\n| Library/Skill/group/package/Agent/editor/sync | Chỉ xác minh quan hệ và trạng thái thao tác; không sửa nghiệp vụ để xử lý timer |\n\nKhông chuẩn hóa auth toàn ứng dụng hoặc đổi chữ ký native; không bổ sung một trigger tải ngay khi đăng nhập/khôi phục status. Auth-only vẫn 0 tải tức thì; timer đã được hẹn là trigger độc lập khi đến lượt chạy. Manual, online, mount và thay đổi cấu hình nguồn tiếp tục qua luồng hiện có.\n\nNếu chứng cứ mới đòi hỏi sửa caller ngoài MarketplacePage, phải chỉ rõ quan hệ trực tiếp với R1 và phạm vi bổ sung trước; không tự mở rộng thành sửa scheduler/coordinator hoặc audit toàn ứng dụng.\n\n# 4. Ma trận kiểm chứng tập trung\n\nĐếm riêng N=marketplaceRefreshIndex, S=githubConnectionStatus, R=appReadState. Mỗi case reset fixture và ghi mốc bắt đầu cửa sổ đếm; không tính các lệnh chuẩn bị vào số tăng thêm của callback. Case dương: một repo QA enabled, needsLiveIndex=false, deadline tương lai, không inflight/cooldown, throttle cho phép khi timer chạy. Giữ repo/deadline/workspace/root qua unknown → 0 để dependency khác không che lỗi.\n\nHai probe tham chiếu nằm ở docs/qa/marketplace-f1-f2-review/review-generation-zero.test.tsx: probe Page timer và probe AppProvider/bootstrap IPC lỗi rồi nhận background event. Sau khi được duyệt, chuyển hai tình huống này vào tests/github-marketplace-lifecycle.test.tsx, giữ đường gọi component/provider/catalogService thật của harness. tests/github-marketplace-ordering.test.tsx, tests/github-followup.test.tsx và tests/catalog-refresh.test.tsx là regression F1/F2/caller chạy xác minh, dự kiến không sửa.\n\n## Phục hồi generation 0 và deadline\n\n| Case timing trong fixture chuẩn | Điều kiện đạt |\n|---|---|\n| R1-T1: native status được accepted tại 5.000 ms, trước T | N=0 sau recovery; tại 10.049 ms vẫn 0; callback tại D gọi 1 lần |\n| R1-T2: accepted tại 10.025 ms, sau T nhưng trước D | N=0 ngay recovery; timer cũ không bị thay/hủy; callback tại D gọi 1 lần |\n| R1-T3: accepted tại D−1=10.049 ms | Flush status/readback/effects mà không vượt D; N vẫn 0; thực thi callback hợp lệ tại D thì N=1 |\n| R1-T4: callback vẫn pending, accepted trước khi callback thực chạy tại 10.200 ms | Log chứng minh Date.now tại callback là 10.200 ms; N=0 trước callback, N=1 sau; không chạy lặp |\n| R1-T5: callback tại D và command đã settle, recovery tại D+1=10.051 ms | Đã có N=1 trước recovery; sau recovery/flush vẫn 1, không tải bù lần hai |\n\nQuy ước thời gian tương đối: bắt đầu hẹn t0=0; deadline dữ liệu T; thời điểm callback được hẹn D=t0+min(2.147.000.000, max(250, T−t0+50)) ms. Fixture chuẩn dùng T=10.000 ms nên D=10.050 ms. Tại T hoặc giữa T và D chưa có callback là đúng; không coi đó là lỗi. Giữ nguyên công thức, khoảng đệm 50 ms, minimum 250 ms và maximum delay của sản phẩm.\n\nBổ sung R1-T6 để kiểm nhánh minimum: T=100 ms, D=250 ms, recovery accepted tại 150 ms. N=0 sau recovery và tại 249 ms; callback tại 250 ms mới làm N=1. Hai probe gốc phải đỏ trên source hiện tại và xanh sau sửa; các ca timing được thêm sau phê duyệt, không dùng log cũ thay kết quả mới.\n\nCase muộn phải tách wall clock khỏi lịch dispatch bằng điểm điều khiển của harness hiện có: giữ callback pending, ghi clock lúc recovery và lúc callback thực chạy, thực thi đúng một lần rồi đánh dấu đã tiêu thụ/cleanup. Chỉ advanceTimersByTime tới 10.200 ms có thể vẫn chạy callback đúng D, nên cách đó một mình không chứng minh callback chạy muộn. Case D+1 yêu cầu job trước đã settle; không trộn với case inflight.\n\n## Hàng rào và chức năng hiện có\n\n| Case giữ hàng rào/chức năng | Điều kiện đạt định lượng |\n|---|---|\n| Unknown → generation khác 0; 0 → 1; 1 → 2 | Tự gọi lại callback đã cleanup của timer cũ: tăng N=0; timer owner mới đủ điều kiện được phép tăng 1 tại lịch của nó |\n| Đổi root/workspace, unmount/remount | Callback owner cũ tăng N=0; sau cleanup, timer/listener của owner cũ còn hoạt động=0; mount owner mới đủ điều kiện có đúng 1 job |\n| Repo disabled hoặc auto gate thật sự chặn do chưa đến hạn/quota/throttle | Mỗi trigger auto bị chặn tăng N=0; fixture ghi rõ gate và thời hạn, không nới gate để test đạt |\n| Hai trigger cùng owner khi một refresh job đang pending | Tổng native refresh job=1; lệnh gọi trùng tăng N=0; resolve/reject job rồi cleanup sạch |\n| Manual/online/mount và bảo toàn F1/F2 | Mỗi trigger độc lập đủ điều kiện có 1 job đúng mode; auth-only trước D tăng N=0; status IPC lỗi/lý do native không bị timer identity xóa hoặc giả xác nhận |\n\nFixture quota âm dùng điều kiện frontend gate thực sự chặn, ví dụ repo đã có live index và nextRefreshAt còn tương lai hoặc RATE_LIMITED chưa hết hạn; fixture throttle phải ghi nhận attempt cùng owner trong 5 phút và không có ngoại lệ rateExpired. Không áp N=0 cho giới hạn chỉ native kiểm tra. Manual trước deadline vẫn giữ cách gọi manual hiện có; không ép một callback vượt quota.\n\nTrong cửa sổ callback hợp lệ và data/auth không đổi: tăng N=1, S=0; hoàn tất catalog job được phép tăng R=1 cho readback hiện có. Các S/R do bootstrap hoặc background recovery được ghi riêng; không tính thành side effect mới của timer. Case gate chặn hoặc callback owner cũ tăng N/S/R=0 từ callback đó. Ghi riêng idle/queued job để không nhầm một lệnh được chia sẻ thành hai lệnh.\n\nHarness phải chạy các effect theo dependency, callback và cleanup thật của component; không mock callback thành hàm tự tăng counter. Giữ timer/deadline không đổi qua unknown → 0 trong các ca chính, xác nhận không có cleanup/rearm chỉ vì chuyển tiếp này. Mock ở ranh giới IPC và clock; không thêm dependency hoặc framework.\n\nSau mỗi case, command/promise được resolve/reject và flush có giới hạn; gọi cleanup để không còn timer/listener của owner đã hủy. Lưu log gồm case ID, t0/T/D, thời điểm accepted/callback, generation trước/sau, owner, N/S/R và số tài nguyên còn hoạt động. Không dùng real sleep, mạng hoặc dữ liệu thật.\n\n# 5. Dữ liệu liên kết và hồi quy\n\nTái sử dụng fixture có dữ liệu và snapshot đã dùng cho F1/F2, không tạo một hệ thống fixture mới. Giữ tối thiểu group tùy chỉnh, Skill active có UUID/revision/package hash xác định, package fixture có nội dung/file, Agent, installation/consumer link và editor draft chưa lưu.\n\nSo trước/sau unknown, accepted anonymous/0, callback đến hạn và cleanup: Skill vẫn trỏ đúng group/package; installation/consumer vẫn trỏ đúng Skill/Agent; stable UI ID, revision, nội dung draft/base hash, Library root và sync settings không bị timer/auth ghi đè. Kiểm fixture có dữ liệu và tham chiếu giải được, không so các mảng rỗng.\n\nCanonical/message/quota và catalog metadata được phép đổi đúng status/snapshot đã xác nhận; không buộc toàn bộ state bất biến. Timer identity có giá trị 0 không được làm canonical từ undefined thành anonymous trước acceptance.\n\nSau sửa chạy nhóm R1 trong tests/github-marketplace-lifecycle.test.tsx và hai tình huống probe gốc đã chuyển vào đó. Chạy một lượt toàn suite frontend hiện có rồi npm run build (gồm TypeScript build); các file regression F1/F2, cache/detail/discovery, bridge, editor/discard vẫn được giữ. Ghi số test thực tế sau bổ sung, không mặc định con số 184 cũ là kết quả mới. Chỉ lặp/mở rộng khi có sửa mới hoặc failure cần xác minh.\n\n**Smoke native dự kiến 0.** Không đăng nhập thật hoặc dùng Keychain/Agent/Library/iCloud thật; không chạy lại native/backend/Worker/maintenance khi không đổi. Kết quả harness là kiểm chứng frontend, không được mô tả thành browser DOM/native UI hoặc live GitHub. Nếu có khoảng trống nền tảng bắt buộc, báo lý do và chốt trước một smoke cô lập.\n\n# 6. Trình tự, bằng chứng và hoàn tác\n\n| Bước sau khi được duyệt | Đầu ra | Thời gian |\n|---|---|---|\n| 1. Ghim manifest/delta, port hai probe | Đỏ đúng R1, không nhầm source hoặc mất công việc cũ | 10–15 phút |\n| 2. Đồng nhất timer identity | Chỉ sửa phần capture/check cần thiết, giữ ownership/deadline/canonical | 5–10 phút |\n| 3. Kiểm chứng tập trung và suite/build | Ma trận timing/fences, dữ liệu liên kết và hồi quy đạt | 15–20 phút |\n| 4. So source và bàn giao | Patch riêng, log mới, snapshot fixture, giới hạn rõ | 5–10 phút |\n\nTổng dự kiến **35–55 phút**. Hai file dự kiến điều chỉnh là src/components/pages/MarketplacePage.tsx và tests/github-marketplace-lifecycle.test.tsx. Giữ nguyên các caller, kiểu dữ liệu và dependency ngoài phạm vi này; mọi nhu cầu mở rộng phải có chứng cứ trực tiếp với R1.\n\nHồ sơ cần có approved plan, manifest trước/sau, delta riêng R1, log hai probe đỏ→xanh, số IPC và mốc thời gian từng case, snapshot dữ liệu liên kết, kết quả suite/build và danh sách phần chưa kiểm chứng. Bằng chứng review cũ chỉ làm nền; không gọi đó là test của bản sửa mới.\n\nHoàn tác chỉ patch R1; không reset worktree, xóa cache/nghiệp vụ hoặc thay credential. Chưa nghiệm thu nếu callback cũ lọt qua, timer hợp lệ còn bị mất, có refresh tức thì do auth hoặc test/build có failure chưa giải thích.\n\n# Phần cần duyệt\n\nPhạm vi và yêu cầu nghiệp vụ đã rõ; không có quyết định sản phẩm mới cần chốt. Chuẩn hóa định danh timer là phương án kỹ thuật đề xuất, không thay nghĩa canonical auth hoặc quyền GitHub.\n\nNgười dùng đang yêu cầu lập kế hoạch; chỉ sau khi duyệt và yêu cầu triển khai mới bắt đầu sửa/test. Lượt này đã đối chiếu source/chứng cứ và tạo tài liệu; 353 file thuộc manifest nguồn vẫn giữ nguyên.\n\n# Tự đánh giá kế hoạch\n\n**Mức đầy đủ thiết kế sau điều chỉnh: 10/10.** Kế hoạch đã đóng hai chi tiết còn thiếu của bản 9,5/10: thời gian T/D và thứ tự callback có số đo cụ thể; file regression, gate dương/âm, số IPC và cleanup có điều kiện nghiệm thu rõ.\n\n| Khoảng trống cũ | Điều đã làm rõ | Cách kiểm chứng sau khi triển khai |\n|---|---|---|\n| Chưa tách rõ deadline dữ liệu và callback | T=10.000, D=10.050; case trước/sát/qua hạn, callback thực chạy muộn và minimum T=100/D=250 | Log thời gian thực tại acceptance/callback cùng N trước/sau; không đổi sản phẩm để khớp test |\n| Chưa chỉ định file/gate đủ cụ thể | Một file component và một file regression; N/S/R theo cửa sổ đếm; owner/gate/single-flight/cleanup rõ | Hai probe đỏ→xanh, case âm 0, callback hợp lệ 1, một inflight job và tài nguyên owner cũ 0 |\n\nĐánh giá 10/10 nói về độ đầy đủ của thiết kế và tiêu chí kiểm chứng, không phải chứng nhận ứng dụng đã hết lỗi. Chỉ sau triển khai và kiểm chứng mới xác nhận hành vi thực tế; lượt điều chỉnh này không sửa code hoặc chạy test và không thêm quyết định sản phẩm mới cần chốt.",
+      "page_id": "page_a93969c4bd5c81918a2487cab1220659"
+    }
+  },
+  "openComments": {
+    "page_id": "page_a93969c4bd5c81918a2487cab1220659",
+    "threads": [],
+    "truncated": false
+  },
+  "scope": "R1 timer identity only; planned product file MarketplacePage.tsx and lifecycle regression tests; no smoke, release or git mutations"
+}

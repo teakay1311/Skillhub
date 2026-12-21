@@ -1,0 +1,21 @@
+{
+  "r2_confirmed_auth_change": {
+    "statusReads": 1,
+    "dataReads": 2,
+    "networkRefreshes": 0
+  },
+  "r1_pre_native_first_poll": {
+    "event_hints": 0,
+    "browser_calls": 0,
+    "http_calls": 0,
+    "credential_saves": 0,
+    "lease_preserved": true
+  },
+  "r1_core_before": "handle absent; browser opened after Cancel",
+  "r1_core_after": "handle present; generation 0 -> 1; browser not opened; CANCELLED",
+  "source_logs": [
+    "r1-before.log",
+    "auth-verified.log",
+    "frontend-all.log"
+  ]
+}

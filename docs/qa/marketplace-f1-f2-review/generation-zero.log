@@ -1,0 +1,30 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-f1-f2-review/probe-source
+
+stdout | tests/review-generation-zero.test.tsx > a future deadline must still run after unknown auth recovers to anonymous generation zero
+REVIEW_GENERATION_ZERO {"before":"unknown","after":"anonymous/0","unchangedDeadline":true,"refreshCallsAtDeadline":0}
+
+ ❯ tests/review-generation-zero.test.tsx (1 test | 1 failed) 13ms
+   × a future deadline must still run after unknown auth recovers to anonymous generation zero 13ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-generation-zero.test.tsx > a future deadline must still run after unknown auth recovers to anonymous generation zero
+AssertionError: expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+ ❯ tests/review-generation-zero.test.tsx:32:19
+     30|   await vi.advanceTimersByTimeAsync(10_100);
+     31|   console.log('REVIEW_GENERATION_ZERO', JSON.stringify({before: 'unkno…
+     32|   expect(network).toHaveBeenCalledTimes(1);
+       |                   ^
+     33| });
+     34| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  08:37:10
+   Duration  403ms (transform 149ms, setup 0ms, collect 203ms, tests 13ms, environment 0ms, prepare 53ms)
+

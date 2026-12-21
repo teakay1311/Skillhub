@@ -1,0 +1,20 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 23.12s
+     Running unittests examples/repair_local_data.rs (target/debug/examples/repair_local_data-dd451486d26d6b3b)
+
+running 1 test
+test tests::r2_combined_metadata_is_atomic_and_reversible_for_active_and_trash ... R2_COMBINED state=active result=Err("Skill changed; refusing slug repair")
+
+thread 'tests::r2_combined_metadata_is_atomic_and_reversible_for_active_and_trash' (4812793) panicked at examples/repair_local_data.rs:638:20:
+called `Result::unwrap()` on an `Err` value: "Skill changed; refusing slug repair"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    tests::r2_combined_metadata_is_atomic_and_reversible_for_active_and_trash
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 7 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `--example repair_local_data`

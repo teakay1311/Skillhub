@@ -1,0 +1,36 @@
+{
+  "qa_root": "/private/tmp/Skillhub-QA-system-github-qa7ki5si/Skillhub-QA-marketplace-auth",
+  "tables": {
+    "skills": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "groups": {
+      "rows": 1,
+      "sha256": "e6559ba7a169214685854d74dedbc4b0101c8535db22b0c9647e10d66540c4d6"
+    },
+    "catalog_repos": {
+      "rows": 4,
+      "sha256": "2f3d5ca1628c0ff4fc288d0c43003c2edef414153a91b14418e2d0589a062270"
+    },
+    "catalog_entries": {
+      "rows": 643,
+      "sha256": "923c74b3967a3e67c90d1681b4fb6ae79ad5e6d447149f57b75dda519f8f1e16"
+    },
+    "scan_roots": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    },
+    "agents": {
+      "rows": 5,
+      "sha256": "430ced0cf43cf820e6fcbbb253d98a57f1371bbc3f4b86c78924a6cfe59da4b2"
+    },
+    "sync_stores": {
+      "rows": 0,
+      "sha256": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945"
+    }
+  },
+  "integrity": "ok",
+  "foreign_key_violations": 0,
+  "watch_enabled": "0"
+}

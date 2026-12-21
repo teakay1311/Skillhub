@@ -1,0 +1,57 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 13.13s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 9 tests
+test services::github_auth::tests::exchange_diagnostics_never_echo_untrusted_provider_values ... ok
+test services::github_auth::tests::callback_validates_state_host_path_duplicates_and_denial ... ok
+
+running 1 test
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.06s
+
+test services::github_auth::review_probes::cancel_without_login_preserves_the_active_marketplace_lease ... ok
+
+running 1 test
+test services::github_auth::review_probes::active_cancel_publishes_once_and_late_commit_cannot_restore_the_session ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.09s
+
+test services::github_auth::review_probes::active_cancel_publishes_once_and_late_commit_cannot_restore_the_session ... ok
+
+running 1 test
+REVIEW_ROTATION: state_after_cancel=connected; refresh_posts=1; old_refresh_reused=false; next_request_succeeded=true
+test services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.16s
+
+test services::github_auth::review_probes::cancelled_rotation_must_not_retry_old_refresh ... ok
+
+running 1 test
+AUTH_DATA: {"foreign_key_errors":0,"integrity_check":"ok","linked_tables_unchanged":true,"native_start_hint_observed":true,"package_bytes_unchanged":true,"real_agent_installations_tested":false,"revision_uuid_group_state_unchanged":true,"skill_rows":1}
+AUTH_QA: PKCE callback, exact-host header isolation, single-flight rotation, restore, Keychain-save failure, local disconnect/delete failure, stale-generation fence and secret-free status/storage passed
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.55s
+
+test services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process ... ok
+
+running 1 test
+KC_QA: background_noninteractive=true single_worker_progress=true waiter_drop_kept_serializer=true SESSION_status_wait_retained=true logout_not_undone=true
+test services::github_auth::review_probes::blocking_rotation_survives_waiter_drop_and_disconnect_cannot_be_undone ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.16s
+
+
+running 1 test
+test services::github_auth::review_probes::logout_before_owned_login_starts_fences_the_original_intent ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 292 filtered out; finished in 0.58s
+
+test services::github_auth::review_probes::blocking_rotation_survives_waiter_drop_and_disconnect_cannot_be_undone ... ok
+test services::github_auth::review_probes::logout_before_owned_login_starts_fences_the_original_intent ... ok
+test services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 284 filtered out; finished in 2.01s
+

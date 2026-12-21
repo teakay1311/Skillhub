@@ -1,0 +1,186 @@
+
+> skill-manager@0.1.6 test
+> vitest run
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-marketplace-ordering.test.tsx > review: an older same-generation snapshot must not turn confirmed native status into an auth-read error
+REVIEW_SAME_GENERATION {"native":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"visible":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"activityMessage":"","statusReads":2,"showsNativeReason":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (undefined)
+F1_F2_QA {"case":"auth-projection-same","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 24ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (future)
+F1_F2_QA {"case":"auth-projection-future","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (removed)
+F1_F2_QA {"case":"auth-projection-removed","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+stdout | tests/github-marketplace-ordering.test.tsx > review: auth readback must not trigger another automatic index refresh through the Marketplace effect
+REVIEW_MOUNTED_REFRESH {"effectDependenciesChanged":false,"requestsAfterInitialRefresh":1,"requestsAfterReadback":1,"requestsAfterPageEffect":1,"auth":{"configured":true,"state":"reconnect","generation":2}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (expired)
+F1_F2_QA {"case":"auth-projection-expired","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+ ✓ tests/github-marketplace-ordering.test.tsx (2 tests) 69ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 an independent overdue schedule still refreshes once; absorbed auth data is not replayed
+F1_F2_QA {"case":"independent-overdue","afterAuth":1,"afterIdenticalRead":1,"afterIndependentDeadline":2}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 queued mixed causes retain the independent trigger exactly once (auth-first)
+F1_F2_QA {"case":"mixed-auth-first","initial":1,"afterMixed":2,"afterNextAuthOnly":2}
+
+ ✓ tests/fixes-regressions.test.tsx (2 tests) 67ms
+ ✓ tests/domain.test.ts (12 tests) 54ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 queued mixed causes retain the independent trigger exactly once (independent-first)
+F1_F2_QA {"case":"mixed-independent-first","initial":1,"afterMixed":2,"afterNextAuthOnly":2}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 native CANCELLED readback keeps auth provenance and result semantics
+F1_F2_QA {"case":"native-CANCELLED","result":"skipped","totalIncludingExplicitCommand":2,"extraAutomaticRefresh":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 native GITHUB_RECONNECT readback keeps auth provenance and result semantics
+F1_F2_QA {"case":"native-GITHUB_RECONNECT","result":"failed","totalIncludingExplicitCommand":2,"extraAutomaticRefresh":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 mount, config, online and manual retain their distinct triggers and single-flight
+F1_F2_QA {"case":"independent-triggers","mount":1,"online":1,"config":1,"simultaneousManualAndAutoJobs":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for future
+F1_F2_QA {"case":"gate-future","autoCallsBeforeAndAfterDuplicateTrigger":0,"manualFutureCalls":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for disabled
+F1_F2_QA {"case":"gate-disabled","autoCallsBeforeAndAfterDuplicateTrigger":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for quota
+F1_F2_QA {"case":"gate-quota","autoCallsBeforeAndAfterDuplicateTrigger":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for throttle
+F1_F2_QA {"case":"gate-throttle","autoCallsBeforeAndAfterDuplicateTrigger":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 an armed deadline refreshes exactly once when on-time
+F1_F2_QA {"case":"deadline-on-time","beforeDeadline":0,"afterDeadline":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 an armed deadline refreshes exactly once when late
+F1_F2_QA {"case":"deadline-late","beforeDeadline":0,"afterDeadline":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 deadline replacement/removal and unmount cancel every stale timer/listener
+F1_F2_QA {"case":"cleanup","staleCallbacksStartedRequests":0,"activeTimers":0,"onlineListeners":0}
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after CANCELLED without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after GITHUB_RECONNECT without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 old job completion cannot clear the new job refreshing state after auth changes
+F1_F2_QA {"case":"old-job","totalIncludingTwoExplicitCommands":3,"oldJobCannotFinishNew":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 deferred independent event survives a write and does not leak into a later auth-only read
+F1_F2_QA {"case":"deferred-event","afterWriteWithAuth":2,"afterNextAuthOnly":2}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 Library swap cleans old deadlines and listeners while the new Library mount remains usable
+F1_F2_QA {"case":"library-swap","newLibraryRefresh":1,"oldCallbacksRefresh":0,"remainingTimers":0,"remainingOnlineListeners":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 an independent event from the previous Library cannot authorize a new Library auth projection
+F1_F2_QA {"case":"old-owner-cause","oldIndependentEventReused":false,"legitimateNewLibraryMount":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 a replaced future deadline fires at its new time and not at the old time
+F1_F2_QA {"case":"rearmed-deadline","atOldDeadline":0,"atNewDeadline":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 a fresh same-generation status resolves the old hint without hiding the native reason
+F1_F2_QA {"case":"same-generation","statusReads":1,"dataReads":1,"networkRefresh":0,"nativeReasonVisible":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 checking and a final lower response keep the previous read error
+F1_F2_QA {"case":"read-error-lower","retainedWhileChecking":true,"clearedOnlyAfterAcceptance":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 checking and a final failure response keep the previous read error
+F1_F2_QA {"case":"read-error-failure","retainedWhileChecking":true,"clearedOnlyAfterAcceptance":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 superseded response cannot clear errors before the accepted dirty follow-up
+F1_F2_QA {"case":"shared-flight","statusReads":2,"firstResponseDoesNotClearError":true}
+
+stdout | tests/github-followup.test.tsx > R2 confirmed auth change converges with at most one extra data read and no network refresh
+R2_BUDGET {"statusReads":1,"dataReads":2,"networkRefreshes":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > linked Skill/group/package/Agent/consumer/draft data survives all F1/F2 readback outcomes
+F1_F2_QA {"case":"linked-data","checkpoints":["auth-only","independent","ipc-failure","lower-generation","independent-event","mixed-queue","unmount"],"skills":1,"customGroups":1,"packagesReferenced":1,"agents":1,"physicalInstallations":1,"consumerLinks":1,"drafts":1,"unchanged":true,"realNativeData":false}
+
+ ✓ tests/full-repairs.test.tsx (12 tests) 298ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 probe Page: the original timer survives unknown to anonymous/0
+F1_F2_QA {"case":"R1-probe-page","before":"unknown","after":"anonymous/0","timerRetained":true,"callback":{"N":1,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 probe Provider: bootstrap IPC failure then background anonymous/0 preserves the deadline
+F1_F2_QA {"case":"R1-probe-provider","recovery":{"N":0,"S":2,"R":2},"callback":{"N":1,"S":0,"R":1},"timerRetained":true,"cleanup":{"timers":0,"onlineListeners":0}}
+
+ ✓ tests/review-completion.test.tsx (5 tests) 31ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1-T1 keeps the original unknown/0 timer through recovery at 10000/5000/10050 ms
+F1_F2_QA {"case":"R1-T1","t0":0,"T":10000,"D":10050,"acceptedAt":5000,"callbackAt":10050,"generationBefore":"unknown","generationAfter":0,"workspace":"/qa/f1-f2","root":"/qa/f1-f2","recovery":{"N":0,"S":2,"R":2},"callback":{"N":1,"S":0,"R":1},"timerRetained":true,"linkedUnchanged":true,"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1-T2 keeps the original unknown/0 timer through recovery at 10000/10025/10050 ms
+F1_F2_QA {"case":"R1-T2","t0":0,"T":10000,"D":10050,"acceptedAt":10025,"callbackAt":10050,"generationBefore":"unknown","generationAfter":0,"workspace":"/qa/f1-f2","root":"/qa/f1-f2","recovery":{"N":0,"S":2,"R":2},"callback":{"N":1,"S":0,"R":1},"timerRetained":true,"linkedUnchanged":true,"cleanup":{"timers":0,"onlineListeners":0}}
+
+ ✓ tests/catalog-refresh.test.tsx (11 tests) 21ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1-T3 keeps the original unknown/0 timer through recovery at 10000/10049/10050 ms
+F1_F2_QA {"case":"R1-T3","t0":0,"T":10000,"D":10050,"acceptedAt":10049,"callbackAt":10050,"generationBefore":"unknown","generationAfter":0,"workspace":"/qa/f1-f2","root":"/qa/f1-f2","recovery":{"N":0,"S":2,"R":2},"callback":{"N":1,"S":0,"R":1},"timerRetained":true,"linkedUnchanged":true,"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1-T4 keeps the original unknown/0 timer through recovery at 10000/10200/10200 ms
+F1_F2_QA {"case":"R1-T4","t0":0,"T":10000,"D":10050,"acceptedAt":10200,"callbackAt":10200,"generationBefore":"unknown","generationAfter":0,"workspace":"/qa/f1-f2","root":"/qa/f1-f2","recovery":{"N":0,"S":2,"R":2},"callback":{"N":1,"S":0,"R":1},"timerRetained":true,"linkedUnchanged":true,"cleanup":{"timers":0,"onlineListeners":0}}
+
+ ✓ tests/state-bridge.test.ts (28 tests) 39ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1-T6 keeps the original unknown/0 timer through recovery at 100/150/250 ms
+F1_F2_QA {"case":"R1-T6","t0":0,"T":100,"D":250,"acceptedAt":150,"callbackAt":250,"generationBefore":"unknown","generationAfter":0,"workspace":"/qa/f1-f2","root":"/qa/f1-f2","recovery":{"N":0,"S":2,"R":2},"callback":{"N":1,"S":0,"R":1},"timerRetained":true,"linkedUnchanged":true,"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1-T5 recovery after the settled deadline job does not run a catch-up refresh
+F1_F2_QA {"case":"R1-T5","t0":0,"T":10000,"D":10050,"acceptedAt":10051,"callbackAt":10050,"afterRecovery":{"N":0,"S":1,"R":1},"totalN":1,"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 generation fence unknown-to-1 cancels old callbacks and keeps the new owner usable
+F1_F2_QA {"case":"R1-unknown-to-1","oldGeneration":"unknown","newGeneration":1,"oldCallback":{"N":0,"S":0,"R":0},"newCallback":{"N":1,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 68ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 generation fence 0-to-1 cancels old callbacks and keeps the new owner usable
+F1_F2_QA {"case":"R1-0-to-1","oldGeneration":0,"newGeneration":1,"oldCallback":{"N":0,"S":0,"R":0},"newCallback":{"N":1,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 generation fence 1-to-2 cancels old callbacks and keeps the new owner usable
+F1_F2_QA {"case":"R1-1-to-2","oldGeneration":1,"newGeneration":2,"oldCallback":{"N":0,"S":0,"R":0},"newCallback":{"N":1,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 root cleanup fences the old owner while the current timer works
+F1_F2_QA {"case":"R1-owner-root","oldTimerActive":false,"oldListenerActive":false,"oldCallbacks":{"N":0,"S":0,"R":0},"currentCallback":{"N":1,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 workspace cleanup fences the old owner while the current timer works
+F1_F2_QA {"case":"R1-owner-workspace","oldTimerActive":false,"oldListenerActive":false,"oldCallbacks":{"N":0,"S":0,"R":0},"currentCallback":{"N":1,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 remount cleanup fences the old owner while the current timer works
+F1_F2_QA {"case":"R1-owner-remount","oldTimerActive":false,"oldListenerActive":false,"oldCallbacks":{"N":0,"S":0,"R":0},"currentCallback":{"N":1,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 preserved callback respects the current disabled frontend gate
+F1_F2_QA {"case":"R1-gate-disabled","gate":"disabled","needsLiveIndex":false,"enabled":false,"nextRefreshAt":"2026-12-21T00:00:10.000Z","now":1797811210050,"seededAttempt":false,"callback":{"N":0,"S":0,"R":0},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 preserved callback respects the current future frontend gate
+F1_F2_QA {"case":"R1-gate-future","gate":"future","needsLiveIndex":false,"enabled":true,"nextRefreshAt":"2026-12-21T00:01:00.000Z","now":1797811210050,"seededAttempt":false,"callback":{"N":0,"S":0,"R":0},"cleanup":{"timers":0,"onlineListeners":0}}
+
+ ✓ tests/github-followup.test.tsx (29 tests) 555ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 preserved callback respects the current quota frontend gate
+F1_F2_QA {"case":"R1-gate-quota","gate":"quota","needsLiveIndex":false,"enabled":true,"nextRefreshAt":"2026-12-21T00:01:00.000Z","lastErrorCode":"RATE_LIMITED","now":1797811210050,"seededAttempt":false,"callback":{"N":0,"S":0,"R":0},"cleanup":{"timers":0,"onlineListeners":0}}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 preserved callback respects the current throttle frontend gate
+F1_F2_QA {"case":"R1-gate-throttle","gate":"throttle","needsLiveIndex":false,"enabled":true,"nextRefreshAt":"2026-12-21T00:00:10.000Z","now":1797811210050,"seededAttempt":true,"callback":{"N":0,"S":0,"R":0},"cleanup":{"timers":0,"onlineListeners":0}}
+
+ ✓ tests/marketplace-connection.test.ts (1 test) 2ms
+stdout | tests/github-marketplace-lifecycle.test.tsx > R1 timer, online and auto triggers share one pending job after anonymous/0 recovery
+F1_F2_QA {"case":"R1-single-flight","totalN":1,"extraTriggerN":0,"completion":{"N":0,"S":0,"R":1},"cleanup":{"timers":0,"onlineListeners":0}}
+
+ ✓ tests/github-marketplace-lifecycle.test.tsx (51 tests) 542ms
+ ✓ tests/discovery-links.test.ts (4 tests) 9ms
+stdout | tests/review-auth-invalidation.test.ts > must reconcile the native reconnect state after the refresh command loses its lease on 401
+REVIEW_FRONTEND_INVALIDATION: {"visibleState":"reconnect","visibleGeneration":2,"readbackCalls":1}
+
+ ✓ tests/review-auth-invalidation.test.ts (1 test) 3ms
+ ✓ tests/parity-175.test.tsx (3 tests) 471ms
+   ✓ 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > preserves unaffected prototype scenarios and checks folder-sync scenarios separately  353ms
+ ✓ tests/discard-lifecycle.test.tsx (13 tests) 650ms
+
+ Test Files  16 passed (16)
+      Tests  203 passed (203)
+   Start at  10:43:09
+   Duration  1.26s (transform 963ms, setup 0ms, collect 3.87s, tests 2.90s, environment 2ms, prepare 1.08s)
+

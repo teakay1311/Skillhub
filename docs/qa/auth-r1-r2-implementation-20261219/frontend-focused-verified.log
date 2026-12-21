@@ -1,0 +1,23 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/github-followup.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after CANCELLED without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after GITHUB_RECONNECT without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-followup.test.tsx > R2 confirmed auth change converges with at most one extra data read and no network refresh
+R2_BUDGET {"statusReads":1,"dataReads":2,"networkRefreshes":0}
+
+ ✓ tests/github-followup.test.tsx (28 tests) 505ms
+
+ Test Files  1 passed (1)
+      Tests  28 passed (28)
+   Start at  20:42:37
+   Duration  884ms (transform 149ms, setup 0ms, collect 202ms, tests 505ms, environment 0ms, prepare 42ms)
+

@@ -1,0 +1,88 @@
+
+> skill-manager@0.1.6 test
+> vitest run
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ✓ tests/review-completion.test.tsx (5 tests) 34ms
+ ✓ tests/antigravity-regressions.test.tsx (14 tests) 30ms
+ ❯ tests/state-bridge.test.ts (28 tests | 1 failed) 35ms
+   ✓ StateBridge & Dual-Mode Production Translator > GAP-22: hydrates genuine empty DB with zero fake seed skills 3ms
+   ✓ StateBridge & Dual-Mode Production Translator > preserves stable numeric IDs across refreshes and surfaces orphan installs (§22.3) 1ms
+   ✓ StateBridge & Dual-Mode Production Translator > keeps ?screen= scenario parity mode isolated from Tauri production mode 0ms
+   ✓ StateBridge & Dual-Mode Production Translator > Critical #1: sets active group to "Tất cả" so imported skills appear immediately in Library 1ms
+   ✓ StateBridge & Dual-Mode Production Translator > uses backend status truth for mpStatus/mpLocal/scanState in productionMode 1ms
+   ✓ StateBridge & Dual-Mode Production Translator > preserves CloudDeviceRecord adapterKey/customAgentUuid and deviceUuid identity 0ms
+   ✓ StateBridge & Dual-Mode Production Translator > keeps the Cloud probe count through settings refresh only for the current account 9ms
+   × StateBridge & Dual-Mode Production Translator > GAP-22: leaks zero demo/prototype copy when rendering Production Mode UI 5ms
+     → Cannot destructure property 'operation' of 'githubActivity' as it is undefined.
+   ✓ StateBridge & Dual-Mode Production Translator > Round-2 High #3/#4: hydrates scan.scope, trusts l.tracked, and builds consistent CloudRestoreRequest 1ms
+   ✓ StateBridge & Dual-Mode Production Translator > Round-2 Low #1: disables Uninstall button for protected-only targets and cleans Restore modal copy 4ms
+   ✓ StateBridge & Dual-Mode Production Translator > Round-2 High #1: commands.rs uses emit_library_refreshed for sync_now/sync_first_setup and marks dirty on repo/device mutations 1ms
+   ✓ retains active group and agent by UUID after renaming 0ms
+   ✓ retains a real group named __proto__ through a JSON round trip and refresh 0ms
+   ✓ retains a real group named constructor through a JSON round trip and refresh 0ms
+   ✓ retains a real group named toString through a JSON round trip and refresh 0ms
+   ✓ retains a real group named hasOwnProperty through a JSON round trip and refresh 0ms
+   ✓ retains a real group named Thiết kế through a JSON round trip and refresh 0ms
+   ✓ keeps the metadata draft on the selected UUID when its old name is reused 2ms
+   ✓ keeps direct URL results usable after a catalog reload 1ms
+   ✓ Group identity across library refreshes > preserves the original group draft when a name is reused 1ms
+   ✓ Group identity across library refreshes > preserves the original move draft when a name is reused 0ms
+   ✓ Group identity across library refreshes > preserves the original import draft when a name is reused 1ms
+   ✓ preserves drafts while refreshing pending conflict and defaults legacy status to false 0ms
+   ✓ folder connection shows both explicit setup choices without account login 1ms
+   ✓ catalog provenance and refresh readback preserve draft/filter and reset loading only on workspace change 1ms
+   ✓ System consistency summary reader > preserves loaded content only for the same workspace, root and commit 0ms
+   ✓ System consistency summary reader > does not label a writable root as a detected application 0ms
+   ✓ escalates queued catalog reads when a library mutation requests a full snapshot 0ms
+ ❯ tests/fixes-regressions.test.tsx (2 tests | 1 failed) 72ms
+   × IC6 exposes archived backups while disconnected and keeps restore availability 12ms
+     → Cannot destructure property 'operation' of 'githubActivity' as it is undefined.
+   ✓ BUG59 global-only selection normalizes Project and never toasts success for no additions 59ms
+ ✓ tests/domain.test.ts (12 tests) 131ms
+ ✓ tests/github-followup.test.tsx (14 tests) 255ms
+ ✓ tests/full-repairs.test.tsx (12 tests) 347ms
+stdout | tests/review-auth-invalidation.test.ts > must reconcile the native reconnect state after the refresh command loses its lease on 401
+REVIEW_FRONTEND_INVALIDATION: {"visibleState":"reconnect","visibleGeneration":2,"readbackCalls":1}
+
+ ✓ tests/review-auth-invalidation.test.ts (1 test) 3ms
+ ✓ tests/marketplace-detail-race.test.tsx (15 tests) 111ms
+ ✓ tests/catalog-refresh.test.tsx (11 tests) 45ms
+ ✓ tests/discovery-links.test.ts (4 tests) 20ms
+ ✓ tests/marketplace-connection.test.ts (1 test) 2ms
+ ✓ tests/discard-lifecycle.test.tsx (13 tests) 696ms
+ ✓ tests/parity-175.test.tsx (3 tests) 589ms
+   ✓ 175-Scenario React UI vs Skill_Manager_Interactive.svg Parity > preserves unaffected prototype scenarios and checks folder-sync scenarios separately  465ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/fixes-regressions.test.tsx > IC6 exposes archived backups while disconnected and keeps restore availability
+ FAIL  tests/state-bridge.test.ts > StateBridge & Dual-Mode Production Translator > GAP-22: leaks zero demo/prototype copy when rendering Production Mode UI
+TypeError: Cannot destructure property 'operation' of 'githubActivity' as it is undefined.
+ ❯ GitHubConnectionSettings src/components/pages/GitHubConnectionSettings.tsx:8:11
+      6|   const { state, githubActivity, refreshGitHubStatus, runGitHubAction …
+      7|   const status = state.githubConnection;
+      8|   const { operation, checking, message } = githubActivity;
+       |           ^
+      9|   useEffect(() => { void refreshGitHubStatus(); }, [refreshGitHubStatu…
+     10|   const disconnecting = operation === 'disconnect';
+ ❯ Object.react_stack_bottom_frame ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:10371:18
+ ❯ renderWithHooks ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5361:19
+ ❯ renderElement ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:5796:23
+ ❯ retryNode ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6783:21
+ ❯ renderNodeDestructive ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6717:11
+ ❯ renderNode ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:7268:18
+ ❯ renderChildrenArray ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:7029:11
+ ❯ retryNode ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6796:13
+ ❯ renderNodeDestructive ../../../Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/node_modules/.pnpm/react-dom@19.3.1_react@19.3.1/node_modules/react-dom/cjs/react-dom-server-legacy.node.development.js:6717:11
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+
+ Test Files  2 failed | 12 passed (14)
+      Tests  2 failed | 133 passed (135)
+   Start at  19:59:17
+   Duration  1.89s (transform 1.22s, setup 0ms, collect 4.69s, tests 2.37s, environment 2ms, prepare 1.35s)
+

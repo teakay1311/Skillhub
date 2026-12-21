@@ -1,0 +1,35 @@
+{
+  "mode": "delegation",
+  "diff_mode": "workspace",
+  "baseline_head": "18e2f1e69872782c64e7d5273247141184971b03",
+  "total_files": 64,
+  "reviewed_files": 25,
+  "skipped_files": 39,
+  "coverage_rate": 39.0625,
+  "reviewable_count": 25,
+  "reviewable_coverage_rate": 100,
+  "supplemental_files_reviewed": 7,
+  "functional_scope_files": 32,
+  "functional_scope_reviewed_files": 32,
+  "functional_scope_coverage_rate": 100,
+  "generated_evidence_excluded": 32,
+  "whole_inventory_reviewed_including_supplemental": 32,
+  "whole_inventory_coverage_rate": 50,
+  "findings": {
+    "high": 1,
+    "medium": 2
+  },
+  "existing_tests": {
+    "frontend_passed": 95,
+    "worker_passed": 5,
+    "backend_regressions_passed": 269,
+    "backend_github_passed": 11,
+    "backend_ignored": 4,
+    "backend_filtered": 2
+  },
+  "review_probes": {
+    "rust_expected_failures": 3,
+    "frontend_expected_failures": 1,
+    "verified_distinct_defects": 3
+  }
+}

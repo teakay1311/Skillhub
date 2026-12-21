@@ -1,0 +1,68 @@
+[
+  {
+    "id": "R1-core",
+    "requirement": "Native Hủy trước owned task; probe gốc đỏ→xanh",
+    "result": "PASS",
+    "evidence": "auth-verified.log"
+  },
+  {
+    "id": "R1-pre-first-poll",
+    "requirement": "Targeted Cancel trước Connect first poll, không event/HTTP/browser/save; giữ lease",
+    "result": "PASS",
+    "evidence": "auth-verified.log"
+  },
+  {
+    "id": "R1-identity",
+    "requirement": "ID nhầm/trễ, duplicate, stale/future generation, cặp args sai, pending 16/17",
+    "result": "PASS",
+    "evidence": "auth-verified.log"
+  },
+  {
+    "id": "R1-lifetime",
+    "requirement": "Waiter drop giữ serializer; lỗi setup cleanup; logout/late commit/Keychain failure",
+    "result": "PASS",
+    "evidence": "auth-verified.log"
+  },
+  {
+    "id": "R1-frontend",
+    "requirement": "Giữ mã lượt khi retry/remount; Hủy trước dispatch chỉ dừng local preparation; kiểm casing IPC",
+    "result": "PASS",
+    "evidence": "frontend-all.log"
+  },
+  {
+    "id": "R2-core",
+    "requirement": "AppProvider + catalogService thật; CANCELLED/GITHUB_RECONNECT; không có event hỗ trợ",
+    "result": "PASS",
+    "evidence": "frontend-all.log"
+  },
+  {
+    "id": "R2-fallback",
+    "requirement": "Bootstrap unknown auth, IPC lỗi, canonical/hint mâu thuẫn, catalog success không biến thành network error",
+    "result": "PASS",
+    "evidence": "frontend-all.log"
+  },
+  {
+    "id": "R2-bounds",
+    "requirement": "Burst trùng tối đa 2 status read, queued hint lỗi không retry, auth đổi chỉ 1 data read bổ sung/0 network refresh",
+    "result": "PASS",
+    "evidence": "frontend-all.log"
+  },
+  {
+    "id": "R2-ownership",
+    "requirement": "Unmount, same-generation, canonical qua Library swap và queued Library change",
+    "result": "PASS",
+    "evidence": "frontend-all.log"
+  },
+  {
+    "id": "DATA",
+    "requirement": "Một fixture với dữ liệu có JOIN hợp lệ và 8 checkpoint auth; byte equality; integrity/FK",
+    "result": "PASS",
+    "evidence": "data-before-after.json"
+  },
+  {
+    "id": "REGRESSION",
+    "requirement": "Frontend full + native auth/runtime 401/queued logout; build/check",
+    "result": "PASS",
+    "evidence": "summary.json"
+  }
+]

@@ -1,0 +1,271 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-marketplace-ordering.test.tsx > review: an older same-generation snapshot must not turn confirmed native status into an auth-read error
+REVIEW_SAME_GENERATION {"native":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"visible":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"activityMessage":"","statusReads":2,"showsNativeReason":true}
+
+ ✓ tests/catalog-refresh.test.tsx (11 tests) 15ms
+ ❯ tests/github-marketplace-lifecycle.test.tsx (24 tests | 24 failed) 45ms
+   × F1 full lifecycle: auth and quota projection across renders do not refresh (undefined) 12ms
+     → expected undefined to be defined
+   × F1 full lifecycle: auth and quota projection across renders do not refresh (future) 2ms
+     → expected undefined to be defined
+   × F1 full lifecycle: auth and quota projection across renders do not refresh (removed) 2ms
+     → expected undefined to be defined
+   × F1 full lifecycle: auth and quota projection across renders do not refresh (expired) 2ms
+     → expected undefined to be defined
+   × F1 an independent overdue schedule still refreshes once; absorbed auth data is not replayed 1ms
+     → expected undefined to be defined
+   × F1 queued mixed causes retain the independent trigger exactly once (auth-first) 1ms
+     → expected undefined to be defined
+   × F1 queued mixed causes retain the independent trigger exactly once (independent-first) 1ms
+     → expected undefined to be defined
+   × F1 native CANCELLED readback keeps auth provenance and result semantics 1ms
+     → expected undefined to be defined
+   × F1 native GITHUB_RECONNECT readback keeps auth provenance and result semantics 2ms
+     → expected undefined to be defined
+   × F1 mount, config, online and manual retain their distinct triggers and single-flight 3ms
+     → expected undefined to be defined
+   × F1 auto gate stays blocked for future 2ms
+     → expected undefined to be defined
+   × F1 auto gate stays blocked for disabled 1ms
+     → expected undefined to be defined
+   × F1 auto gate stays blocked for quota 1ms
+     → expected undefined to be defined
+   × F1 auto gate stays blocked for throttle 1ms
+     → expected undefined to be defined
+   × F1 an armed deadline refreshes exactly once when on-time 1ms
+     → expected undefined to be defined
+   × F1 an armed deadline refreshes exactly once when late 1ms
+     → expected undefined to be defined
+   × F1 deadline replacement/removal and unmount cancel every stale timer/listener 1ms
+     → expected undefined to be defined
+   × F1 old job completion cannot clear the new job refreshing state after auth changes 1ms
+     → expected undefined to be defined
+   × F2 a fresh same-generation status resolves the old hint without hiding the native reason 1ms
+     → expected undefined to be defined
+   × F2 checking and a final lower response keep the previous read error 1ms
+     → expected undefined to be defined
+   × F2 checking and a final failure response keep the previous read error 1ms
+     → expected undefined to be defined
+   × F2 superseded response cannot clear errors before the accepted dirty follow-up 1ms
+     → expected undefined to be defined
+   × F2 a hint ahead of an accepted status stays unresolved and public data remains linked 2ms
+     → expected undefined to be defined
+   × linked Skill/group/package/Agent/consumer/draft data survives all F1/F2 readback outcomes 1ms
+     → expected undefined to be defined
+stdout | tests/github-marketplace-ordering.test.tsx > review: auth readback must not trigger another automatic index refresh through the Marketplace effect
+REVIEW_MOUNTED_REFRESH {"effectDependenciesChanged":false,"requestsAfterInitialRefresh":1,"requestsAfterReadback":1,"requestsAfterPageEffect":1,"auth":{"configured":true,"state":"reconnect","generation":2}}
+
+ ✓ tests/github-marketplace-ordering.test.tsx (2 tests) 64ms
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after CANCELLED without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-followup.test.tsx > R2 readback reconciles native reconnect after GITHUB_RECONNECT without an event through the real provider
+R2_READBACK {"native":{"configured":true,"state":"reconnect","generation":2},"visible":{"configured":true,"state":"reconnect","generation":2},"statusReads":2,"dataReads":1}
+
+stdout | tests/github-followup.test.tsx > R2 confirmed auth change converges with at most one extra data read and no network refresh
+R2_BUDGET {"statusReads":1,"dataReads":2,"networkRefreshes":0}
+
+ ✓ tests/github-followup.test.tsx (29 tests) 560ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 24 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (undefined)
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (future)
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (removed)
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (expired)
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:121:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 an independent overdue schedule still refreshes once; absorbed auth data is not replayed
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:137:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 queued mixed causes retain the independent trigger exactly once (auth-first)
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 queued mixed causes retain the independent trigger exactly once (independent-first)
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:147:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 native CANCELLED readback keeps auth provenance and result semantics
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 native GITHUB_RECONNECT readback keeps auth provenance and result semantics
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:160:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 mount, config, online and manual retain their distinct triggers and single-flight
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:169:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for future
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for disabled
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for quota
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for throttle
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:183:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 an armed deadline refreshes exactly once when on-time
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 an armed deadline refreshes exactly once when late
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:191:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 deadline replacement/removal and unmount cancel every stale timer/listener
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:200:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 old job completion cannot clear the new job refreshing state after auth changes
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:212:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F2 a fresh same-generation status resolves the old hint without hiding the native reason
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:221:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F2 checking and a final lower response keep the previous read error
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F2 checking and a final failure response keep the previous read error
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:231:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F2 superseded response cannot clear errors before the accepted dirty follow-up
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:241:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F2 a hint ahead of an accepted status stays unresolved and public data remains linked
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:251:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/24]⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > linked Skill/group/package/Agent/consumer/draft data survives all F1/F2 readback outcomes
+AssertionError: expected undefined to be defined
+ ❯ setup tests/github-marketplace-lifecycle.test.tsx:107:35
+    105|   const stop = () => { stopPage(); stopped = true; cleanup('provider')…
+    106|   dispose = stop;
+    107|   await flush(); expect(handlers).toBeDefined();
+       |                                   ^
+    108|   const raw = app.getRawState(); raw.editor = {id: raw.items[0].id, sk…
+    109|   if (mount) { mounted = true; await flush(); }
+ ❯ tests/github-marketplace-lifecycle.test.tsx:265:13
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/24]⎯
+
+
+ Test Files  1 failed | 3 passed (4)
+      Tests  24 failed | 42 passed (66)
+   Start at  08:28:09
+   Duration  1.01s (transform 387ms, setup 0ms, collect 896ms, tests 685ms, environment 0ms, prepare 224ms)
+

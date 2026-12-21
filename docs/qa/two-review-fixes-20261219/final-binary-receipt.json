@@ -1,0 +1,37 @@
+{
+  "plan": {
+    "version": 1,
+    "root": "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/stale/library",
+    "root_identity": "16777231:122786024",
+    "workspace": "94acaf59-dc2d-4f1f-8ab2-e4def8c4bb79",
+    "fingerprint": "3bad4e9793340154fe91a18046bbb5b4d349bdefeb63ff0529080d6ba4daa51b",
+    "approved_names": {
+      "legacy-a": "Approved A"
+    },
+    "changes": [
+      {
+        "kind": "repair_slug",
+        "uuid": "legacy-a",
+        "before": "stale-slug",
+        "after": "legacy-a",
+        "hash": "196795cfce5345ed9b95c1158208f860d762ee33aac53e199e0aa115a66b6adf",
+        "revision": 3
+      },
+      {
+        "kind": "rename",
+        "uuid": "legacy-a",
+        "before": "Old legacy-a",
+        "after": "Approved A"
+      },
+      {
+        "kind": "reindex",
+        "uuid": "legacy-a"
+      }
+    ],
+    "review": []
+  },
+  "backup": "/private/tmp/skillhub-two-fixes-implementation-20261219/final-binary-receipt.before.sqlite",
+  "backup_sha256": "07e2534756a0211924ec469b221f5b1f8b0f3b2df81a8f6b310fb3965e05e6de",
+  "after_fingerprint": "1c1cfcdd175beceedef3a243bbd7589cca2afee35d8aed315c0e5cae037804db",
+  "status": "prepared"
+}

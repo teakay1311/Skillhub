@@ -1,0 +1,20 @@
+{
+  "implementation_before_count": 350,
+  "implementation_after_count": 351,
+  "review_matches_implementation_after": true,
+  "latest_changed_paths": [
+    "src-tauri/src/commands.rs",
+    "src-tauri/src/core/github_credentials.rs",
+    "src-tauri/src/services/fix_regressions.rs",
+    "src-tauri/src/services/github_auth.rs",
+    "src-tauri/src/services/review_auth_probes.rs",
+    "src-tauri/src/services/review_runtime_probes.rs",
+    "src/components/pages/GitHubConnectionSettings.tsx",
+    "src/state/AppContext.tsx",
+    "tests/fixes-regressions.test.tsx",
+    "tests/github-followup.test.tsx",
+    "tests/state-bridge.test.ts"
+  ],
+  "identical_frontend_probe": true,
+  "identical_native_probe": true
+}

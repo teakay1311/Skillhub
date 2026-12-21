@@ -1,0 +1,389 @@
+[
+  {
+    "path": ".gitignore",
+    "status": "modified",
+    "insertions": 5,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 1,
+    "sha256": "28cbe476ccc2e1af8961abc192fd7427eb8e0eea054534ce3f0c23d07919e0ef"
+  },
+  {
+    "path": "src-tauri/Cargo.toml",
+    "status": "modified",
+    "insertions": 5,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 2,
+    "sha256": "a3392a9d0432bfd1689712f61748e51278e1563ead7687712cbe6587b836d257"
+  },
+  {
+    "path": "src-tauri/examples/repair_local_data.rs",
+    "status": "modified",
+    "insertions": 53,
+    "deletions": 3,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "ca25dfc99394928f213e07ca9ce58a2ed6f6fb81faa8e2e0af26a4f32cc22426"
+  },
+  {
+    "path": "src-tauri/src/commands.rs",
+    "status": "modified",
+    "insertions": 32,
+    "deletions": 4,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "9c2f9dd7714af6d765879728bfa526bebb97a045d6f924d0ef5ed17a82b51415"
+  },
+  {
+    "path": "src-tauri/src/core/fs_atomic.rs",
+    "status": "modified",
+    "insertions": 33,
+    "deletions": 8,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "ce2636744a9c193a8d2527c3d267ddedcc0c6652329f6309056a4e6913cd6875"
+  },
+  {
+    "path": "src-tauri/src/core/mod.rs",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "ef234817cb026f9f34f4f814983a98f8f9f3de97e3b80487f46f6fec97120477"
+  },
+  {
+    "path": "src-tauri/src/core/models.rs",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "5b6757aa72d4ee923e3bdcf5403c8c9061aa74830b5af500f9a8691363db3bf4"
+  },
+  {
+    "path": "src-tauri/src/lib.rs",
+    "status": "modified",
+    "insertions": 17,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "367050a72eb97488b2dd87075ffdaf6da42a28e7c6344c2c6ae32172bf9dd888"
+  },
+  {
+    "path": "src-tauri/src/services/cloud_sync.rs",
+    "status": "modified",
+    "insertions": 7,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "71cef89f93ce690d1930270c8436e1ec8c62f3132228d21271603a157d75c27e"
+  },
+  {
+    "path": "src-tauri/src/services/fix_regressions.rs",
+    "status": "modified",
+    "insertions": 54,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "909bb2997496a8b481643b6c3755478bf28e925f32ace05e7173116db3d2ecfb"
+  },
+  {
+    "path": "src-tauri/src/services/folder_store.rs",
+    "status": "modified",
+    "insertions": 6,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "0ac9323f51555ca658f309a52e0d833e7ec655516315a114b896bc4b92f81303"
+  },
+  {
+    "path": "src-tauri/src/services/github_runtime.rs",
+    "status": "modified",
+    "insertions": 117,
+    "deletions": 12,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "ee469debf9bdb99d611783c94876c9dc99dfff6843b9e980303cfd4ad24c64e7"
+  },
+  {
+    "path": "src-tauri/src/services/marketplace.rs",
+    "status": "modified",
+    "insertions": 108,
+    "deletions": 34,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "1d370e78fbaa830b6a01ecd5e867c87b5166e919f306e3c1d634f393d430d3bf"
+  },
+  {
+    "path": "src-tauri/src/services/mod.rs",
+    "status": "modified",
+    "insertions": 3,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "1afb2ba8d5e541c129f5db1236b543ec5b31286d69abb001b49bf51c6387f97a"
+  },
+  {
+    "path": "src-tauri/src/services/scanner.rs",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 2,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "b5466b3c3278fa3a76b3d1b7166128d1ce0178e9e43fa611708f390a60327b21"
+  },
+  {
+    "path": "src-tauri/src/services/source_policy.rs",
+    "status": "modified",
+    "insertions": 3,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "364959a6467f553e2c8bceb181c12d5eed29966a4192a9058f76c2b0c3f22060"
+  },
+  {
+    "path": "src-tauri/src/services/source_registry.rs",
+    "status": "modified",
+    "insertions": 3,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "27a8423abe73398e25c2eddcc660d917a4384387af7c6ed9431b1f4c8c5603ee"
+  },
+  {
+    "path": "src-tauri/src/services/transfer.rs",
+    "status": "modified",
+    "insertions": 16,
+    "deletions": 11,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "a544f94a423e67ab6bd35d1afdce5754d0ee6d04579ecca719cb41fc7965d53b"
+  },
+  {
+    "path": "src-tauri/src/services/watcher.rs",
+    "status": "modified",
+    "insertions": 72,
+    "deletions": 18,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "fa03fcced3eeaed5b3be7e748addf3f2add924c4a148d3033240262916b7fb32"
+  },
+  {
+    "path": "src/components/modals/CloudModals.tsx",
+    "status": "modified",
+    "insertions": 3,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "2fa24d12464280b51bf7e02bd640f1a489d255a21e9d65f3f7a4bc41776d3eac"
+  },
+  {
+    "path": "src/components/modals/CoreModals.tsx",
+    "status": "modified",
+    "insertions": 3,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "dc2bac3d297fcd11965a78bcd28024969d0ea69e80d219948c1b97142043994b"
+  },
+  {
+    "path": "src/components/modals/MarketplaceModals.tsx",
+    "status": "modified",
+    "insertions": 14,
+    "deletions": 4,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "c480350737d08a245c1790ca32be4fd8cb7b0b74b5f7a15ace040d14415481f3"
+  },
+  {
+    "path": "src/components/pages/AgentsPage.tsx",
+    "status": "modified",
+    "insertions": 3,
+    "deletions": 2,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "7c878944586a304192916f6f84f0d29fd3cc5112827af225310f542c3fce5dad"
+  },
+  {
+    "path": "src/components/pages/MarketplacePage.tsx",
+    "status": "modified",
+    "insertions": 17,
+    "deletions": 8,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "59bdf0e826de9a8f0844bf8b5e22c7a32831abfbbb962254c7c9c1cd37179aa4"
+  },
+  {
+    "path": "src/components/pages/SettingsPage.tsx",
+    "status": "modified",
+    "insertions": 5,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "9fb829ddadf273b2ca13e2e8df342681d99fa9d9e04caa5d1ec7b5cb8f2c161a"
+  },
+  {
+    "path": "src/components/pages/SkillDetailPane.tsx",
+    "status": "modified",
+    "insertions": 9,
+    "deletions": 1,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "565624a96e4a87dbba46ddd9c76788aec6100e026ae94f25489f10b7f90d374d"
+  },
+  {
+    "path": "src/components/pages/SkillEditorView.tsx",
+    "status": "modified",
+    "insertions": 0,
+    "deletions": 3,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "1abcc55e12d3e2fe03fb629adf19007abc81eb5ed2dd39c2ffddfcac997af99e"
+  },
+  {
+    "path": "src/services/tauri/catalogService.ts",
+    "status": "modified",
+    "insertions": 13,
+    "deletions": 5,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "67d3b6b4d216355d9352ddcf6d222811745836e7744d91125d392c9f26d25abb"
+  },
+  {
+    "path": "src/services/tauri/stateBridge.ts",
+    "status": "modified",
+    "insertions": 6,
+    "deletions": 5,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "74229235fc6b8ea384bd121ad5b4a24164e101397cfe4b24a0ab36d28920eeb7"
+  },
+  {
+    "path": "src/services/tauri/tauriBackend.ts",
+    "status": "modified",
+    "insertions": 27,
+    "deletions": 5,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "5850a8ece1fa9afb12796f7901a159978039c5f48f16962de635d9890a263f0e"
+  },
+  {
+    "path": "src/state/AppContext.tsx",
+    "status": "modified",
+    "insertions": 78,
+    "deletions": 25,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "03e4a9d06561811225ca7aaef5aafce5a46649837ea69a560a10b7a79cab8ccb"
+  },
+  {
+    "path": "src/types/models.ts",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "85b2bacf64244dce1e864e2af69224e27032743a7c782df088ffca47ca5c7cb4"
+  },
+  {
+    "path": "services/github-oauth/worker.mjs",
+    "status": "added",
+    "insertions": 155,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "d542d4f540f348f940e874acb79885cb67ae1ec59243911be8d1f1972fe89638"
+  },
+  {
+    "path": "services/github-oauth/worker.test.mjs",
+    "status": "added",
+    "insertions": 47,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "a28ef12efe55775ccbefc3c6af62162cabc5a38446506f2f5140d7b129701f2a"
+  },
+  {
+    "path": "services/github-oauth/wrangler.jsonc",
+    "status": "added",
+    "insertions": 13,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 5,
+    "sha256": "1f2f413b00afd661afb6674ce80c1ed1567855607f1be40262546c5ec5c042b3"
+  },
+  {
+    "path": "src-tauri/examples/seed_repair_smoke.rs",
+    "status": "added",
+    "insertions": 22,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "e101f6cbae4acc3c1f72df10162e6747622062c4a7dd4b3e62500619de3e4f1c"
+  },
+  {
+    "path": "src-tauri/resources/github-oauth.json",
+    "status": "added",
+    "insertions": 4,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 5,
+    "sha256": "8cd9e1355b5d24957d3b34c28219ae24de74cdf514ca2d865f458281b94a00c8"
+  },
+  {
+    "path": "src-tauri/src/core/github_credentials.rs",
+    "status": "added",
+    "insertions": 118,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "7cfcab9d748785ec47e922ffe8e0cfcaaa2e5252b0f2916e8933d70a27cb7325"
+  },
+  {
+    "path": "src-tauri/src/services/github_auth.rs",
+    "status": "added",
+    "insertions": 970,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "b021dd058a22878b4c67ea3d3facb4499bf4e416c0a08d9cf9706d139cccea71"
+  },
+  {
+    "path": "src-tauri/src/services/review_auth_probes.rs",
+    "status": "added",
+    "insertions": 92,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "59a4e9fb0637dd5a03e36df7de44ff8d9fd752b01d25e13a0fd6998947e90680"
+  },
+  {
+    "path": "src-tauri/src/services/review_runtime_probes.rs",
+    "status": "added",
+    "insertions": 60,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 3,
+    "sha256": "e992752af3233841fdff7e1043f2dad31ed4623d61d68d2465c00efa45fd21ef"
+  },
+  {
+    "path": "src/components/pages/GitHubConnectionSettings.tsx",
+    "status": "added",
+    "insertions": 53,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "3a4f4023ecdc86116a73a4a99d74193c8a5833c267418ce19718881dbcbcae79"
+  },
+  {
+    "path": "src/services/tauri/marketplaceConnection.ts",
+    "status": "added",
+    "insertions": 14,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "rule_group": 4,
+    "sha256": "da18e9b85cd4b816583747964b9d08d788481ac45445e798a34d7dc1c4937089"
+  }
+]

@@ -1,0 +1,10 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.99s
+     Running unittests src/lib.rs (target/debug/deps/skill_manager_lib-ecab6a4c0c31dd2f)
+
+running 1 test
+R1_JOURNAL native_error_kind="internal" failed_delete_kept_text=true successful_delete_removed_journal=true reopened_dirty_recovery=true package_revision_group_unchanged=true
+test services::fix_regressions::r1_failed_delete_retains_recovery_and_reopened_editor_has_a_new_journal ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 287 filtered out; finished in 0.02s
+

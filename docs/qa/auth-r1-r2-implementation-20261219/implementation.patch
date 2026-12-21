@@ -1,0 +1,936 @@
+--- a/src-tauri/src/commands.rs
++++ b/src-tauri/src/commands.rs
+@@ -1377,10 +1377,15 @@
+     crate::services::github_auth::status()
+ }
+ #[tauri::command]
+-pub async fn github_connect(app: AppHandle) -> AppResult<crate::services::github_auth::Status> {
++pub async fn github_connect(app: AppHandle, intent_id: Option<String>, expected_generation: Option<u64>) -> AppResult<crate::services::github_auth::Status> {
+     use tauri_plugin_opener::OpenerExt;
+     let browser = app.clone();
+-    let result = crate::services::github_auth::connect(move |url| browser.opener().open_url(url, None::<&str>).map_err(|_|AppError::internal("Không mở được trình duyệt đăng nhập."))).await;
++    let open = move |url| browser.opener().open_url(url, None::<&str>).map_err(|_|AppError::internal("Không mở được trình duyệt đăng nhập."));
++    let result = if intent_id.is_none() && expected_generation.is_none() {
++        crate::services::github_auth::connect(open).await
++    } else {
++        crate::services::github_auth::connect_with_intent(open, intent_id, expected_generation).await
++    };
+     let _=app.emit("github-connection-changed",crate::services::github_auth::status());
+     result
+ }
+@@ -1391,4 +1396,6 @@
+     result
+ }
+ #[tauri::command]
+-pub fn github_cancel_connect() { crate::services::github_auth::cancel(); }
++pub fn github_cancel_connect(intent_id: Option<String>, expected_generation: Option<u64>) -> AppResult<()> {
++    crate::services::github_auth::cancel_with_intent(intent_id, expected_generation)
++}
+--- a/src-tauri/src/services/github_auth.rs
++++ b/src-tauri/src/services/github_auth.rs
+@@ -7,6 +7,7 @@
+ use serde::{Deserialize, Serialize};
+ use sha2::{Digest, Sha256};
+ use std::{
++    collections::HashSet,
+     path::PathBuf,
+     sync::{Arc, OnceLock, RwLock},
+ };
+@@ -42,6 +43,46 @@
+     tokens: Option<Tokens>,
+     status: Status,
+     cancel: Option<Arc<Notify>>,
++    active_intent: Option<LoginIntent>,
++    pending_cancels: HashSet<uuid::Uuid>,
++}
++impl Session {
++    fn advance_generation(&mut self) {
++        self.generation += 1;
++        self.pending_cancels.clear();
++    }
++}
++
++#[derive(Clone, PartialEq, Eq)]
++struct LoginIntent {
++    id: uuid::Uuid,
++    generation: u64,
++}
++impl LoginIntent {
++    fn parse(id: Option<String>, generation: Option<u64>) -> AppResult<Option<Self>> {
++        match (id, generation) {
++            (None, None) => Ok(None),
++            (Some(id), Some(generation)) => Ok(Some(Self {
++                id: uuid::Uuid::parse_str(&id).map_err(|_| AppError::validation("Mã lượt đăng nhập không hợp lệ."))?,
++                generation,
++            })),
++            _ => Err(AppError::validation("Mã lượt đăng nhập và generation phải được gửi cùng nhau.")),
++        }
++    }
++}
++
++// Bounded RAM-only signals; generation fencing retires them without a TTL/replay window.
++const MAX_PENDING_CANCELS: usize = 16;
++fn check_intent(s: &mut Session, intent: Option<&LoginIntent>) -> AppResult<()> {
++    if let Some(intent) = intent {
++        if intent.generation > s.generation {
++            return Err(AppError::validation("Generation đăng nhập không hợp lệ."));
++        }
++        if intent.generation < s.generation || s.pending_cancels.remove(&intent.id) {
++            return Err(AppError::cancelled());
++        }
++    }
++    Ok(())
+ }
+ static SESSION: OnceLock<RwLock<Session>> = OnceLock::new();
+ static STORE: OnceLock<(PathBuf, String)> = OnceLock::new();
+@@ -175,7 +216,7 @@
+     })
+ }
+ fn install(s: &mut Session, tokens: Tokens) {
+-    s.generation += 1;
++    s.advance_generation();
+     s.status = Status {
+         state: "connected".into(),
+         login: Some(tokens.login.clone()),
+@@ -188,7 +229,8 @@
+ pub fn disconnect() -> AppResult<Status> {
+     // Fence in-flight HTTP/publication first, even if persistence or Keychain deletion fails.
+     let mut s = session().write().unwrap();
+-    s.generation += 1;
++    s.advance_generation();
++    s.active_intent = None;
+     if let Some(cancel) = s.cancel.take() {
+         cancel.notify_one();
+     }
+@@ -214,7 +256,7 @@
+ pub fn invalidate(epoch: &Lease) -> AppError {
+     let mut s = session().write().unwrap();
+     if s.generation == epoch.generation {
+-        s.generation += 1;
++        s.advance_generation();
+         s.tokens = None;
+         s.status.state = "reconnect".into();
+         s.status.message = Some("GitHub đã từ chối token. Hãy kết nối lại.".into());
+@@ -226,8 +268,14 @@
+ }
+ pub fn cancel() {
+     let mut s = session().write().unwrap();
+-    let Some(cancel) = s.cancel.take() else { return; };
+-    s.generation += 1;
++    if !cancel_active(&mut s) { return; }
++    drop(s);
++    publish_status();
++}
++fn cancel_active(s: &mut Session) -> bool {
++    let Some(cancel) = s.cancel.take() else { return false; };
++    s.advance_generation();
++    s.active_intent = None;
+     cancel.notify_one();
+     s.status.state = if s.tokens.is_some() {
+         "connected"
+@@ -235,8 +283,24 @@
+         "anonymous"
+     }
+     .into();
+-    drop(s);
+-    publish_status();
++    true
++}
++pub fn cancel_with_intent(id: Option<String>, generation: Option<u64>) -> AppResult<()> {
++    let Some(intent) = LoginIntent::parse(id, generation)? else { cancel(); return Ok(()); };
++    let mut s = session().write().unwrap();
++    if intent.generation > s.generation { return Err(AppError::validation("Generation đăng nhập không hợp lệ.")); }
++    if intent.generation < s.generation { return Ok(()); }
++    if s.active_intent.as_ref() == Some(&intent) && s.cancel.is_some() {
++        cancel_active(&mut s);
++        drop(s);
++        publish_status();
++    } else {
++        if !s.pending_cancels.contains(&intent.id) && s.pending_cancels.len() >= MAX_PENDING_CANCELS {
++            return Err(AppError::conflict("GITHUB_AUTH_IN_PROGRESS", "Chưa xác nhận được Hủy", "Chưa thể nhận thêm lượt Hủy. Hãy hoàn tất lượt hiện tại rồi thử lại.", None));
++        }
++        s.pending_cancels.insert(intent.id);
++    }
++    Ok(())
+ }
+ #[derive(Clone)]
+ pub struct Lease {
+@@ -480,7 +544,7 @@
+           if s.generation == generation {
+             // A consumed/rotated refresh token must never be retried after an ambiguous result.
+             s.tokens = None;
+-            s.generation += 1;
++            s.advance_generation();
+             s.status.state = "reconnect".into();
+             s.status.message =
+                 Some("Cần kết nối lại GitHub; không gửi lại token làm mới cũ.".into());
+@@ -493,6 +557,12 @@
+ }
+ 
+ pub async fn connect(open: impl FnOnce(String) -> AppResult<()> + Send + 'static) -> AppResult<Status> {
++    connect_with_intent(open, None, None).await
++}
++pub async fn connect_with_intent(open: impl FnOnce(String) -> AppResult<()> + Send + 'static, id: Option<String>, generation: Option<u64>) -> AppResult<Status> {
++    let intent = LoginIntent::parse(id, generation)?;
++    // Even a queued login cancelled before its first poll ends as CANCELLED, not busy.
++    check_intent(&mut session().write().unwrap(), intent.as_ref())?;
+     let _connect = EXCLUSIVE.try_lock().map_err(|_| {
+         AppError::conflict(
+             "GITHUB_AUTH_IN_PROGRESS",
+@@ -501,16 +571,29 @@
+             None,
+         )
+     })?;
+-    let epoch = lease(); // Fence logout even before the owned login task is first polled.
++    let cancel = Arc::new(Notify::new());
++    let epoch = {
++        let mut s = session().write().unwrap();
++        check_intent(&mut s, intent.as_ref())?;
++        let epoch = Lease { generation: s.generation, subject: s.tokens.as_ref().map(|t|t.subject.to_string()).unwrap_or_else(||"anonymous".into()) };
++        s.active_intent = intent;
++        s.cancel = Some(cancel.clone());
++        s.status.state = "connecting".into();
++        epoch
++    };
++    publish_status();
+     // Like rotation, login owns its lifetime. Dropping an IPC waiter must not drop
+     // EXCLUSIVE while a blocking Keychain commit/its cleanup is still running.
+     tokio::spawn(async move {
+       let _connect = _connect;
+       let generation = epoch.generation;
+-      let result = connect_inner(open, epoch).await;
++      let result = connect_inner(open, epoch, cancel.clone()).await;
+       tokio::task::spawn_blocking(move || {
+         let mut s = session().write().unwrap();
+-        s.cancel = None;
++        if s.cancel.as_ref().is_some_and(|current| Arc::ptr_eq(current, &cancel)) {
++            s.cancel = None;
++            s.active_intent = None;
++        }
+         if result.is_err() && s.generation == generation {
+         s.status.state = if s.tokens.is_some() {
+             "connected"
+@@ -527,7 +610,8 @@
+       }).await.map_err(|_| transport_error())?
+     }).await.map_err(|_| transport_error())?
+ }
+-async fn connect_inner(open: impl FnOnce(String) -> AppResult<()>, epoch: Lease) -> AppResult<Status> {
++async fn connect_inner(open: impl FnOnce(String) -> AppResult<()>, epoch: Lease, cancel: Arc<Notify>) -> AppResult<Status> {
++    epoch.check()?;
+     let (_, client_id) = config()?;
+     let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(600);
+     let listener = TcpListener::bind("127.0.0.1:0")
+@@ -541,16 +625,7 @@
+     let state = random()?;
+     let verifier = random()?;
+     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
+-    let cancel = Arc::new(Notify::new());
+-    {
+-        let mut s = session().write().unwrap();
+-        if s.generation != epoch.generation {
+-            return Err(AppError::cancelled());
+-        }
+-        s.cancel = Some(cancel.clone());
+-        s.status.state = "connecting".into();
+-    }
+-    publish_status();
++    epoch.check()?;
+     let start = post(
+         "session",
+         serde_json::json!({"state":state,"challenge":challenge,"redirect_uri":callback}),
+@@ -573,6 +648,7 @@
+         .append_pair("code_challenge", &challenge)
+         .append_pair("code_challenge_method", "S256")
+         .append_pair("prompt", "select_account");
++    epoch.check()?;
+     open(auth.into())?;
+     let wait = async {
+         loop {
+@@ -885,7 +961,50 @@
+         };
+         let events=Arc::new(std::sync::Mutex::new(Vec::<String>::new()));let observed=events.clone();
+         set_status_callback(Arc::new(move |value| {observed.lock().unwrap().push(value.state);}));
++        let db = crate::core::db::Database::open(&dir.path().join("library")).unwrap();
++        let group=crate::services::library::save_group(&db,None,"Auth QA Group",None,None).unwrap();
++        let package_dir=dir.path().join("auth-data-package");std::fs::create_dir(&package_dir).unwrap();
++        std::fs::write(package_dir.join("SKILL.md"),"---\nname: auth-data-fixture\ndescription: QA\n---\n\nPreserve these bytes.\n").unwrap();
++        std::fs::write(package_dir.join("fixture.txt"),b"Preserve package and installed file bytes.").unwrap();
++        let package=db.cas().unwrap().store_package(&package_dir,false).unwrap();
++        {let conn=db.conn.lock().unwrap();
++         crate::services::library::store_package_metadata_tx(&conn,&package).unwrap();
++         conn.execute("INSERT INTO skills(skill_uuid,display_name,slug,package_hash,group_uuid,revision,state,created_at,updated_at) VALUES ('auth-data-fixture','Auth Data','auth-data-fixture',?1,?2,4,'active','qa','qa')",rusqlite::params![package.package_hash,group.group_uuid]).unwrap();
++         crate::core::db::Database::upsert_skill_fts(&conn,"auth-data-fixture","Auth Data","QA",&package.skill_md_text,true).unwrap();
++        }
++        let agent_root=dir.path().join("qa-agent/skills");std::fs::create_dir_all(&agent_root).unwrap();
++        let agent=crate::services::agents::agent_save(&db,crate::services::agents::AgentSaveInput{agent_uuid:None,display_name:"Auth QA Agent".into(),global_root:agent_root.to_string_lossy().into_owned(),supports_project:false,project_subdir:None}).unwrap();
++        let installed=agent_root.join("auth-data-fixture");std::fs::create_dir(&installed).unwrap();
++        for file in ["SKILL.md","fixture.txt"] {std::fs::copy(package_dir.join(file),installed.join(file)).unwrap();}
++        {let conn=db.conn.lock().unwrap();
++         conn.execute("INSERT INTO physical_installations(physical_key,canonical_path,observed_hash,owner_skill_uuid,owner_snapshot_name,ownership,presence,integrity,safety,verified_at) VALUES ('auth-qa-physical',?1,?2,'auth-data-fixture','Auth Data','managed','present','ok','safe','qa')",rusqlite::params![installed.to_string_lossy(),package.package_hash]).unwrap();
++         conn.execute("INSERT INTO agent_consumers(physical_key,agent_uuid,scope) VALUES ('auth-qa-physical',?1,'Global')",[&agent.agent_uuid]).unwrap();
++         let joined:i64=conn.query_row("SELECT COUNT(*) FROM skills s JOIN groups g ON g.group_uuid=s.group_uuid JOIN packages p ON p.package_hash=s.package_hash JOIN physical_installations i ON i.owner_skill_uuid=s.skill_uuid JOIN agent_consumers c ON c.physical_key=i.physical_key JOIN agents a ON a.agent_uuid=c.agent_uuid WHERE s.skill_uuid='auth-data-fixture' AND g.is_system=0",[],|r|r.get(0)).unwrap();assert_eq!(joined,1);
++        }
++        crate::services::library::editor_open(&db,"auth-data-fixture").unwrap();
++        crate::services::library::editor_save_draft(&db,"auth-data-fixture","Auth QA unsaved journal",true).unwrap();
++        let data_snapshot=|| {
++            let conn=db.conn.lock().unwrap();let mut result=Vec::new();
++            for table in ["skills","packages","groups","agents","physical_installations","agent_consumers","editor_drafts","sync_stores","skills_fts"] {
++                let mut stmt=conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid")).unwrap();let columns=stmt.column_count();
++                let rows=stmt.query_map([],|row|{(0..columns).map(|i|Ok(format!("{:?}",row.get_ref(i)?))).collect::<rusqlite::Result<Vec<String>>>()}).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
++                result.push((table.to_string(),rows));
++            }
++            result
++        };
++        let before_data=data_snapshot();let package_bytes=std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join("SKILL.md")).unwrap();
++        let before_files=["SKILL.md","fixture.txt"].map(|file| (file,std::fs::read(installed.join(file)).unwrap(),std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join(file)).unwrap()));
++        for table in ["skills","packages","agents","physical_installations","agent_consumers","editor_drafts"] {
++            assert!(db.conn.lock().unwrap().query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap()>0);
++        }
++        let mut data_checkpoints=Vec::new();
++        let mut check_data=|stage| {
++            assert_eq!(data_snapshot(),before_data);
++            for (file,installed_bytes,cas_bytes) in &before_files {assert_eq!(&std::fs::read(installed.join(file)).unwrap(),installed_bytes);assert_eq!(&std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join(file)).unwrap(),cas_bytes);}
++            data_checkpoints.push(stage);
++        };
+         assert_eq!(connect(open).await.unwrap().subject, Some(42));
++        check_data("login");
+         assert_eq!(events.lock().unwrap().first().map(String::as_str),Some("connecting"));
+         assert_eq!(*github_credentials::QA_SAVE_POLICIES.lock().unwrap(),vec![true]);
+         assert_eq!(old.check().unwrap_err().code, "CANCELLED");
+@@ -894,25 +1013,6 @@
+             !active_status.contains("qa-initial-access")
+                 && !active_status.contains("qa-initial-refresh")
+         );
+-        let db = crate::core::db::Database::open(&dir.path().join("library")).unwrap();
+-        let package_dir=dir.path().join("auth-data-package");std::fs::create_dir(&package_dir).unwrap();
+-        std::fs::write(package_dir.join("SKILL.md"),"---\nname: auth-data-fixture\ndescription: QA\n---\n\nPreserve these bytes.\n").unwrap();
+-        let package=db.cas().unwrap().store_package(&package_dir,false).unwrap();
+-        {let conn=db.conn.lock().unwrap();
+-         crate::services::library::store_package_metadata_tx(&conn,&package).unwrap();
+-         conn.execute("INSERT INTO skills(skill_uuid,display_name,slug,package_hash,group_uuid,revision,state,created_at,updated_at) VALUES ('auth-data-fixture','Auth Data','auth-data-fixture',?1,?2,4,'active','qa','qa')",rusqlite::params![package.package_hash,crate::core::models::UNGROUPED_UUID]).unwrap();
+-         crate::core::db::Database::upsert_skill_fts(&conn,"auth-data-fixture","Auth Data","QA",&package.skill_md_text,true).unwrap();
+-        }
+-        let data_snapshot=|| {
+-            let conn=db.conn.lock().unwrap();let mut result=Vec::new();
+-            for table in ["skills","packages","groups","agents","physical_installations","agent_consumers","sync_stores","skills_fts"] {
+-                let mut stmt=conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid")).unwrap();let columns=stmt.column_count();
+-                let rows=stmt.query_map([],|row|{(0..columns).map(|i|Ok(format!("{:?}",row.get_ref(i)?))).collect::<rusqlite::Result<Vec<String>>>()}).unwrap().collect::<rusqlite::Result<Vec<_>>>().unwrap();
+-                result.push((table.to_string(),rows));
+-            }
+-            result
+-        };
+-        let before_data=data_snapshot();let package_bytes=std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join("SKILL.md")).unwrap();
+         let sql =
+             serde_json::to_string(&crate::commands::read_app_payload(&db, false, true).unwrap())
+                 .unwrap();
+@@ -946,10 +1046,12 @@
+         assert_eq!(refreshes.load(Ordering::SeqCst), 1);
+         assert_eq!(*github_credentials::QA_SAVE_POLICIES.lock().unwrap(),vec![true,false]);
+         assert_eq!(lease().generation, current.generation);
++        check_data("rotation");
+         // A saved Keychain bundle survives a process-style memory clear; restore keeps subject identity.
+         session().write().unwrap().tokens = None;
+         restore(false).unwrap();
+         assert_eq!(lease().subject, "42");
++        check_data("restore");
+         let current = lease();
+         remember_source_rate(&current, "source-qa", 60).unwrap();
+         assert!(source_rate("source-qa").is_some());
+@@ -967,6 +1069,7 @@
+         assert_eq!(status().state, "reconnect");
+         assert_eq!(std::fs::read(&pref).unwrap(), b"disabled");
+         assert_eq!(refreshes.load(Ordering::SeqCst), 2);
++        check_data("save_failure");
+         assert!(authorization(&current).await.is_err());
+         assert_eq!(refreshes.load(Ordering::SeqCst), 2);
+         restore(false).unwrap();
+@@ -977,6 +1080,7 @@
+         assert_eq!(status().state,"reconnect");
+         assert_eq!(std::fs::read(&pref).unwrap(),b"disabled");
+         assert_eq!(refreshes.load(Ordering::SeqCst),3);
++        check_data("commit_join_failure");
+         assert!(authorization(&before_join_failure).await.is_err());
+         assert_eq!(refreshes.load(Ordering::SeqCst),3);
+         restore(false).unwrap();
+@@ -984,11 +1088,13 @@
+         github_credentials::QA_FAIL_DELETE.store(true, Ordering::SeqCst);
+         assert!(disconnect().is_err());
+         assert_eq!(status().state, "disconnect_pending");
++        check_data("delete_failure");
+         assert_eq!(lease().subject, "anonymous");
+         assert_eq!(before_disconnect.check().unwrap_err().code, "CANCELLED");
+         assert_eq!(std::fs::read(&pref).unwrap(), b"disabled");
+         github_credentials::QA_FAIL_DELETE.store(false, Ordering::SeqCst);
+         assert_eq!(disconnect().unwrap().state, "anonymous");
++        check_data("logout");
+         assert!(github_credentials::load("ignored", false).is_err());
+         let serialized = serde_json::to_string(&status()).unwrap();
+         assert!(!serialized.contains("access_token"));
+@@ -1004,13 +1110,17 @@
+         })
+         .await;
+         assert_eq!(cancelled.unwrap_err().code, "CANCELLED");
++        check_data("cancel");
+         assert_eq!(status().state, "anonymous");
+         assert!(github_credentials::load("ignored", false).is_err());
+         server.abort();
+         assert_eq!(data_snapshot(),before_data);
++        for (file,installed_bytes,cas_bytes) in before_files {assert_eq!(std::fs::read(installed.join(file)).unwrap(),installed_bytes);assert_eq!(std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join(file)).unwrap(),cas_bytes);}
+         assert_eq!(std::fs::read(db.cas().unwrap().package_dir(&package.package_hash).join("SKILL.md")).unwrap(),package_bytes);
+         let conn=db.conn.lock().unwrap();assert_eq!(conn.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");assert!(!conn.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+-        let proof=serde_json::json!({"skill_rows":1,"linked_tables_unchanged":true,"package_bytes_unchanged":true,"revision_uuid_group_state_unchanged":true,"integrity_check":"ok","foreign_key_errors":0,"native_start_hint_observed":true,"real_agent_installations_tested":false});
++        let mut counts=std::collections::BTreeMap::new();
++        for table in ["skills","packages","agents","physical_installations","agent_consumers","editor_drafts"] {counts.insert(table,conn.query_row(&format!("SELECT COUNT(*) FROM {table}"),[],|r|r.get::<_,i64>(0)).unwrap());}
++        let proof=serde_json::json!({"row_counts":counts,"custom_group_rows":conn.query_row("SELECT COUNT(*) FROM groups WHERE is_system=0",[],|r|r.get::<_,i64>(0)).unwrap(),"checkpoints":data_checkpoints,"valid_linked_join_rows":1,"snapshot_precedes_login":true,"linked_tables_unchanged":true,"package_bytes_unchanged":true,"installed_bytes_unchanged":true,"revision_uuid_group_state_unchanged":true,"integrity_check":"ok","foreign_key_errors":0,"native_start_hint_observed":true,"real_agent_installations_tested":false});
+         if let Ok(path)=std::env::var("SKILLHUB_AUTH_FOLLOWUP_EVIDENCE") {std::fs::write(std::path::Path::new(&path).join("data-before-after.json"),serde_json::to_vec_pretty(&proof).unwrap()).unwrap();}
+         println!("AUTH_DATA: {proof}");
+         println!("AUTH_QA: PKCE callback, exact-host header isolation, single-flight rotation, restore, Keychain-save failure, local disconnect/delete failure, stale-generation fence and secret-free status/storage passed");
+@@ -1020,3 +1130,41 @@
+ #[cfg(test)]
+ #[path = "review_auth_probes.rs"]
+ pub(crate) mod review_probes;
++
++#[cfg(test)]
++mod followup_review_probe {
++    use super::*;
++    #[tokio::test(flavor="current_thread")]
++    async fn cancel_immediately_after_connect_must_prevent_opening_the_browser() {
++        if std::env::var_os("SKILLHUB_AUTH_QA_CHILD").is_none() {
++            let output=std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact","services::github_auth::followup_review_probe::cancel_immediately_after_connect_must_prevent_opening_the_browser","--nocapture"]).env("SKILLHUB_AUTH_QA_CHILD","1").output().unwrap();
++            assert!(output.status.success(),"{}\n{}",String::from_utf8_lossy(&output.stdout),String::from_utf8_lossy(&output.stderr));print!("{}",String::from_utf8_lossy(&output.stdout));return;
++        }
++        let dir=tempfile::tempdir().unwrap();initialize(dir.path().join("auth.state"),"qa.review.cancel".into());
++        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();QA_ENDPOINT.set(format!("http://{}",listener.local_addr().unwrap())).unwrap();
++        let server=tokio::spawn(async move {
++            loop {
++                let(mut stream,_)=listener.accept().await.unwrap();
++                tokio::spawn(async move {let mut bytes=[0u8;8192];let _=stream.read(&mut bytes).await.unwrap();
++                    let body=serde_json::json!({"session_id":"s".repeat(43),"client_id":"qa-client"}).to_string();
++                    let response=format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len());stream.write_all(response.as_bytes()).await.unwrap();
++                });
++            }
++        });
++        let opened=Arc::new(std::sync::atomic::AtomicBool::new(false));let observed=opened.clone();
++        let pending=connect(move |_|{observed.store(true,std::sync::atomic::Ordering::SeqCst);Ok(())});tokio::pin!(pending);
++        // Poll the public entry point once, then click Cancel before the spawned task runs.
++        tokio::select!{biased; _=&mut pending=>panic!("login unexpectedly completed"), _=std::future::ready(())=>{}}
++        let handle_before_cancel=session().read().unwrap().cancel.is_some();let before=lease().generation;
++        cancel();let after=lease().generation;
++        let browser_opened=tokio::time::timeout(std::time::Duration::from_secs(2),async{while !opened.load(std::sync::atomic::Ordering::SeqCst){tokio::task::yield_now().await;}}).await.is_ok();
++        // Cleanly finish the invocation even when the first cancel was lost.
++        if browser_opened{cancel();}
++        let result=tokio::time::timeout(std::time::Duration::from_secs(3),&mut pending).await.unwrap();
++        server.abort();let _=server.await;
++        let error=result.unwrap_err();
++        println!("REVIEW_EARLY_CANCEL handle_before_cancel={handle_before_cancel} generation_before={before} generation_after_first_cancel={after} browser_opened_after_cancel={browser_opened} final_error={}",error.code);
++        assert!(!browser_opened,"Cancel must not be acknowledged before the native login can receive it");
++        assert!(handle_before_cancel);assert_eq!(after,before+1);assert_eq!(error.code,"CANCELLED");
++    }
++}
+--- a/src-tauri/src/services/review_auth_probes.rs
++++ b/src-tauri/src/services/review_auth_probes.rs
+@@ -1,6 +1,104 @@
+ // Regression probes isolated in child processes with fake credentials and loopback HTTP.
+ use super::*;
+ use std::sync::atomic::{AtomicUsize, Ordering};
++
++#[tokio::test(flavor="current_thread")]
++async fn r1_targeted_cancel_before_first_poll_needs_no_event_or_http() {
++    if isolated("services::github_auth::review_probes::r1_targeted_cancel_before_first_poll_needs_no_event_or_http") { return; }
++    let dir=tempfile::tempdir().unwrap();let pref=dir.path().join("auth.state");
++    initialize(pref.clone(),"com.skillhub.targeted-qa".into());
++    let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();
++    QA_ENDPOINT.set(format!("http://{}",listener.local_addr().unwrap())).unwrap();
++    let id=uuid::Uuid::new_v4().to_string();let generation=lease().generation;
++    let before=serde_json::to_value(status()).unwrap();let epoch=lease();
++    let events=Arc::new(AtomicUsize::new(0));let seen=events.clone();
++    set_status_callback(Arc::new(move |_|{seen.fetch_add(1,Ordering::SeqCst);}));
++    let opened=Arc::new(AtomicUsize::new(0));let browser=opened.clone();
++    let pending=connect_with_intent(move |_|{browser.fetch_add(1,Ordering::SeqCst);Ok(())},Some(id.clone()),Some(generation));
++    // A different operation can own the serializer; this cancelled login never competes for it.
++    let busy=EXCLUSIVE.lock().await;
++    cancel_with_intent(Some(id),Some(generation)).unwrap();
++    assert_eq!(serde_json::to_value(status()).unwrap(),before);assert!(epoch.check().is_ok());
++    assert_eq!(pending.await.unwrap_err().code,"CANCELLED");
++    assert!(tokio::time::timeout(std::time::Duration::from_millis(10),listener.accept()).await.is_err());
++    assert_eq!(opened.load(Ordering::SeqCst),0);assert_eq!(events.load(Ordering::SeqCst),0);
++    assert!(github_credentials::load("ignored",false).is_err());assert!(!pref.exists());
++    assert!(session().read().unwrap().pending_cancels.is_empty());
++    drop(busy);assert!(EXCLUSIVE.try_lock().is_ok());
++    println!("R1_EARLY_TARGETED event_hints=0 browser_calls=0 http_calls=0 credential_saves=0 idle_lease_preserved=true");
++}
++
++#[tokio::test(flavor="current_thread")]
++async fn r1_active_identity_duplicate_and_stale_cancel_cannot_cancel_the_next_login() {
++    if isolated("services::github_auth::review_probes::r1_active_identity_duplicate_and_stale_cancel_cannot_cancel_the_next_login") { return; }
++    let dir=tempfile::tempdir().unwrap();initialize(dir.path().join("auth.state"),"com.skillhub.targeted-qa".into());
++    let id=uuid::Uuid::new_v4().to_string();let other=uuid::Uuid::new_v4().to_string();let generation=lease().generation;
++    let pending=connect_with_intent(|_|panic!("cancelled before browser"),Some(id.clone()),Some(generation));tokio::pin!(pending);
++    tokio::select!{biased; _=&mut pending=>panic!("must yield owned task"), _=std::future::ready(())=>{}}
++    let epoch=lease();let before=serde_json::to_value(status()).unwrap();
++    cancel_with_intent(Some(other.clone()),Some(generation)).unwrap();
++    cancel_with_intent(Some(other),Some(generation)).unwrap();
++    assert_eq!(session().read().unwrap().pending_cancels.len(),1);
++    assert_eq!(serde_json::to_value(status()).unwrap(),before);assert!(epoch.check().is_ok());
++    cancel_with_intent(Some(id.clone()),Some(generation)).unwrap();
++    assert_eq!(pending.await.unwrap_err().code,"CANCELLED");assert_eq!(lease().generation,generation+1);
++    assert!(session().read().unwrap().pending_cancels.is_empty());
++    let next=uuid::Uuid::new_v4().to_string();let next_generation=lease().generation;
++    let pending=connect_with_intent(|_|panic!("cancelled before browser"),Some(next.clone()),Some(next_generation));tokio::pin!(pending);
++    tokio::select!{biased; _=&mut pending=>panic!("must yield owned task"), _=std::future::ready(())=>{}}
++    let before=serde_json::to_value(status()).unwrap();let epoch=lease();
++    cancel_with_intent(Some(id),Some(generation)).unwrap();
++    assert_eq!(serde_json::to_value(status()).unwrap(),before);assert!(epoch.check().is_ok());
++    assert_eq!(session().read().unwrap().active_intent.as_ref().unwrap().id.to_string(),next);
++    cancel_with_intent(Some(next),Some(next_generation)).unwrap();
++    assert_eq!(pending.await.unwrap_err().code,"CANCELLED");assert!(EXCLUSIVE.try_lock().is_ok());
++    assert!(session().read().unwrap().active_intent.is_none());
++    println!("R1_IDENTITY wrong_id_preserves_active=true stale_cancel_preserves_next=true cleanup_complete=true");
++}
++
++#[tokio::test]
++async fn r1_pending_cancel_capacity_validation_and_generation_retirement() {
++    if isolated("services::github_auth::review_probes::r1_pending_cancel_capacity_validation_and_generation_retirement") { return; }
++    let dir=tempfile::tempdir().unwrap();initialize(dir.path().join("auth.state"),"com.skillhub.targeted-qa".into());
++    let generation=lease().generation;let epoch=lease();let before=serde_json::to_value(status()).unwrap();
++    let id=uuid::Uuid::new_v4().to_string();
++    for (id,generation) in [(Some(id.clone()),None),(None,Some(generation)),(Some("invalid".into()),Some(generation)),(Some(id),Some(generation+1))] {
++        assert!(cancel_with_intent(id,generation).is_err());
++    }
++    assert!(connect_with_intent(|_|panic!("invalid intent"),Some("invalid".into()),Some(generation)).await.is_err());
++    for n in 0..MAX_PENDING_CANCELS {cancel_with_intent(Some(uuid::Uuid::from_u128(n as u128+1).to_string()),Some(generation)).unwrap();}
++    cancel_with_intent(Some(uuid::Uuid::from_u128(1).to_string()),Some(generation)).unwrap();
++    let extra=uuid::Uuid::new_v4().to_string();
++    assert_eq!(cancel_with_intent(Some(extra),Some(generation)).unwrap_err().code,"GITHUB_AUTH_IN_PROGRESS");
++    assert_eq!(session().read().unwrap().pending_cancels.len(),MAX_PENDING_CANCELS);
++    cancel();assert_eq!(serde_json::to_value(status()).unwrap(),before);assert!(epoch.check().is_ok());
++    disconnect().unwrap();assert!(session().read().unwrap().pending_cancels.is_empty());
++    assert_eq!(connect_with_intent(|_|panic!("stale intent"),Some(uuid::Uuid::new_v4().to_string()),Some(generation)).await.unwrap_err().code,"CANCELLED");
++    println!("R1_PENDING cap=16 duplicate_is_idempotent=true overflow_is_error=true generation_retires_pending=true");
++}
++
++#[tokio::test]
++async fn r1_setup_failure_cleans_the_registered_intent_and_serializer() {
++    if isolated("services::github_auth::review_probes::r1_setup_failure_cleans_the_registered_intent_and_serializer") { return; }
++    let dir=tempfile::tempdir().unwrap();initialize(dir.path().join("auth.state"),"com.skillhub.targeted-qa".into());
++    QA_ENDPOINT.set("invalid-test-url".into()).unwrap();
++    assert!(connect_with_intent(|_|panic!("invalid endpoint must not open browser"),Some(uuid::Uuid::new_v4().to_string()),Some(lease().generation)).await.is_err());
++    let s=session().read().unwrap();assert!(s.active_intent.is_none());assert!(s.cancel.is_none());assert_eq!(s.status.state,"reconnect");
++    assert!(EXCLUSIVE.try_lock().is_ok());assert!(github_credentials::load("ignored",false).is_err());
++}
++
++#[tokio::test(flavor="current_thread")]
++async fn r1_dropped_login_waiter_keeps_serializer_until_owned_cleanup() {
++    if isolated("services::github_auth::review_probes::r1_dropped_login_waiter_keeps_serializer_until_owned_cleanup") { return; }
++    let dir=tempfile::tempdir().unwrap();initialize(dir.path().join("auth.state"),"com.skillhub.targeted-qa".into());
++    let id=uuid::Uuid::new_v4().to_string();let generation=lease().generation;
++    let mut pending=Box::pin(connect_with_intent(|_|panic!("cancelled login"),Some(id.clone()),Some(generation)));
++    tokio::select!{biased; _=&mut pending=>panic!("must yield owned task"), _=std::future::ready(())=>{}}
++    drop(pending);assert!(EXCLUSIVE.try_lock().is_err());
++    cancel_with_intent(Some(id),Some(generation)).unwrap();
++    tokio::time::timeout(std::time::Duration::from_secs(2),async{loop{if let Ok(guard)=EXCLUSIVE.try_lock(){drop(guard);break;}tokio::task::yield_now().await;}}).await.unwrap();
++    let s=session().read().unwrap();assert!(s.cancel.is_none());assert!(s.active_intent.is_none());assert_eq!(s.status.state,"anonymous");
++}
+ 
+ #[test]
+ fn cancel_without_login_preserves_the_active_marketplace_lease() {
+--- a/src/services/tauri/tauriBackend.ts
++++ b/src/services/tauri/tauriBackend.ts
+@@ -12,6 +12,10 @@
+   message?: string | null;
+   generation: number;
+   quotas?: { resource: string; remaining: number; limit: number; reset_at: number }[];
++}
++export interface GitHubLoginIntent {
++  intentId: string;
++  expectedGeneration: number;
+ }
+ 
+ export interface BackendErrorPayload {
+@@ -567,9 +571,9 @@
+     invoke<OperationSummaryDto>('uninstall_apply', { targets }),
+ 
+   githubConnectionStatus: () => invoke<GitHubConnectionStatus>('github_connection_status'),
+-  githubConnect: () => invoke<GitHubConnectionStatus>('github_connect'),
++  githubConnect: (intent?: GitHubLoginIntent) => invoke<GitHubConnectionStatus>('github_connect', intent ? { ...intent } : undefined),
+   githubDisconnect: () => invoke<GitHubConnectionStatus>('github_disconnect'),
+-  githubCancelConnect: () => invoke<void>('github_cancel_connect'),
++  githubCancelConnect: (intent?: GitHubLoginIntent) => invoke<void>('github_cancel_connect', intent ? { ...intent } : undefined),
+ 
+   // 5. Marketplace
+   marketplaceAddRepo: (repoOrUrl: string) =>
+--- a/src/state/AppContext.tsx
++++ b/src/state/AppContext.tsx
+@@ -11,7 +11,7 @@
+   PageId,
+ } from '../types/models';
+ import { createCloudFixture, createInitialAppState } from '../data/fixtures';
+-import { clone, cloudPath, norm } from '../services/validation';
++import { clone, cloudPath, norm, generateUUID } from '../services/validation';
+ import {
+   getRecords,
+   getSkill,
+@@ -52,6 +52,7 @@
+   isNativeDiscardError,
+   type AppBootstrapDto,
+   type GitHubConnectionStatus,
++  type GitHubLoginIntent,
+ } from '../services/tauri/tauriBackend';
+ import { applyMarketplaceDetail, mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
+ import { detachCatalogRefresh, refreshMarketplaceCatalog } from '../services/tauri/catalogService';
+@@ -165,7 +166,7 @@
+     alive: true, lifetime: 0, revision: 0, readId: 0, dirty: false,
+     confirmed: undefined as GitHubConnectionStatus | undefined,
+     flight: null as Promise<void> | null,
+-    operation: null as { kind: 'connect' | 'disconnect' | 'cancel'; task?: Promise<unknown>; settled: boolean } | null,
++    operation: null as { kind: 'connect' | 'disconnect' | 'cancel'; task?: Promise<unknown>; settled: boolean; intent?: GitHubLoginIntent; cancelRequested?: boolean } | null,
+     checking: false, message: '', readError: '',
+   });
+ 
+@@ -380,6 +381,25 @@
+     [openModalInternal],
+   );
+ 
++  const reconcileReadbackAuth = useCallback(async (hint: GitHubConnectionStatus | undefined, attempted: Set<string>) => {
++    const owner = githubRef.current, lifetime = owner.lifetime;
++    if (!owner.alive) return;
++    const confirmed = owner.confirmed;
++    const differs = (value: GitHubConnectionStatus, prior: GitHubConnectionStatus) =>
++      value.generation > prior.generation || (value.generation === prior.generation && (value.state !== prior.state || value.subject !== prior.subject));
++    if (confirmed && (!hint || !differs(hint, confirmed))) return;
++    const fingerprint = hint ? JSON.stringify([hint.generation, hint.state, hint.subject ?? null]) : 'bootstrap';
++    if (attempted.has(fingerprint)) return;
++    // A queued read of the same hint, including a failed one, cannot reopen this chain.
++    attempted.add(fingerprint);
++    await actionsRef.current?.refreshGitHubStatus();
++    if (!owner.alive || lifetime !== owner.lifetime) return;
++    if (hint && owner.confirmed && differs(hint, owner.confirmed) && !owner.readError) {
++      owner.readError = 'Chưa xác nhận được trạng thái GitHub mới. Có thể tiếp tục dùng danh mục đã lưu.';
++      rerender();
++    }
++  }, [rerender]);
++
+   const refreshFromBackendInternal = useCallback(async (propagate = false, sections:string[] = []) => {
+     if (!stateRef.current.productionMode) return;
+     if (refreshInFlightRef.current) {
+@@ -387,21 +407,32 @@
+       refreshQueuedRef.current = true;
+     } else {
+       queuedReadSections.current=[...sections];
++      const lifetime = githubRef.current.lifetime;
++      const attemptedAuth = new Set<string>();
+       refreshInFlightRef.current = (async () => {
+         try {
+           do {
+             refreshQueuedRef.current = false;
+             deferredRefresh.current = false;
+             const revision = catalogRevision.current;
++            const origin = { root: stateRef.current.library, workspace: stateRef.current.backendMeta?.workspaceUuid };
+             const id=++readSequence.current;
+             const requestedSections=backendSnapshot.current?queuedReadSections.current:[];
+             const envelope=await tauriBackend.appReadState(requestedSections,id);
++            if (!githubRef.current.alive || lifetime !== githubRef.current.lifetime) return;
++            if(envelope.request_id!==id || id!==readSequence.current)continue;
++            await reconcileReadbackAuth(envelope.data.github_connection, attemptedAuth);
++            if (!githubRef.current.alive || lifetime !== githubRef.current.lifetime) return;
++            if (origin.root !== stateRef.current.library || origin.workspace !== stateRef.current.backendMeta?.workspaceUuid) {
++              if (refreshQueuedRef.current) continue;
++              return;
++            }
+             if(envelope.request_id!==id || id!==readSequence.current)continue;
+             const same=backendSnapshot.current?.workspace_uuid===envelope.workspace_uuid && backendSnapshot.current?.storage_root===envelope.storage_root;
+             if(requestedSections.length && !same){backendSnapshot.current=undefined;refreshQueuedRef.current=true;continue;}
+             const dto={...(same?backendSnapshot.current:{}),...envelope.data,capabilities:{...(same?backendSnapshot.current?.capabilities:{}),...envelope.data.capabilities}} as AppBootstrapDto;
+             // Auth belongs to this device/provider, including across Library swaps.
+-            if (githubRef.current.confirmed) dto.github_connection = githubRef.current.confirmed;
++            dto.github_connection = githubRef.current.confirmed;
+             if (refreshQueuedRef.current || revision !== catalogRevision.current) {
+               refreshQueuedRef.current = true;
+               continue;
+@@ -423,7 +454,7 @@
+       openModalInternal(stateRef.current, 'error', { title: info.title, message: info.message });
+       rerender();
+     }
+-  }, [openModalInternal, rerender]);
++  }, [openModalInternal, rerender, reconcileReadbackAuth]);
+ 
+   const refreshGitHubStatus = useCallback((): Promise<void> => {
+     const owner = githubRef.current;
+@@ -447,15 +478,18 @@
+           if (previous && next.generation < previous.generation) continue;
+           owner.confirmed = next;
+           stateRef.current.githubConnection = next;
+-          const changed = previous && (previous.generation !== next.generation || previous.subject !== next.subject);
++          const changed = previous ? (previous.generation !== next.generation || previous.subject !== next.subject) : Boolean(backendSnapshot.current);
+           if (changed) {
+             detachCatalogRefresh(stateRef);
+-            catalogRevision.current++;
+             stateRef.current.mp.networkError = undefined;
+             stateRef.current.mp.discoveryActive = false;
+             stateRef.current.mp.discovery = [];
+             stateRef.current.mp.discoverySessionId = undefined;
+-            void refreshFromBackendInternal(false, ['catalog']);
++            // Before the first bootstrap there is no accepted catalog to invalidate.
++            if (backendSnapshot.current) {
++              catalogRevision.current++;
++              void refreshFromBackendInternal(false, ['catalog']);
++            }
+           }
+           rerender();
+         } catch (error) {
+@@ -483,7 +517,7 @@
+       owner.message = 'Thao tác GitHub đang được xử lý.'; rerender(); return;
+     }
+     const previous = owner.operation;
+-    const operation = { kind, task: undefined as Promise<unknown> | undefined, settled: false }, lifetime = owner.lifetime;
++    const operation: NonNullable<typeof owner.operation> = { kind, settled: false }, lifetime = owner.lifetime;
+     let acknowledged = false;
+     const active = () => owner.alive && owner.lifetime === lifetime;
+     owner.operation = operation;
+@@ -491,8 +525,23 @@
+     owner.revision++;
+     rerender();
+     try {
+-      const task = kind === 'connect' ? tauriBackend.githubConnect()
+-        : kind === 'disconnect' ? tauriBackend.githubDisconnect() : tauriBackend.githubCancelConnect();
++      const task = (async () => {
++        if (kind === 'connect') {
++          if (!owner.confirmed) await refreshGitHubStatus();
++          if (!active() || operation.cancelRequested) return;
++          if (!owner.confirmed?.configured) throw new Error(owner.readError || 'Chưa xác nhận được kết nối GitHub. Hãy thử lại.');
++          operation.intent = { intentId: generateUUID(), expectedGeneration: owner.confirmed.generation };
++          return tauriBackend.githubConnect(operation.intent);
++        }
++        if (kind === 'disconnect') return tauriBackend.githubDisconnect();
++        if (previous?.kind === 'connect') {
++          previous.cancelRequested = true;
++          // No native invocation exists until its identity has been attached synchronously.
++          if (!previous.intent) return;
++          return tauriBackend.githubCancelConnect(previous.intent);
++        }
++        return tauriBackend.githubCancelConnect();
++      })();
+       operation.task = task;
+       void refreshGitHubStatus();
+       await task;
+@@ -1590,13 +1639,20 @@
+       void (async () => {
+         try {
+           const id=++readSequence.current;const revision=catalogRevision.current;
++          const origin = { root: stateRef.current.library, workspace: stateRef.current.backendMeta?.workspaceUuid };
+           const envelope=await tauriBackend.appReadState([],id);const dto=envelope.data as AppBootstrapDto;
+-          if (cancelled || envelope.request_id!==id || id!==readSequence.current) return;
+-          if(revision!==catalogRevision.current){await refreshFromBackendInternal();return;}
+-          if (githubRef.current.confirmed) dto.github_connection = githubRef.current.confirmed;
+-          qaNativeStartup(envelope.startup_elapsed_ms);
+-          backendSnapshot.current=dto;
+-          stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
++          if (cancelled) return;
++          await reconcileReadbackAuth(dto.github_connection, new Set<string>());
++          if (cancelled) return;
++          if (envelope.request_id!==id || id!==readSequence.current || revision!==catalogRevision.current || origin.root!==stateRef.current.library || origin.workspace!==stateRef.current.backendMeta?.workspaceUuid) {
++            await refreshFromBackendInternal(true);
++            if (cancelled) return;
++          } else {
++            dto.github_connection = githubRef.current.confirmed;
++            qaNativeStartup(envelope.startup_elapsed_ms);
++            backendSnapshot.current=dto;
++            stateRef.current = bootstrapDtoToAppState(dto, stateRef.current);
++          }
+           // Crash-safe editor draft recovery banner/restore (§22.1)
+           const pending = stateRef.current.backendMeta?.pendingDraft;
+           if (pending && pending.dirty) {
+@@ -1661,7 +1717,7 @@
+           });
+           unlisteners.push(stopDrop);
+           // Restore can complete before event subscription; reconcile metadata once, without network.
+-          if (!cancelled) await refreshGitHubStatus();
++          if (!cancelled && !githubRef.current.readError) await refreshGitHubStatus();
+           if (cancelled) unlisteners.forEach(stop => stop());
+         } catch (err) {
+           if (cancelled) return;
+--- a/tests/github-followup.test.tsx
++++ b/tests/github-followup.test.tsx
+@@ -14,6 +14,7 @@
+ import {AppProvider,type AppActions} from '../src/state/AppContext';
+ import {GitHubConnectionSettings} from '../src/components/pages/GitHubConnectionSettings';
+ import {tauriBackend,type GitHubConnectionStatus} from '../src/services/tauri/tauriBackend';
++import {refreshMarketplaceCatalog} from '../src/services/tauri/catalogService';
+ import type {AppBootstrapDto} from '../src/services/tauri/tauriBackend';
+ 
+ afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();lifecycle.refs=[];lifecycle.effects=[];lifecycle.retain=false;});
+@@ -26,17 +27,17 @@
+  rerenderProvider=()=>{lifecycle.cursor=0;lifecycle.retain=true;renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);lifecycle.retain=false;};rerenderProvider();
+  vi.spyOn(Context,'useApp').mockImplementation(()=>({...app,state:app.getRawState()}));return app;
+ }
+-async function boot(app:AppActions){
++async function boot(app:AppActions,initial?:AppBootstrapDto,reconcile=true){
+  vi.stubGlobal('window',{__TAURI_INTERNALS__:{},location:{search:''},setTimeout:()=>1,clearTimeout:()=>{}});
+  vi.spyOn(tauriBackend,'appReadState').mockImplementation(async(_sections,id)=>{
+-  const snapshot=dto(app.getRawState().githubConnection??status());
++  const snapshot=initial??dto(app.getRawState().githubConnection??status());
+   return {request_id:id,dataset_generation:1,workspace_uuid:snapshot.workspace_uuid,storage_root:snapshot.storage_root,data:snapshot};
+  });
+  let handlers!:Parameters<typeof tauriBackend.subscribeEvents>[0];
+  vi.spyOn(tauriBackend,'subscribeEvents').mockImplementation(async value=>{handlers=value;return [];});
+  const effect=lifecycle.effects.find(fn=>fn.toString().includes('subscribeEvents'));expect(effect).toBeDefined();
+  const cleanup=effect!() as ()=>void;
+- await vi.waitFor(()=>expect(handlers).toBeDefined());await app.refreshGitHubStatus();
++ await vi.waitFor(()=>expect(handlers).toBeDefined());if(reconcile)await app.refreshGitHubStatus();
+  return {handlers,cleanup};
+ }
+ function deferred<T>() {let resolve!:(v:T)=>void,reject!:(e:unknown)=>void;const promise=new Promise<T>((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};}
+@@ -70,7 +71,8 @@
+ 
+ it.each(['reconnect','connected','anonymous'])('GH-02 command completion reconciles native %s instead of its stale payload',async terminal=>{
+  const app=setup(),connect=deferred<GitHubConnectionStatus>();
+- vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValueOnce(status('connecting',2)).mockResolvedValueOnce(status(terminal,2));
++ const read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('anonymous',2));await app.refreshGitHubStatus();
++ read.mockResolvedValueOnce(status('connecting',2)).mockResolvedValue(status(terminal,2));
+  const start=vi.spyOn(tauriBackend,'githubConnect').mockReturnValue(connect.promise);
+  const request=app.runGitHubAction('connect');await app.refreshGitHubStatus();
+  await app.runGitHubAction('connect');expect(start).toHaveBeenCalledTimes(1);
+@@ -143,6 +145,7 @@
+  const connect=vi.spyOn(tauriBackend,'githubConnect').mockReturnValue(login.promise);
+  const stop=vi.spyOn(tauriBackend,'githubCancelConnect').mockResolvedValue(undefined);
+  if(fails)stop.mockRejectedValueOnce(new Error('cancel signal lost'));
++ await app.refreshGitHubStatus(); // This case cancels a dispatched native login, not local preparation.
+  const first=app.runGitHubAction('connect');let cancel=app.runGitHubAction('cancel');
+  if(fails){await cancel;rerenderProvider();expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Hủy đăng nhập');cancel=app.runGitHubAction('cancel');}
+  await app.refreshGitHubStatus();await Promise.resolve();await Promise.resolve();rerenderProvider();
+@@ -150,4 +153,134 @@
+  await app.runGitHubAction('connect');expect(connect).toHaveBeenCalledTimes(1);
+  login.reject({code:'CANCELLED',message:'cancelled'});await first;await cancel;rerenderProvider();
+  expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).not.toContain('Đang hủy đăng nhập');
+-});
++ const intent=connect.mock.calls[0][0];expect(intent?.expectedGeneration).toBe(2);expect(intent?.intentId).toBeTruthy();
++ for(const call of stop.mock.calls)expect(call[0]).toEqual(intent);
++});
++
++it.each(['CANCELLED','GITHUB_RECONNECT'])('R2 readback reconciles native reconnect after %s without an event through the real provider',async code=>{
++ const app=setup();const native=status('connected',1);const read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(native);await app.refreshGitHubStatus();
++ const s=app.getRawState();s.productionMode=true;s.library='/qa/readback';s.backendMeta={workspaceUuid:'qa-readback'} as NonNullable<typeof s.backendMeta>;s.mp.repos=[{repo:'qa/catalog',repoId:'qa-source',enabled:true,state:'ready',count:1}];
++ const reconnect=status('reconnect',2);read.mockResolvedValue(reconnect);const snapshot={...dto(reconnect,'/qa/readback'),workspace_uuid:'qa-readback'};
++ const reads=vi.spyOn(tauriBackend,'appReadState').mockImplementation(async(_sections,id)=>({request_id:id,dataset_generation:1,workspace_uuid:snapshot.workspace_uuid,storage_root:snapshot.storage_root,data:snapshot}));
++ vi.spyOn(tauriBackend,'marketplaceRefreshIndex').mockRejectedValue({code,message:'native session invalidated'});
++ const ref={get current(){return app.getRawState();}};await refreshMarketplaceCatalog(ref,()=>app.refreshFromBackend(),()=>{},()=>{},true);
++ console.log('R2_READBACK',JSON.stringify({native:reconnect,visible:app.getRawState().githubConnection,statusReads:read.mock.calls.length,dataReads:reads.mock.calls.length}));
++ expect(app.getRawState().githubConnection).toEqual(reconnect);
++});
++
++it('R1 cancelling local preparation never dispatches Connect or Cancel IPC',async()=>{
++ const app=setup(),metadata=deferred<GitHubConnectionStatus>();
++ vi.spyOn(tauriBackend,'githubConnectionStatus').mockReturnValueOnce(metadata.promise).mockResolvedValue(status('anonymous',0));
++ const start=vi.spyOn(tauriBackend,'githubConnect'),stop=vi.spyOn(tauriBackend,'githubCancelConnect');
++ const connecting=app.runGitHubAction('connect'),cancel=app.runGitHubAction('cancel');
++ metadata.resolve(status('anonymous',0));await connecting;await cancel;rerenderProvider();
++ expect(start).not.toHaveBeenCalled();expect(stop).not.toHaveBeenCalled();
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).not.toContain('Đang hủy đăng nhập');
++});
++
++it('R1 IPC wrappers preserve optional argument casing and legacy calls',async()=>{
++ const invoke=vi.fn().mockResolvedValue(undefined);vi.stubGlobal('window',{__TAURI_INTERNALS__:{invoke}});
++ const intent={intentId:'00000000-0000-4000-8000-000000000001',expectedGeneration:0};
++ await tauriBackend.githubConnect(intent);await tauriBackend.githubCancelConnect(intent);await tauriBackend.githubCancelConnect();
++ expect(invoke.mock.calls).toEqual([['github_connect',intent,undefined],['github_cancel_connect',intent,undefined],['github_cancel_connect',{},undefined]]);
++});
++
++function publicCatalogSnapshot(auth=status(),root='/qa/auth-library'){
++ const snapshot=dto(auth,root);
++ snapshot.groups=[{group_uuid:'qa-group',name:'QA Data',sort_order:1,is_system:false,revision:1,count:0}];
++ snapshot.catalog_repos=[{repo_id:'qa-repo',repo:'qa/catalog',enabled:true,state:'ready',count:1,data_origin:'cache'}];
++ snapshot.catalog_entries=[{entry_id:'qa-entry',key:'qa/catalog:skill',name:'Cached QA Skill',description:'public',repo:'qa/catalog',category:'QA',path:'skill',commit_sha:'a'.repeat(40),rev:'main',date:'qa',license:'MIT',requirements:'',risk:'none',files:['SKILL.md'],skill_md:'QA body',status:'available'}];
++ return snapshot;
++}
++function mockSnapshot(snapshot:AppBootstrapDto){return vi.spyOn(tauriBackend,'appReadState').mockImplementation(async(_sections,id)=>({request_id:id,dataset_generation:1,workspace_uuid:snapshot.workspace_uuid,storage_root:snapshot.storage_root,data:snapshot}));}
++
++it('R2 bootstrap with failed status keeps public data, unknown auth and no self retry or error modal',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockRejectedValue(new Error('status unavailable'));
++ const snapshot=publicCatalogSnapshot(status('connected',7));const {cleanup}=await boot(app,snapshot,false);rerenderProvider();
++ expect(read).toHaveBeenCalledTimes(1);expect(app.getRawState().githubConnection).toBeUndefined();
++ expect(app.getRawState().mp.catalog[0].n).toBe('Cached QA Skill');expect(app.getRawState().groups).toContain('QA Data');
++ expect(app.getRawState().modal).not.toBe('error');expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('status unavailable');
++ for(let i=0;i<6;i++)await Promise.resolve();expect(read).toHaveBeenCalledTimes(1);cleanup();
++});
++
++it('R2 queued identical failed hints share one status attempt and retain confirmed auth',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connected',1));await app.refreshGitHubStatus();
++ app.getRawState().productionMode=true;
++ const initial=publicCatalogSnapshot(status('connected',1));mockSnapshot(initial);await app.refreshFromBackend();
++ const pending=deferred<GitHubConnectionStatus>();read.mockClear();read.mockReturnValue(pending.promise);
++ const reads=mockSnapshot(publicCatalogSnapshot(status('reconnect',2)));
++ const first=app.refreshFromBackend();await vi.waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
++ const queued=app.refreshFromBackend();pending.reject(new Error('metadata IPC unavailable'));await first;await queued;rerenderProvider();
++ expect(read).toHaveBeenCalledTimes(1);expect(reads).toHaveBeenCalledTimes(2);expect(app.getRawState().githubConnection).toEqual(status('connected',1));
++ expect(app.getRawState().mp.catalog[0].n).toBe('Cached QA Skill');expect(app.getRawState().modal).not.toBe('error');
++ expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('metadata IPC unavailable');
++});
++
++it('R2 successful catalog data remains updated when auth-status IPC fails',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connected',1));await app.refreshGitHubStatus();
++ app.getRawState().productionMode=true;mockSnapshot(publicCatalogSnapshot(status('connected',1)));await app.refreshFromBackend();
++ read.mockRejectedValue(new Error('status failure'));mockSnapshot(publicCatalogSnapshot(status('reconnect',2)));
++ vi.spyOn(tauriBackend,'marketplaceRefreshIndex').mockResolvedValue([]);
++ const ref={get current(){return app.getRawState();}};
++ const result=await refreshMarketplaceCatalog(ref,()=>app.refreshFromBackend(),()=>{},()=>{},true);
++ expect(result).toBe('updated');expect(app.getRawState().githubConnection).toEqual(status('connected',1));
++ expect(app.getRawState().mp.catalog[0].n).toBe('Cached QA Skill');expect(app.getRawState().modal).not.toBe('error');expect(app.getRawState().mp.networkError).toBeUndefined();
++});
++
++it('R2 confirmed auth change converges with at most one extra data read and no network refresh',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connected',1));await app.refreshGitHubStatus();
++ app.getRawState().productionMode=true;mockSnapshot(publicCatalogSnapshot(status('connected',1)));await app.refreshFromBackend();
++ const before=app.getRawState();before.mp.discoveryActive=true;before.mp.discoverySessionId='old-session';before.mp.networkError={code:'RATE_LIMITED',message:'old-auth'};
++ read.mockClear();read.mockResolvedValue(status('reconnect',2));const reads=mockSnapshot(publicCatalogSnapshot(status('reconnect',2)));
++ const network=vi.spyOn(tauriBackend,'marketplaceRefreshIndex');await app.refreshFromBackend();
++ expect(read).toHaveBeenCalledTimes(1);expect(reads).toHaveBeenCalledTimes(2);expect(network).not.toHaveBeenCalled();
++ expect(app.getRawState().githubConnection).toEqual(status('reconnect',2));expect(app.getRawState().mp.discoveryActive).toBe(false);expect(app.getRawState().mp.networkError).toBeUndefined();
++ console.log('R2_BUDGET',JSON.stringify({statusReads:read.mock.calls.length,dataReads:reads.mock.calls.length,networkRefreshes:network.mock.calls.length}));
++});
++
++it('R2 same-generation status readback preserves discovery and creates no extra catalog read',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('anonymous',3));await app.refreshGitHubStatus();
++ app.getRawState().productionMode=true;mockSnapshot(publicCatalogSnapshot(status('anonymous',3)));await app.refreshFromBackend();
++ app.getRawState().mp.discoveryActive=true;app.getRawState().mp.discoverySessionId='keep';
++ read.mockClear();read.mockResolvedValue(status('connecting',3));const reads=mockSnapshot(publicCatalogSnapshot(status('connecting',3)));
++ await app.refreshFromBackend();expect(read).toHaveBeenCalledTimes(1);expect(reads).toHaveBeenCalledTimes(1);
++ expect(app.getRawState().mp.discoverySessionId).toBe('keep');expect(app.getRawState().mp.discoveryActive).toBe(true);
++});
++
++it('R2 a status older than the hint is not a reason to poll or accept the hint',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connected',1));await app.refreshGitHubStatus();
++ app.getRawState().productionMode=true;const reads=mockSnapshot(publicCatalogSnapshot(status('reconnect',2)));read.mockClear();
++ await app.refreshFromBackend();rerenderProvider();expect(read).toHaveBeenCalledTimes(1);expect(reads).toHaveBeenCalledTimes(1);
++ expect(app.getRawState().githubConnection).toEqual(status('connected',1));expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('Chưa xác nhận được trạng thái GitHub mới');
++});
++
++it('R2 unmount while awaiting auth drops the readback without rendering old data',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connected',1));const {cleanup}=await boot(app);
++ const count=read.mock.calls.length;
++ const pending=deferred<GitHubConnectionStatus>();read.mockReturnValue(pending.promise);mockSnapshot(publicCatalogSnapshot(status('reconnect',2),'/qa/stale'));
++ const first=app.refreshFromBackend();await vi.waitFor(()=>expect(read).toHaveBeenCalledTimes(count+1));
++ const saved=app.getRawState();cleanup();pending.resolve(status('reconnect',2));await first;
++ expect(app.getRawState()).toBe(saved);expect(app.getRawState().library).not.toBe('/qa/stale');
++});
++
++it('R2 a queued Library change survives an old readback waiting for auth',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockResolvedValue(status('connected',1));await app.refreshGitHubStatus();
++ app.getRawState().productionMode=true;mockSnapshot(publicCatalogSnapshot(status('connected',1),'/qa/old'));await app.refreshFromBackend();
++ const pending=deferred<GitHubConnectionStatus>();read.mockClear();read.mockReturnValue(pending.promise);
++ const reads=mockSnapshot(publicCatalogSnapshot(status('reconnect',2),'/qa/old'));
++ const first=app.refreshFromBackend();await vi.waitFor(()=>expect(read).toHaveBeenCalledTimes(1));
++ const s=app.getRawState();s.library='/qa/new';s.backendMeta={...s.backendMeta!,workspaceUuid:'/qa/new'};
++ reads.mockImplementation(async(_sections,id)=>{const next=publicCatalogSnapshot(status('reconnect',2),'/qa/new');return {request_id:id,dataset_generation:2,workspace_uuid:next.workspace_uuid,storage_root:next.storage_root,data:next};});
++ const queued=app.refreshFromBackend();pending.resolve(status('reconnect',2));await first;await queued;
++ expect(app.getRawState().library).toBe('/qa/new');expect(app.getRawState().backendMeta?.workspaceUuid).toBe('/qa/new');expect(app.getRawState().githubConnection).toEqual(status('reconnect',2));
++ expect(read).toHaveBeenCalledTimes(1);expect(reads).toHaveBeenCalledTimes(2);
++});
++
++it('R2 an explicit fresh hint recovers failed bootstrap auth and clears unknown-session warnings',async()=>{
++ const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockRejectedValue(new Error('status unavailable'));
++ const snapshot=publicCatalogSnapshot(status('connected',4));const {cleanup}=await boot(app,snapshot,false);
++ expect(read).toHaveBeenCalledTimes(1);app.getRawState().mp.networkError={code:'RATE_LIMITED',message:'unknown session'};
++ read.mockResolvedValue(status('connected',4));await app.refreshGitHubStatus();
++ await vi.waitFor(()=>expect(app.getRawState().githubConnection).toEqual(status('connected',4)));rerenderProvider();
++ expect(app.getRawState().mp.networkError).toBeUndefined();expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).not.toContain('status unavailable');cleanup();
++});

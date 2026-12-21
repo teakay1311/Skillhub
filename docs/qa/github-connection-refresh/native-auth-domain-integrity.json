@@ -1,0 +1,41 @@
+{
+  "checked_at": "2026-12-19T04:48:21.824847+00:00",
+  "qa_root": "/private/tmp/Skillhub-QA-system-github-qa7ki5si/Skillhub-QA-marketplace-auth",
+  "tables": {
+    "skills": {
+      "rows": 0,
+      "unchanged": true
+    },
+    "groups": {
+      "rows": 1,
+      "unchanged": true
+    },
+    "catalog_repos": {
+      "rows": 4,
+      "unchanged": true
+    },
+    "catalog_entries": {
+      "rows": 643,
+      "unchanged": true
+    },
+    "scan_roots": {
+      "rows": 0,
+      "unchanged": true
+    },
+    "agents": {
+      "rows": 5,
+      "unchanged": true
+    },
+    "sync_stores": {
+      "rows": 0,
+      "unchanged": true
+    }
+  },
+  "all_domain_tables_unchanged": true,
+  "integrity": "ok",
+  "foreign_key_violations": 0,
+  "watch_enabled": "0",
+  "real_user_library_opened": false,
+  "real_agent_root_used": false,
+  "icloud_connection_performed": false
+}

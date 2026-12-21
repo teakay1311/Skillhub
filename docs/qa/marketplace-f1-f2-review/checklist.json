@@ -1,0 +1,50 @@
+[
+  {
+    "path": "src/components/pages/MarketplacePage.tsx",
+    "status": "modified",
+    "insertions": 37,
+    "deletions": 14,
+    "review": "reviewed",
+    "evidence": "Entire selected workspace HEAD diff and related callers read."
+  },
+  {
+    "path": "src/services/tauri/catalogService.ts",
+    "status": "modified",
+    "insertions": 15,
+    "deletions": 6,
+    "review": "reviewed",
+    "evidence": "Entire selected workspace HEAD diff and related callers read."
+  },
+  {
+    "path": "src/services/tauri/stateBridge.ts",
+    "status": "modified",
+    "insertions": 6,
+    "deletions": 5,
+    "review": "reviewed",
+    "evidence": "Entire selected workspace HEAD diff and related callers read."
+  },
+  {
+    "path": "src/services/tauri/tauriBackend.ts",
+    "status": "modified",
+    "insertions": 39,
+    "deletions": 5,
+    "review": "reviewed",
+    "evidence": "Entire selected workspace HEAD diff and related callers read."
+  },
+  {
+    "path": "src/state/AppContext.tsx",
+    "status": "modified",
+    "insertions": 320,
+    "deletions": 40,
+    "review": "reviewed",
+    "evidence": "Entire selected workspace HEAD diff and related callers read."
+  },
+  {
+    "path": "src/components/pages/GitHubConnectionSettings.tsx",
+    "status": "added",
+    "insertions": 38,
+    "deletions": 0,
+    "review": "reviewed",
+    "evidence": "Entire added file read."
+  }
+]

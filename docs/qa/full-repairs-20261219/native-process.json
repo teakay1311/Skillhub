@@ -1,0 +1,10 @@
+{
+  "pid": 53926,
+  "executable": "/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/bundle/macos/Skillhub Repairs QA.app/Contents/MacOS/skill-manager",
+  "sha256": "aaae18b4fb029d8c3e3602cd216508660de677d5d9487549c84e18742299c8f4",
+  "qa_library": "/private/tmp/Skillhub-QA-system-repairs-20261219-a/library",
+  "bundle_identifier": "com.skillhub.system-consistency.qa.repairs20261219",
+  "real_library_used": false,
+  "real_agent_roots_used": false,
+  "cloud_connection_requested": false
+}

@@ -17,13 +17,14 @@ export const AgentsPage: React.FC = () => {
     openModal,
     scanOpen,
     scanStart,
+    notify,
   } = useApp();
 
   const [candidates,setCandidates]=useState<{name:string;path:string;bundle_id:string;adapter_key:string|null}[]>([]);
   const [discovering,setDiscovering]=useState(false);
   useEffect(()=>{
     if(!s.productionMode)return;let live=true;
-    void tauriBackend.agentsDiscover().then(rows=>{if(live){setCandidates(rows);void refreshFromBackend();}}).catch(()=>{});
+    void tauriBackend.agentsDiscover().then(rows=>{if(live){setCandidates(rows);void refreshFromBackend();}}).catch(error=>{if(live)notify(String(error?.message || error));});
     return()=>{live=false;};
   },[s.productionMode,s.backendMeta?.workspaceUuid,s.library]);
 
@@ -85,7 +86,7 @@ export const AgentsPage: React.FC = () => {
         ) : (
           <>
             {s.productionMode?<Button label={discovering?'Đang phát hiện…':'Phát hiện ứng dụng'} disabled={discovering} icon="refresh" onClick={()=>{
-              setDiscovering(true);void tauriBackend.agentsDiscover().then(rows=>{setCandidates(rows);return refreshFromBackend();}).catch(()=>{}).finally(()=>setDiscovering(false));
+              setDiscovering(true);void tauriBackend.agentsDiscover().then(rows=>{setCandidates(rows);return refreshFromBackend();}).catch(error=>notify(String(error?.message || error))).finally(()=>setDiscovering(false));
             }}/>:null}
             <Button label="Quét" icon="refresh" onClick={() => scanStart()} />
             <Button

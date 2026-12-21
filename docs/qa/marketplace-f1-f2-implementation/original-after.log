@@ -1,0 +1,16 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-marketplace-ordering.test.tsx > review: an older same-generation snapshot must not turn confirmed native status into an auth-read error
+REVIEW_SAME_GENERATION {"native":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"visible":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"activityMessage":"","statusReads":2,"showsNativeReason":true}
+
+stdout | tests/github-marketplace-ordering.test.tsx > review: auth readback must not trigger another automatic index refresh through the Marketplace effect
+REVIEW_MOUNTED_REFRESH {"effectDependenciesChanged":false,"requestsAfterInitialRefresh":1,"requestsAfterReadback":1,"requestsAfterPageEffect":1,"auth":{"configured":true,"state":"reconnect","generation":2}}
+
+ ✓ tests/github-marketplace-ordering.test.tsx (2 tests) 66ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  08:25:19
+   Duration  471ms (transform 152ms, setup 0ms, collect 211ms, tests 66ms, environment 0ms, prepare 42ms)
+

@@ -1,0 +1,14 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/github-followup.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ✓ tests/github-followup.test.tsx (1 test) 8ms
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  19:53:56
+   Duration  430ms (transform 143ms, setup 0ms, collect 194ms, tests 8ms, environment 0ms, prepare 58ms)
+

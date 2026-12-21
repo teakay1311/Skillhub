@@ -1,0 +1,13 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "skillhub-github-oauth",
+  "account_id": "c656f824090f292ca9fdfba3a3b93216",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-18",
+  "compatibility_flags": ["fetch_redirect_error"],
+  "workers_dev": true,
+  "vars": { "GITHUB_CLIENT_ID": "Ov23lizHjT7wjeMVIozH" },
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "AUTH_GATE", "class_name": "AuthGate" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AuthGate"] }]
+}

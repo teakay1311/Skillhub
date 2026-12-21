@@ -483,6 +483,9 @@ pub(crate) fn mutation_protected(
 }
 
 pub(crate) fn protection_reason(conn: &Connection,key: &str,path: &Path,ownership: &str) -> AppResult<Option<String>> {
+    if path.canonicalize().is_err() && path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Ok(Some("Đường dẫn chứa .. chưa xác minh được. Hãy chọn lại nguồn.".into()));
+    }
     let roots=authorized_roots(conn,None,true)?;
     let context=super::source_registry::context_index(conn,&roots)?;
     // Old classifications cannot loosen a grant until this root is verified again.

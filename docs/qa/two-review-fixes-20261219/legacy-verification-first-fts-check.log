@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  File "/private/tmp/skillhub-two-fixes-implementation-20261219/verify_legacy.py", line 53, in <module>
+    assert before == logical(root) and cas == packages(root) and references == links(root)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

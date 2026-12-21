@@ -1,0 +1,20 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-full-review-20261219/probe-source/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.86s
+     Running unittests examples/repair_local_data.rs (/private/tmp/skillhub-github-connection-refresh/src-tauri/target/debug/examples/repair_local_data-dd451486d26d6b3b)
+
+running 1 test
+test review_combination_probe::r2_rename_and_slug_repair_of_the_same_skill_must_apply_together ... R2_PROBE result=Err("Skill changed; refusing slug repair"); after=("Old label", "old-slug", 3)
+
+thread 'review_combination_probe::r2_rename_and_slug_repair_of_the_same_skill_must_apply_together' (4592430) panicked at examples/repair_local_data.rs:35:3:
+the tool must not reject its own earlier Rename as an external stale revision
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+FAILED
+
+failures:
+
+failures:
+    review_combination_probe::r2_rename_and_slug_repair_of_the_same_skill_must_apply_together
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.06s
+
+error: test failed, to rerun pass `--example repair_local_data`

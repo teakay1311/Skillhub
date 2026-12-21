@@ -16,6 +16,8 @@ function context() {
   state.productionMode = true;
   const ctx = {
     state,
+    githubActivity: { operation: null, checking: false, message: '' },
+    refreshGitHubStatus: vi.fn(async () => {}), runGitHubAction: vi.fn(async () => {}),
     update: (fn: (s: typeof state) => void) => fn(state),
     openModal: vi.fn(), closeModal: vi.fn(), notify: vi.fn(),
     nav: vi.fn(), openDetail: vi.fn(), showResult: vi.fn(), scanOpen: vi.fn(), scanStart: vi.fn(),

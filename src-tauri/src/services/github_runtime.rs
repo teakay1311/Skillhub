@@ -1,4 +1,4 @@
-//! Shared anonymous GitHub transport. Permits live until the response body is consumed.
+//! Shared GitHub transport. Permits live until the response body is consumed.
 use crate::core::error::{AppError, AppResult};
 use reqwest::{
     header::{HeaderMap, HeaderValue, USER_AGENT},
@@ -18,6 +18,7 @@ struct Runtime {
     background: Arc<Semaphore>,
     background_api: Arc<Semaphore>,
     deadlines: Mutex<HashMap<String, i64>>,
+    quotas: Mutex<HashMap<String, Quota>>,
 }
 fn runtime() -> AppResult<&'static Runtime> {
     static R: OnceLock<Result<Runtime, String>> = OnceLock::new();
@@ -40,6 +41,7 @@ fn runtime() -> AppResult<&'static Runtime> {
                 background: Arc::new(Semaphore::new(2)),
                 background_api: Arc::new(Semaphore::new(1)),
                 deadlines: Mutex::new(HashMap::new()),
+                quotas: Mutex::new(HashMap::new()),
             })
             .map_err(|e| e.to_string())
     })
@@ -49,23 +51,33 @@ fn runtime() -> AppResult<&'static Runtime> {
 #[derive(Clone)]
 pub struct Client {
     background: bool,
+    pub(crate) auth: super::github_auth::Lease,
 }
 pub fn client(background: bool) -> AppResult<Client> {
     runtime()?;
-    Ok(Client { background })
+    Ok(Client { background, auth: super::github_auth::lease() })
 }
 pub struct Request {
     request: reqwest::RequestBuilder,
     url: Option<url::Url>,
     background: bool,
+    auth: super::github_auth::Lease,
+    explicit_token: Option<String>,
+    quota_subject: Option<String>,
 }
 impl Client {
     pub fn get(&self, url: impl AsRef<str>) -> Request {
         let parsed = url::Url::parse(url.as_ref()).ok();
         Request {
-            request: runtime().unwrap().client.get(url.as_ref()),
+            request: runtime().unwrap().client.get({
+                #[cfg(test)] { review_destination(url.as_ref()) }
+                #[cfg(not(test))] { url.as_ref().to_owned() }
+            }),
             url: parsed,
             background: self.background,
+            auth: self.auth.clone(),
+            explicit_token: None,
+            quota_subject: None,
         }
     }
 }
@@ -76,6 +88,7 @@ impl Request {
     }
     pub async fn send(self) -> AppResult<Response> {
         let runtime = runtime()?;
+        self.auth.check()?;
         let url = self
             .url
             .as_ref()
@@ -90,13 +103,14 @@ impl Request {
                 });
             }
         }
-        let is_api = url.path().starts_with("/repos/") || url.path().starts_with("/search/");
+        let is_api = url.path() == "/user" || url.path().starts_with("/repos/") || url.path().starts_with("/search/");
         let kind = if url.path().starts_with("/search/") {
             "search"
         } else {
             "core"
         };
-        let key = format!("{}:{kind}", url.origin().ascii_serialization());
+        let subject=self.quota_subject.as_deref().unwrap_or(&self.auth.subject);
+        let key = format!("{}:{subject}:{kind}", url.origin().ascii_serialization());
         let secondary = format!("{}:secondary", url.origin().ascii_serialization());
         let check_quota = || -> AppResult<()> {
             let now = chrono::Utc::now().timestamp();
@@ -128,6 +142,15 @@ impl Request {
         };
         for attempt in 0..2 {
             check_quota()?;
+            self.auth.check()?;
+            let mut request = self.request.try_clone().ok_or_else(|| AppError::internal("Không thể lặp yêu cầu GitHub."))?;
+            // No default Authorization header: raw/CDN/custom/mock hosts never receive credentials.
+            if authorized_endpoint(url) {
+                if let Some(token) = match &self.explicit_token { Some(token)=>Some(token.clone()), None=>super::github_auth::authorization(&self.auth).await? } {
+                    request = request.bearer_auth(token);
+                }
+            }
+            self.auth.check()?;
             let mut permits = Vec::new();
             // Background jobs cannot fill all interactive HTTP/API slots.
             if self.background {
@@ -169,15 +192,11 @@ impl Request {
                     .map_err(|_| AppError::cancelled())?,
             );
             check_quota()?;
+            self.auth.check()?;
             if cfg!(test) && std::env::var_os("SKILLHUB_QA_HTTP_TRACE").is_some() {
                 eprintln!("QA_HTTP request {}", url);
             }
-            let response = self
-                .request
-                .try_clone()
-                .ok_or_else(|| AppError::internal("Không thể lặp yêu cầu GitHub."))?
-                .send()
-                .await;
+            let response = request.send().await;
             match response {
                 Ok(mut response) => {
                     if cfg!(test) && std::env::var_os("SKILLHUB_QA_HTTP_TRACE").is_some() {
@@ -190,7 +209,18 @@ impl Request {
                         continue;
                     }
                     let status = response.status();
-                    let headers = response.headers().clone();
+                    let mut headers = response.headers().clone();
+                    if is_api {
+                        let number=|name|headers.get(name).and_then(|v|v.to_str().ok()).and_then(|s|s.parse::<i64>().ok());
+                        if let (Some(remaining),Some(limit),Some(reset_at))=(number("x-ratelimit-remaining"),number("x-ratelimit-limit"),number("x-ratelimit-reset")) {
+                            let resource=headers.get("x-ratelimit-resource").and_then(|v|v.to_str().ok()).unwrap_or(kind).to_string();
+                            runtime.quotas.lock().unwrap().insert(format!("{subject}:{resource}"),Quota{resource,remaining,limit,reset_at});
+                            if remaining==0 && reset_at>chrono::Utc::now().timestamp(){
+                                let mut deadlines=runtime.deadlines.lock().unwrap();
+                                let deadline=deadlines.entry(key.clone()).or_default(); *deadline=(*deadline).max(reset_at);
+                            }
+                        }
+                    }
                     let mut body = Vec::new();
                     let mut failed = None;
                     { // Error bodies identify GitHub's secondary rate limit as well.
@@ -223,6 +253,8 @@ impl Request {
                             let mut deadlines=runtime.deadlines.lock().unwrap();
                             let old=deadlines.entry(key.clone()).or_default();*old=(*old).max(deadline);
                             if !primary {let old=deadlines.entry(secondary.clone()).or_default();*old=(*old).max(deadline);}
+                            // Preserve secondary/body-only throttling for every caller's error mapper.
+                            headers.insert("retry-after", HeaderValue::from_str(&(deadline-now).to_string()).unwrap());
                         }
                     }
                     drop(response);
@@ -239,6 +271,10 @@ impl Request {
                             None,
                         ));
                     }
+                    if status.as_u16()==401 && self.explicit_token.is_none() && authorized_endpoint(url) && self.auth.subject!="anonymous" {
+                        return Err(super::github_auth::invalidate(&self.auth));
+                    }
+                    self.auth.check()?;
                     if is_pinned_markdown(url) && status.is_success() {
                         remember_content(url.as_str(), &body);
                     }
@@ -267,6 +303,45 @@ impl Request {
         unreachable!()
     }
 }
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct Quota { pub resource:String, pub remaining:i64, pub limit:i64, pub reset_at:i64 }
+pub fn quotas(subject:&str) -> Vec<Quota> {
+    runtime().map(|r|r.quotas.lock().unwrap().iter().filter(|(key,_)|key.starts_with(&format!("{subject}:"))).map(|(_,value)|value.clone()).collect()).unwrap_or_default()
+}
+fn token_bucket(token:&str) -> String {
+    use sha2::{Digest,Sha256};
+    format!("pending-{}",hex::encode(Sha256::digest(token.as_bytes())))
+}
+pub fn identify_quota(token:&str, id:u64) {
+    if let Ok(runtime)=runtime(){
+        let pending=token_bucket(token);
+        for resource in ["core","search"] {
+            { let mut quotas=runtime.quotas.lock().unwrap();
+              if let Some(quota)=quotas.remove(&format!("{pending}:{resource}")) { quotas.insert(format!("{id}:{resource}"),quota); }
+            }
+            let mut deadlines=runtime.deadlines.lock().unwrap();
+            if let Some(deadline)=deadlines.remove(&format!("https://api.github.com:{pending}:{resource}")) { let entry=deadlines.entry(format!("https://api.github.com:{id}:{resource}")).or_default(); *entry=(*entry).max(deadline); }
+        }
+    }
+}
+pub async fn identity(token:&str, epoch:&super::github_auth::Lease) -> AppResult<serde_json::Value> {
+    let endpoint="https://api.github.com/user".to_string();
+    #[cfg(test)] let endpoint=super::github_auth::qa_identity_url().unwrap_or(endpoint);
+    let mut request=client(false)?.get(endpoint);
+    request.auth=epoch.clone();
+    request.explicit_token=Some(token.into());
+    request.quota_subject=Some(token_bucket(token));
+    let response=Box::pin(request.send()).await?;
+    if !response.status().is_success(){return Err(super::marketplace::map_github_error(response.status(),response.headers()));}
+    response.json().await
+}
+
+pub(crate) fn authorized_endpoint(url: &url::Url) -> bool {
+    url.scheme()=="https" && url.host_str()==Some("api.github.com") && url.port().is_none()
+        && url.username().is_empty() && url.password().is_none()
+        && (url.path()=="/user" || url.path().starts_with("/repos/") || url.path()=="/search/repositories")
+}
+
 pub struct Response {
     context: String,
     status: StatusCode,
@@ -399,6 +474,22 @@ mod tests {
             task,
         }
     }
+    #[test]
+    fn credentials_are_only_allowed_on_the_official_api_and_approved_paths() {
+        for value in ["https://api.github.com/user","https://api.github.com/repos/qa/catalog","https://api.github.com/search/repositories?q=skill"] {
+            assert!(authorized_endpoint(&url::Url::parse(value).unwrap()));
+        }
+        for value in ["http://api.github.com/user","https://api.github.com.evil.test/user","https://evil.test/repos/qa/catalog","https://api.github.com:8443/user","https://token@api.github.com/user","https://raw.githubusercontent.com/qa/catalog/main/SKILL.md","https://codeload.github.com/qa/catalog/zip/main","https://api.github.com/unknown"] {
+            assert!(!authorized_endpoint(&url::Url::parse(value).unwrap()));
+        }
+    }
+    #[tokio::test]
+    async fn secondary_limit_body_reaches_the_error_mapper_without_poisoning_ordinary_forbidden() {
+        let server=server(403,b"{\"message\":\"secondary rate limit\"}".to_vec(),"").await;
+        let response=client(false).unwrap().get(format!("{}/repos/qa/catalog",server.url)).send().await.unwrap();
+        let error=super::super::marketplace::map_github_error(response.status(),response.headers());
+        assert_eq!(error.code,"RATE_LIMITED");assert!(error.retry_after_secs.unwrap()>0);
+    }
     #[tokio::test]
     async fn ag_03_permission_denial_does_not_set_quota_cooldown() {
         let denied=server(403,b"{\"message\":\"Forbidden\"}".to_vec(),"x-ratelimit-remaining: 57\r\nx-ratelimit-reset: 9999999999\r\n").await;
@@ -529,3 +620,17 @@ mod body_retry_test {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 }
+
+#[cfg(test)]
+static REVIEW_LOOPBACK: OnceLock<String> = OnceLock::new();
+#[cfg(test)]
+fn review_destination(url: &str) -> String {
+    #[cfg(test)]
+    if let Some(base)=REVIEW_LOOPBACK.get() {
+        if let Some(path)=url.strip_prefix("https://api.github.com") { return format!("{base}{path}"); }
+    }
+    url.to_owned()
+}
+#[cfg(test)]
+#[path = "review_runtime_probes.rs"]
+mod review_probes;

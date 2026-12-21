@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "root": "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-rename/library",
+  "root_identity": "16777231:122793671",
+  "workspace": "94acaf59-dc2d-4f1f-8ab2-e4def8c4bb79",
+  "fingerprint": "a06e18c254b5713357ee9ab558c94804551cc90f06199da819196ed265e7bed2",
+  "approved_names": {
+    "legacy-a": "Approved A"
+  },
+  "changes": [
+    {
+      "kind": "rename",
+      "uuid": "legacy-a",
+      "before": "Old legacy-a",
+      "after": "Approved A"
+    },
+    {
+      "kind": "reindex",
+      "uuid": "legacy-a"
+    }
+  ],
+  "review": []
+}

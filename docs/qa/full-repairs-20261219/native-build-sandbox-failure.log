@@ -1,0 +1,7 @@
+
+> skill-manager@0.1.6 tauri
+> tauri build --debug --bundles app --config /private/tmp/skillhub-github-connection-refresh/docs/qa/full-repairs-20261219/native-qa-config.json
+
+       Error FSEventStreamStart returned false
+failed to watch /private/tmp/skillhub-github-connection-refresh/src-tauri/Cargo.toml: Failed to start watching.
+       Error failed to watch /private/tmp/skillhub-github-connection-refresh/src-tauri/Cargo.toml: Failed to start watching.

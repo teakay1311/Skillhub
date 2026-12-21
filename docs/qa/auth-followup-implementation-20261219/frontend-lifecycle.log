@@ -1,0 +1,65 @@
+
+> skill-manager@0.1.6 test
+> vitest run tests/github-followup.test.tsx
+
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+ ❯ tests/github-followup.test.tsx (14 tests | 2 failed) 231ms
+   ✓ GH-01 remounting settings with native connecting preserves the cancel control 8ms
+   ✓ GH-04/08 coalesces hints and drops an old same-generation read 53ms
+   ✓ GH-03/08 a read failure retains confirmed status and does not retry itself 1ms
+   ✓ GH-02 command completion reconciles native reconnect instead of its stale payload 1ms
+   ✓ GH-02 command completion reconciles native connected instead of its stale payload 1ms
+   ✓ GH-02 command completion reconciles native anonymous instead of its stale payload 0ms
+   ✓ GH-03 cancel after remount handles acknowledgement/error=false without claiming unknown success 1ms
+   ✓ GH-03 cancel after remount handles acknowledgement/error=true without claiming unknown success 1ms
+   ✓ GH-07/08 canonical auth is applied before bridge derivations during a Library swap 1ms
+   ✓ GH-08 status-only refresh preserves discovery/cache and issues no catalog read 0ms
+   × GH-01/07 provider intent and native start hint preserve Cancel across settings lifecycles 58ms
+     → expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Hủy đăng nhập'
+   ✓ GH-04 a delayed event payload is a hint and cannot resurrect connecting with the same generation 52ms
+   ✓ GH-02 old provider completions cannot change a disposed provider or leave Cancel pending 51ms
+   × GH-01 the disconnect title and control are distinct from login 3ms
+     → expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Đang ngắt kết nối GitHub'
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/github-followup.test.tsx > GH-01/07 provider intent and native start hint preserve Cancel across settings lifecycles
+AssertionError: expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Hủy đăng nhập'
+
+Expected: "Hủy đăng nhập"
+Received: "<h3>GitHub Marketplace</h3><div class="settingrow"><div class="grow"><strong>Kết nối GitHub tùy chọn</strong><div class="muted wrap">Chỉ tìm và tải repository công khai. Có thể tiếp tục dùng danh mục đã lưu khi không đăng nhập.</div></div><button type="button" class="" data-focus="Kết nối GitHub" aria-label="Kết nối GitHub" title="Kết nối GitHub">Kết nối GitHub</button></div>"
+
+ ❯ tests/github-followup.test.tsx:108:60
+    106|  const pending=app.runGitHubAction('connect');await app.refreshGitHubS…
+    107|  // A new component instance must see the provider intent even before …
+    108|  expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('…
+       |                                                            ^
+    109|  read.mockResolvedValue(status('connecting'));handlers.onGitHubChanged…
+    110|  expect(renderToStaticMarkup(<GitHubConnectionSettings/>)).toContain('…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/github-followup.test.tsx > GH-01 the disconnect title and control are distinct from login
+AssertionError: expected '<h3>GitHub Marketplace</h3><div class…' to contain 'Đang ngắt kết nối GitHub'
+
+Expected: "Đang ngắt kết nối GitHub"
+Received: "<h3>GitHub Marketplace</h3><div class="settingrow"><div class="grow"><strong>Kết nối GitHub tùy chọn</strong><div class="muted wrap">Chỉ tìm và tải repository công khai. Có thể tiếp tục dùng danh mục đã lưu khi không đăng nhập.</div></div><button type="button" class="" data-focus="Kết nối GitHub" aria-label="Kết nối GitHub" title="Kết nối GitHub">Kết nối GitHub</button><button type="button" class="" data-focus="Ngắt GitHub trên máy này" aria-label="Ngắt GitHub trên máy này" title="Ngắt GitHub trên máy này">Ngắt GitHub trên máy này</button></div>"
+
+ ❯ tests/github-followup.test.tsx:133:76
+    131|  vi.spyOn(tauriBackend,'githubDisconnect').mockReturnValue(logout.prom…
+    132|  const request=app.runGitHubAction('disconnect');rerenderProvider();
+    133|  const html=renderToStaticMarkup(<GitHubConnectionSettings/>);expect(h…
+       |                                                                            ^
+    134|  logout.resolve(status('anonymous',8));await request;
+    135| });
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed | 12 passed (14)
+   Start at  19:58:19
+   Duration  660ms (transform 155ms, setup 0ms, collect 216ms, tests 231ms, environment 0ms, prepare 55ms)
+

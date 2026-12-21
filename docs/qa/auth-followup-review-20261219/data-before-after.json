@@ -1,0 +1,10 @@
+{
+  "foreign_key_errors": 0,
+  "integrity_check": "ok",
+  "linked_tables_unchanged": true,
+  "native_start_hint_observed": true,
+  "package_bytes_unchanged": true,
+  "real_agent_installations_tested": false,
+  "revision_uuid_group_state_unchanged": true,
+  "skill_rows": 1
+}

@@ -1,0 +1,102 @@
+--- a/tests/review-new-r1.test.tsx
++++ b/tests/review-new-r1.test.tsx
+@@ -0,0 +1,48 @@
++import React from 'react';
++import { renderToStaticMarkup } from 'react-dom/server';
++import { expect, it, vi } from 'vitest';
++vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
++import { invoke } from '@tauri-apps/api/core';
++import * as App from '../src/state/AppContext';
++import { AppProvider, useApp, type AppActions } from '../src/state/AppContext';
++import { SkillEditorView } from '../src/components/pages/SkillEditorView';
++
++function textarea(node:React.ReactNode):React.ReactElement<{onChange:(ev:{target:{value:string}})=>void}>|undefined {
++ for(const child of React.Children.toArray(node)) {
++  if(!React.isValidElement<{children?:React.ReactNode;onChange:(ev:{target:{value:string}})=>void}>(child))continue;
++  if(child.type==='textarea')return child;
++  const nested=textarea(child.props.children);if(nested)return nested;
++ }
++}
++it('R1 cancelling an in-flight discard must preserve recovery for newer edits',async()=>{
++ let timer:(()=>void)|undefined;
++ vi.stubGlobal('window',{setTimeout:(fn:()=>void,ms:number)=>{if(ms===400)timer=fn;return 1;},clearTimeout:()=>{}});
++ let actions!:AppActions;
++ function Capture(){actions=useApp();return null;}
++ renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);
++ const state=actions.getRawState();state.productionMode=true;state.library='/qa/review';
++ state.backendMeta={workspaceUuid:'qa-review'} as NonNullable<typeof state.backendMeta>;
++ const item=state.items[0];item.uuid='review-skill';
++ state.editor={id:item.id,skillUuid:item.uuid,mode:'edit',text:item.md,baseHash:'qa-base'};
++ let persisted:string|null=item.md;let release!:()=>void;const calls:string[]=[];
++ vi.mocked(invoke).mockImplementation((command,args)=>{
++  const data=args as {draftText?:string};
++  if(command==='editor_discard_draft') {calls.push('discard');return new Promise(resolve=>{release=()=>{persisted=null;resolve(undefined);};});}
++  if(command==='editor_save_draft') {calls.push('save');if(persisted!==null)persisted=data.draftText!;return Promise.resolve(undefined);}
++  return Promise.reject(new Error('Unexpected IPC '+command));
++ });
++ vi.spyOn(App,'useApp').mockReturnValue({...actions,state});
++ let tree:React.ReactNode;function Editor(){tree=SkillEditorView({});return tree;}
++ renderToStaticMarkup(<Editor/>);
++ textarea(tree)!.props.onChange({target:{value:'first unsaved text'}});
++ actions.guard(()=>{});actions.confirmDiscard();
++ await vi.waitFor(()=>expect(calls).toEqual(['discard']));
++ // The modal still offers Hủy while native discard is pending.
++ actions.closeModal();
++ textarea(tree)!.props.onChange({target:{value:'new text after cancelling discard'}});
++ timer!();release();
++ await vi.waitFor(()=>expect(calls).toEqual(['discard','save']));
++ console.log('R1_PROBE',JSON.stringify({calls,editorStillOpen:!!state.editor,visibleText:state.editor?.text,recoveryDraft:persisted}));
++ expect(state.editor?.text).toBe('new text after cancelling discard');
++ expect(persisted).toBe('new text after cancelling discard');
++});
+--- a/src-tauri/examples/repair_local_data.rs
++++ b/src-tauri/examples/repair_local_data.rs
+@@ -14,6 +14,27 @@
+     path::{Path, PathBuf},
+ };
+ type Result<T> = std::result::Result<T, Box<dyn Error>>;
++
++#[cfg(test)]
++mod review_combination_probe {
++ use super::*;
++ #[test]
++ fn r2_rename_and_slug_repair_of_the_same_skill_must_apply_together() {
++  let t=tempfile::tempdir().unwrap();let root=t.path().join("library");let db=Database::open(&root).unwrap();
++  let source=t.path().join("pkg");fs::create_dir(&source).unwrap();
++  fs::write(source.join("SKILL.md"),"---\nname: correct-slug\ndescription: QA\n---\n\nOriginal body\n").unwrap();
++  let package=db.cas().unwrap().store_package(&source,false).unwrap();
++  {let conn=db.conn.lock().unwrap();skill_manager_lib::services::library::store_package_metadata_tx(&conn,&package).unwrap();
++   conn.execute("INSERT INTO skills(skill_uuid,display_name,group_uuid,slug,package_hash,revision,state,created_at,updated_at) VALUES ('review-combined','Old label',?1,'old-slug',?2,3,'active','qa','qa')",params![skill_manager_lib::core::models::UNGROUPED_UUID,package.package_hash]).unwrap();}
++  drop(db);
++  let conn=connection(&root,false).unwrap();let plan=make_plan(&root,&conn,BTreeMap::from([("review-combined".into(),"Approved label".into())])).unwrap();drop(conn);
++  assert!(plan.changes.iter().any(|c|matches!(c,Change::Rename{..})));assert!(plan.changes.iter().any(|c|matches!(c,Change::RepairSlug{..})));
++  let result=apply(&root,&plan,&t.path().join("receipt.json"));
++  let conn=connection(&root,false).unwrap();let row:(String,String,i64)=conn.query_row("SELECT display_name,slug,revision FROM skills WHERE skill_uuid='review-combined'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
++  println!("R2_PROBE result={:?}; after={:?}",result.as_ref().map(|_|()).map_err(|e|e.to_string()),row);
++  assert!(result.is_ok(),"the tool must not reject its own earlier Rename as an external stale revision");
++ }
++}
+ 
+ #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+ #[serde(tag = "kind", rename_all = "snake_case")]
+--- a/src-tauri/src/services/fix_regressions.rs
++++ b/src-tauri/src/services/fix_regressions.rs
+@@ -1,6 +1,18 @@
+ use crate::core::{db::Database,ops::OperationManager,models::UNGROUPED_UUID};
+ use super::{folder_store::{self,FolderClient},cloud_sync,library,transfer};
+ use std::{fs,path::Path};
++
++#[test]
++fn review_r1_native_discard_then_queued_autosave_has_no_recovery_row() {
++ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let skill=import(&db,t.path());
++ library::editor_open(&db,&skill.skill_uuid).unwrap();
++ library::editor_save_draft(&db,&skill.skill_uuid,"first unsaved text",true).unwrap();
++ library::editor_discard_draft(&db,&skill.skill_uuid).unwrap();
++ let saved=library::editor_save_draft(&db,&skill.skill_uuid,"new text after cancelling discard",true);
++ let count:i64=db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM editor_drafts WHERE skill_uuid=?1",[&skill.skill_uuid],|r|r.get(0)).unwrap();
++ println!("R1_NATIVE_SQL save_returned_ok={}; recovery_rows={count}; committed_package_unchanged={}",saved.is_ok(),library::get_skill_by_uuid(&db,&skill.skill_uuid).unwrap().package_hash==skill.package_hash);
++ assert!(saved.is_ok());assert_eq!(count,0);integrity(&db);
++}
+ fn import(db:&Database,parent:&Path)->crate::core::models::SkillDto {
+  let dir=parent.join("probe-skill");fs::create_dir_all(&dir).unwrap();
+  fs::write(dir.join("SKILL.md"),"---\nname: probe-skill\ndescription: QA\n---\n\nVERSION ONE\n").unwrap();

@@ -1,0 +1,39 @@
+[
+  {
+    "name": "old-plan-single-rename",
+    "args": [
+      "audit",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-rename/library",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/old-plan-single-rename.json",
+      "--name",
+      "legacy-a=Approved A"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "apply-old-single-rename",
+    "args": [
+      "apply",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-rename/library",
+      "--plan",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/old-plan-single-rename.json",
+      "--out",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-rename/receipt-new.json"
+    ],
+    "exit": 0
+  },
+  {
+    "name": "rollback-single-rename",
+    "args": [
+      "rollback",
+      "--root",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-rename/library",
+      "--receipt",
+      "/private/tmp/skillhub-two-fixes-implementation-20261219/legacy-fixtures/single-rename/receipt-new.json"
+    ],
+    "exit": 0
+  }
+]

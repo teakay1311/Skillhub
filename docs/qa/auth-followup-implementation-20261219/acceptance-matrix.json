@@ -1,0 +1,145 @@
+{
+  "approved_scope": "NEW-01 NOTE-01 NOTE-02 NOTE-03 TEST-01",
+  "cases": [
+    {
+      "id": "GH-01",
+      "status": "PASS",
+      "verification": "Canonical status and provider intent keep cancel on settings remount; disconnect and cancel labels distinct",
+      "evidence": [
+        "frontend-verified.log"
+      ]
+    },
+    {
+      "id": "GH-02",
+      "status": "PASS",
+      "verification": "Command completions read current status; old provider lifetime cannot apply late results",
+      "evidence": [
+        "frontend-verified.log"
+      ]
+    },
+    {
+      "id": "GH-03",
+      "status": "PASS",
+      "verification": "Cancel ack/error handled; failed cancel retains original intent; unknown IPC does not claim success",
+      "evidence": [
+        "frontend-verified.log"
+      ]
+    },
+    {
+      "id": "GH-04",
+      "status": "PASS",
+      "verification": "Same-generation late read/event payload cannot overwrite a newer observation",
+      "evidence": [
+        "frontend-verified.log"
+      ]
+    },
+    {
+      "id": "GH-05",
+      "status": "PASS",
+      "verification": "Native idle cancel preserves status/generation and active Marketplace lease",
+      "evidence": [
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "GH-06",
+      "status": "PASS",
+      "verification": "Active cancel publishes once and late commit is rejected; logout fences even before owned login task starts",
+      "evidence": [
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "GH-07",
+      "status": "PASS",
+      "verification": "Native connecting hint observed; canonical auth enters bridge before derived networkError fields",
+      "evidence": [
+        "frontend-verified.log",
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "GH-08",
+      "status": "PASS",
+      "verification": "Hints coalesce; read error does not self-retry; auth survives Library swap; status-only updates preserve discovery and avoid catalog IPC",
+      "evidence": [
+        "frontend-verified.log"
+      ]
+    },
+    {
+      "id": "KC-01",
+      "status": "PASS",
+      "verification": "Fake store records manual save=true and background save=false; production wrapper uses corresponding native option",
+      "evidence": [
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "KC-02",
+      "status": "PASS",
+      "verification": "A one-worker Tokio runtime advances while synchronous fake save is held by a bounded latch",
+      "evidence": [
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "KC-03",
+      "status": "PASS",
+      "verification": "Save and injected pre-lock join failure retain disabled/reconnect behavior; consumed refresh is not retried",
+      "evidence": [
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "KC-04",
+      "status": "PASS",
+      "verification": "Waiter drop retains serializer; disconnect waits for persistence and no credential/preference is recreated afterward",
+      "evidence": [
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "KC-05",
+      "status": "PASS_WITH_ACCEPTED_LIMIT",
+      "verification": "SESSION status and disconnect wait during controlled OS-store delay; observed and retained by approved minimal design",
+      "evidence": [
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "QA-01",
+      "status": "PASS",
+      "verification": "Tilde/inverse overlap succeeds with explicit Home QA base; invalid base rejects with actionable setup error; TempDir removed",
+      "evidence": [
+        "backend-final.log",
+        "fixture-invalid-base.log",
+        "qa-boundary-proof.json"
+      ]
+    },
+    {
+      "id": "QA-02",
+      "status": "PASS",
+      "verification": "Test probes retained behind cfg(test); non-test build symbols checked; linked tables/CAS fixture unchanged and secret-free status/backup checks retained",
+      "evidence": [
+        "qa-boundary-proof.json",
+        "data-before-after.json",
+        "backend-final.log"
+      ]
+    },
+    {
+      "id": "REG-01",
+      "status": "PASS",
+      "verification": "Existing editor-discard frontend/native regressions and eight maintenance apply/rollback cases retained",
+      "evidence": [
+        "frontend-verified.log",
+        "backend-final.log",
+        "maintenance.log"
+      ]
+    }
+  ],
+  "keychain_limit_explicitly_approved": true,
+  "blocking_checks_unresolved": [],
+  "native_ui_smoke_count": 0,
+  "real_Keychain_login_Agent_iCloud_used": false,
+  "Page_metadata_update": "not available: page_read_forbidden"
+}

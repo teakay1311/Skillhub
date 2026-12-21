@@ -1,0 +1,73 @@
+{
+  "frontend": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh",
+    "command": "npm test",
+    "log": "frontend.log"
+  },
+  "frontend_build": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh",
+    "command": "npm run build",
+    "log": "frontend-build.log"
+  },
+  "worker": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh",
+    "command": "node --test services/github-oauth/worker.test.mjs",
+    "log": "worker.log"
+  },
+  "backend": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "command": "SKILLHUB_QA_HOME_BASE='/Users/teakay/Downloads/ỨNG DỤNG + EXTENSIONS/Skill Hub/src-tauri/target' cargo test --locked --lib -- --skip ic4_policy_never_skips_large_valid_blobs",
+    "note": "Skip pattern matches no tests; the 100 MiB case actually ran. Read the final filtered count.",
+    "native_permissions": true,
+    "log": "backend.log"
+  },
+  "maintenance_initial": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "command": "cargo test --locked --example repair_local_data",
+    "native_permissions": false,
+    "log": "maintenance.log"
+  },
+  "maintenance_retry": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "command": "cargo test --locked --example repair_local_data",
+    "native_permissions": true,
+    "log": "maintenance-native-permissions.log"
+  },
+  "rust_check": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "command": "cargo check --locked --all-targets",
+    "log": "cargo-check.log"
+  },
+  "auth_data": {
+    "cwd": "/private/tmp/skillhub-github-connection-refresh/src-tauri",
+    "command": "SKILLHUB_AUTH_FOLLOWUP_EVIDENCE=/private/tmp/skillhub-auth-followup-review-20261219 cargo test --locked --lib services::github_auth::lifecycle_tests::auth_lifecycle_isolated_process -- --exact --nocapture",
+    "native_permissions": true,
+    "log": "auth-data.log"
+  },
+  "probe_readback": {
+    "cwd": "/private/tmp/skillhub-auth-followup-review-20261219/probe-source",
+    "command": "npm test -- tests/review-auth-readback.test.tsx",
+    "log": "readback-probe.log",
+    "expected_exit": 1
+  },
+  "baseline_probe_readback": {
+    "cwd": "/private/tmp/skillhub-auth-followup-review-20261219/baseline-source",
+    "command": "npx vitest run tests/review-auth-readback.test.tsx",
+    "log": "baseline-readback-probe.log",
+    "expected_exit": 0
+  },
+  "probe_early_cancel": {
+    "cwd": "/private/tmp/skillhub-auth-followup-review-20261219/probe-source/src-tauri",
+    "command": "cargo test --locked --lib followup_review_probe -- --nocapture",
+    "native_permissions": true,
+    "log": "early-cancel-probe.log",
+    "expected_exit": 101
+  },
+  "baseline_probe_early_cancel": {
+    "cwd": "/private/tmp/skillhub-auth-followup-review-20261219/baseline-source/src-tauri",
+    "command": "cargo test --locked --lib followup_review_probe -- --nocapture",
+    "native_permissions": true,
+    "log": "baseline-early-cancel-probe.log",
+    "expected_exit": 0
+  }
+}

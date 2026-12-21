@@ -1,0 +1,617 @@
+[
+  {
+    "path": ".gitignore",
+    "status": "modified",
+    "insertions": 5,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/Cargo.toml",
+    "status": "modified",
+    "insertions": 5,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/commands.rs",
+    "status": "modified",
+    "insertions": 30,
+    "deletions": 3,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/core/mod.rs",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/core/models.rs",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/lib.rs",
+    "status": "modified",
+    "insertions": 12,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/services/github_runtime.rs",
+    "status": "modified",
+    "insertions": 98,
+    "deletions": 11,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/services/marketplace.rs",
+    "status": "modified",
+    "insertions": 82,
+    "deletions": 16,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/services/mod.rs",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/components/modals/MarketplaceModals.tsx",
+    "status": "modified",
+    "insertions": 11,
+    "deletions": 2,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/components/pages/MarketplacePage.tsx",
+    "status": "modified",
+    "insertions": 17,
+    "deletions": 8,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/components/pages/SettingsPage.tsx",
+    "status": "modified",
+    "insertions": 3,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/services/tauri/catalogService.ts",
+    "status": "modified",
+    "insertions": 7,
+    "deletions": 4,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/services/tauri/stateBridge.ts",
+    "status": "modified",
+    "insertions": 6,
+    "deletions": 5,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/services/tauri/tauriBackend.ts",
+    "status": "modified",
+    "insertions": 25,
+    "deletions": 3,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/state/AppContext.tsx",
+    "status": "modified",
+    "insertions": 20,
+    "deletions": 2,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/types/models.ts",
+    "status": "modified",
+    "insertions": 2,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "services/github-oauth/worker.mjs",
+    "status": "added",
+    "insertions": 155,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "services/github-oauth/worker.test.mjs",
+    "status": "added",
+    "insertions": 47,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "services/github-oauth/wrangler.jsonc",
+    "status": "added",
+    "insertions": 13,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/resources/github-oauth.json",
+    "status": "added",
+    "insertions": 4,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/core/github_credentials.rs",
+    "status": "added",
+    "insertions": 118,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/services/github_auth.rs",
+    "status": "added",
+    "insertions": 950,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/components/pages/GitHubConnectionSettings.tsx",
+    "status": "added",
+    "insertions": 52,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "src/services/tauri/marketplaceConnection.ts",
+    "status": "added",
+    "insertions": 14,
+    "deletions": 0,
+    "review_status": "reviewed",
+    "review_method": "ocr-delegation",
+    "reason": null
+  },
+  {
+    "path": "docs/privacy.md",
+    "status": "modified",
+    "insertions": 10,
+    "deletions": 4,
+    "exclude_reason": "unsupported_ext",
+    "review_status": "reviewed",
+    "review_method": "supplemental-per-user-whole-change-request",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/Cargo.lock",
+    "status": "modified",
+    "insertions": 28,
+    "deletions": 0,
+    "exclude_reason": "unsupported_ext",
+    "review_status": "reviewed",
+    "review_method": "supplemental-per-user-whole-change-request",
+    "reason": null
+  },
+  {
+    "path": "src-tauri/src/services/catalog_ready_tests.rs",
+    "status": "modified",
+    "insertions": 37,
+    "deletions": 1,
+    "exclude_reason": "default_path",
+    "review_status": "reviewed",
+    "review_method": "supplemental-per-user-whole-change-request",
+    "reason": null
+  },
+  {
+    "path": "tests/catalog-refresh.test.tsx",
+    "status": "modified",
+    "insertions": 18,
+    "deletions": 0,
+    "exclude_reason": "default_path",
+    "review_status": "reviewed",
+    "review_method": "supplemental-per-user-whole-change-request",
+    "reason": null
+  },
+  {
+    "path": "tests/state-bridge.test.ts",
+    "status": "modified",
+    "insertions": 1,
+    "deletions": 0,
+    "exclude_reason": "default_path",
+    "review_status": "reviewed",
+    "review_method": "supplemental-per-user-whole-change-request",
+    "reason": null
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/REPORT.md",
+    "status": "added",
+    "insertions": 55,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/SHA256SUMS",
+    "status": "added",
+    "insertions": 31,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/auth-tests.log",
+    "status": "added",
+    "insertions": 47,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/backend-home-path-test.log",
+    "status": "added",
+    "insertions": 6,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/backend-tests-final.log",
+    "status": "added",
+    "insertions": 321,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/baseline.json",
+    "status": "added",
+    "insertions": 724,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/changed-sources.zip",
+    "status": "binary",
+    "insertions": 0,
+    "deletions": 0,
+    "exclude_reason": "binary",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/check.log",
+    "status": "added",
+    "insertions": 31,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/frontend-build.log",
+    "status": "added",
+    "insertions": 14,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/frontend-tests.log",
+    "status": "added",
+    "insertions": 24,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/github-tests.log",
+    "status": "added",
+    "insertions": 16,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/implementation.patch",
+    "status": "added",
+    "insertions": 2707,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-auth-before.json",
+    "status": "added",
+    "insertions": 36,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-auth-domain-integrity.json",
+    "status": "added",
+    "insertions": 41,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-auth-pending.json",
+    "status": "added",
+    "insertions": 37,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-keychain-disconnect.json",
+    "status": "added",
+    "insertions": 8,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-keychain-relaunch.json",
+    "status": "added",
+    "insertions": 16,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-keychain-signin.json",
+    "status": "added",
+    "insertions": 10,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-qa-build.log",
+    "status": "added",
+    "insertions": 52,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-qa-config.json",
+    "status": "added",
+    "insertions": 26,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/native-qa-root.json",
+    "status": "added",
+    "insertions": 4,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/reader-benchmark.log",
+    "status": "added",
+    "insertions": 333,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/scope.json",
+    "status": "added",
+    "insertions": 61,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/service-deploy-configured.log",
+    "status": "added",
+    "insertions": 26,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/service-deploy.log",
+    "status": "added",
+    "insertions": 25,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/service-health-configured.json",
+    "status": "added",
+    "insertions": 1,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/service-health.json",
+    "status": "added",
+    "insertions": 1,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/service-safe-exchange-before-fix.json",
+    "status": "added",
+    "insertions": 7,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/service-safe-exchange-probe.json",
+    "status": "added",
+    "insertions": 7,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/service-tests.log",
+    "status": "added",
+    "insertions": 13,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/source-manifest.json",
+    "status": "added",
+    "insertions": 34,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "docs/qa/github-connection-refresh/ui-identity-tests.log",
+    "status": "added",
+    "insertions": 16,
+    "deletions": 0,
+    "exclude_reason": "user_exclude",
+    "review_status": "skipped",
+    "review_method": "excluded-generated-evidence",
+    "reason": "Generated implementation QA evidence, not shipped source. Excluded explicitly; 31 artifact checksums separately verified."
+  },
+  {
+    "path": "services/github-oauth/README.md",
+    "status": "added",
+    "insertions": 29,
+    "deletions": 0,
+    "exclude_reason": "unsupported_ext",
+    "review_status": "reviewed",
+    "review_method": "supplemental-per-user-whole-change-request",
+    "reason": null
+  },
+  {
+    "path": "tests/marketplace-connection.test.ts",
+    "status": "added",
+    "insertions": 13,
+    "deletions": 0,
+    "exclude_reason": "default_path",
+    "review_status": "reviewed",
+    "review_method": "supplemental-per-user-whole-change-request",
+    "reason": null
+  }
+]

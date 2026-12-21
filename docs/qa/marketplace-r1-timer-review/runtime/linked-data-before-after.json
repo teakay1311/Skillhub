@@ -1,0 +1,3166 @@
+[
+  {
+    "stage": "before",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "auth-only",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "independent",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "ipc-failure",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "lower-generation",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "independent-event",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "mixed-queue",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "unmount",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T1-unknown",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T1-accepted",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T1-callback",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T1-cleanup",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T2-unknown",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T2-accepted",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T2-callback",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T2-cleanup",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T3-unknown",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T3-accepted",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T3-callback",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T3-cleanup",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T4-unknown",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T4-accepted",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T4-callback",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T4-cleanup",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T6-unknown",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T6-accepted",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T6-callback",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  },
+  {
+    "stage": "R1-T6-cleanup",
+    "data": {
+      "items": [
+        {
+          "id": 1,
+          "uuid": "skill-qa",
+          "slug": "qa-skill",
+          "packageHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "groupUuid": "group-qa",
+          "safetyStatus": "valid",
+          "n": "QA Skill",
+          "d": "Keep linked data",
+          "g": "QA Group",
+          "a": [
+            "QA Agent"
+          ],
+          "status": "ok",
+          "md": "Saved QA body",
+          "cloudKey": "skill-qa",
+          "files": [
+            "SKILL.md"
+          ],
+          "revision": 4
+        }
+      ],
+      "agents": [
+        {
+          "n": "QA Agent",
+          "path": "/qa/agent/skills",
+          "found": true,
+          "skillsReadable": true,
+          "installReady": true,
+          "uuid": "agent-qa",
+          "adapterKey": "qa",
+          "isCustom": true,
+          "supportsProject": false
+        }
+      ],
+      "installations": [
+        {
+          "id": 1,
+          "agent": "QA Agent",
+          "scope": "Global",
+          "project": "",
+          "status": "ok",
+          "name": "QA Skill",
+          "desc": "Keep linked data",
+          "observed": false,
+          "physical": "/qa/agent/skills/qa-skill",
+          "physicalKey": "physical-qa",
+          "observationState": "present",
+          "ownership": "managed",
+          "integrity": "same",
+          "availability": "available",
+          "ownerSkillUuid": "skill-qa",
+          "agentUuid": "agent-qa"
+        }
+      ],
+      "editor": {
+        "id": 1,
+        "skillUuid": "skill-qa",
+        "mode": "edit",
+        "text": "Unsaved linked draft",
+        "baseHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "groups": [
+        "QA Group",
+        "Chưa phân nhóm"
+      ],
+      "ids": {
+        "skill-qa": 1
+      },
+      "groupLinks": {
+        "group-qa": {
+          "name": "QA Group",
+          "revision": 7
+        }
+      },
+      "root": "/qa/f1-f2",
+      "workspace": "/qa/f1-f2",
+      "sync": {
+        "connected": false,
+        "known": false,
+        "account": {
+          "name": "",
+          "folderPath": ""
+        },
+        "baseline": "",
+        "baseItems": [],
+        "baseMeta": null,
+        "auto": false,
+        "net": "ready",
+        "last": "Chưa đồng bộ",
+        "remote": null,
+        "device": "QA",
+        "paused": false,
+        "conflict": false,
+        "projectMap": [],
+        "conflictBackups": [],
+        "decisions": [],
+        "backendStatus": "",
+        "connectionState": "disconnected",
+        "storeUuid": null,
+        "deviceUuid": "device-qa",
+        "datasetEpoch": 1,
+        "needsFirstSetup": false,
+        "workspaceSwitchedStore": false,
+        "remoteSkillCount": 0,
+        "conflictBackupCount": 0
+      }
+    }
+  }
+]

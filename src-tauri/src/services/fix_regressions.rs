@@ -1,6 +1,24 @@
 use crate::core::{db::Database,ops::OperationManager,models::UNGROUPED_UUID};
 use super::{folder_store::{self,FolderClient},cloud_sync,library,transfer};
 use std::{fs,path::Path};
+
+#[test]
+fn r1_failed_delete_retains_recovery_and_reopened_editor_has_a_new_journal() {
+ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let skill=import(&db,t.path());
+ library::editor_open(&db,&skill.skill_uuid).unwrap();library::editor_save_draft(&db,&skill.skill_uuid,"latest unsaved text",true).unwrap();
+ db.conn.lock().unwrap().execute_batch("CREATE TRIGGER reject_discard BEFORE DELETE ON editor_drafts BEGIN SELECT RAISE(ABORT,'r1-injected'); END;").unwrap();
+ let error=library::editor_discard_draft(&db,&skill.skill_uuid).unwrap_err();let payload=serde_json::to_value(&error).unwrap();
+ assert_eq!(payload["kind"],"internal");assert!(payload["code"].is_string());assert!(payload["title"].is_string());assert!(payload["message"].is_string());
+ assert_eq!(library::get_pending_recovery_draft(&db).unwrap().unwrap().draft_text,"latest unsaved text");
+ db.conn.lock().unwrap().execute_batch("DROP TRIGGER reject_discard;").unwrap();library::editor_discard_draft(&db,&skill.skill_uuid).unwrap();
+ assert!(library::get_pending_recovery_draft(&db).unwrap().is_none());
+ let opened=library::editor_open(&db,&skill.skill_uuid).unwrap();assert!(!opened.dirty);
+ library::editor_save_draft(&db,&skill.skill_uuid,"new text after reopening",true).unwrap();
+ assert_eq!(library::get_pending_recovery_draft(&db).unwrap().unwrap().draft_text,"new text after reopening");
+ let after=library::get_skill_by_uuid(&db,&skill.skill_uuid).unwrap();assert_eq!(after.package_hash,skill.package_hash);assert_eq!(after.revision,skill.revision);assert_eq!(after.group_uuid,skill.group_uuid);integrity(&db);
+ println!("R1_JOURNAL native_error_kind={} failed_delete_kept_text=true successful_delete_removed_journal=true reopened_dirty_recovery=true package_revision_group_unchanged=true",payload["kind"]);
+ if let Ok(dir)=std::env::var("SKILLHUB_TWO_FIX_EVIDENCE") {fs::write(Path::new(&dir).join("r1-journal-proof.json"),serde_json::to_vec_pretty(&serde_json::json!({"native_error_payload":payload,"failed_delete_kept_text":true,"successful_delete_removed_journal":true,"reopened_dirty_recovery":true,"package_revision_group_unchanged":true,"integrity_check":"ok","foreign_key_errors":0})).unwrap()).unwrap();}
+}
 fn import(db:&Database,parent:&Path)->crate::core::models::SkillDto {
  let dir=parent.join("probe-skill");fs::create_dir_all(&dir).unwrap();
  fs::write(dir.join("SKILL.md"),"---\nname: probe-skill\ndescription: QA\n---\n\nVERSION ONE\n").unwrap();
@@ -61,6 +79,60 @@ fn integrity(db:&Database) {
  let conn=db.conn.lock().unwrap();
  assert_eq!(conn.query_row("PRAGMA integrity_check",[],|r|r.get::<_,String>(0)).unwrap(),"ok");
  assert!(!conn.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+}
+
+#[test]
+fn repair_ag01_scanner_rename_keeps_uuid_and_updates_slug_for_backup() {
+ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let s=import(&db,t.path());
+ let root=t.path().join("agent");copy(&t.path().join("probe-skill"),&root.join("probe-skill"));
+ let agent=qa_agent(&db,&root,"Repair Agent");
+ let first=scan(&db,vec![agent.agent_uuid.clone()]);adopt(&db,&first,"replace");
+ fs::write(root.join("probe-skill/SKILL.md"),"---\nname: renamed-skill\ndescription: New description\n---\n\nNew body\n").unwrap();
+ let current=scan(&db,vec![agent.agent_uuid]);
+ assert_eq!(current.observations[0].matched_skill_uuid.as_deref(),Some(s.skill_uuid.as_str()));
+ let result=adopt(&db,&current,"replace");assert_eq!(result.error_count,0);
+ let actual=library::get_skill_by_uuid(&db,&s.skill_uuid).unwrap();assert_eq!(actual.slug,"renamed-skill");
+ transfer::create_local_backup(&db,&t.path().join("exports").to_string_lossy(),"scanner_rename").unwrap();integrity(&db);
+}
+
+fn repair_conflict(db:&Database,hash:&str) {
+ let conn=db.conn.lock().unwrap();
+ conn.execute("INSERT INTO sync_stores(store_uuid,display_name,dataset_uuid,device_uuid,device_name) VALUES ('repair-store','QA','dataset','device','QA')",[]).unwrap();
+ conn.execute("INSERT INTO conflict_backups(backup_id,store_uuid,dataset_epoch,storage_scope,conflict_id,entity_type,entity_uuid,display_name,package_hash,metadata_snapshot_json,context,created_at) VALUES ('repair-backup','repair-store',1,'local','conflict','skill','old-skill','Restored',?1,'{}','qa','qa')",[hash]).unwrap();
+}
+
+#[test]
+fn repair_low02_oversized_standalone_is_invalid_without_staging_its_body() {
+ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let file=t.path().join("large.md");
+ std::fs::File::create(&file).unwrap().set_len(16*1024*1024).unwrap();
+ let result=transfer::import_inspect(&db,&[file.to_string_lossy().into_owned()]).unwrap();
+ assert_eq!(result.candidates[0].status,"invalid");assert!(result.candidates[0].reason.contains("1 MiB"));assert!(result.candidates[0].staging_dir.is_empty());
+}
+
+#[test]
+fn repair_low04_case_alias_and_missing_child_cannot_overlap_active_sync_store() {
+ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let store=t.path().join("SyncStore");fs::create_dir(&store).unwrap();
+ let conn=db.conn.lock().unwrap();
+ conn.execute("INSERT INTO sync_stores(store_uuid,folder_path,display_name,dataset_uuid,device_uuid,device_name) VALUES ('repair-overlap',?1,'QA','dataset','device','QA')",[store.to_string_lossy().as_ref()]).unwrap();
+ conn.execute("INSERT INTO app_meta(key,value) VALUES ('active_sync_store_uuid','repair-overlap') ON CONFLICT(key) DO UPDATE SET value=excluded.value",[]).unwrap();
+ assert!(folder_store::reject_active_overlap(&conn,&store.join("new-agent")).is_err());
+ let alias=t.path().join("syncstore");
+ if alias.exists() { assert!(folder_store::reject_active_overlap(&conn,&alias.join("new-agent")).is_err());println!("LOW04: case-insensitive alias verified"); }
+ else { println!("LOW04: volume is case-sensitive; distinct spelling is correctly independent");assert!(folder_store::reject_active_overlap(&conn,&alias.join("new-agent")).is_ok()); }
+ assert!(folder_store::reject_active_overlap(&conn,&t.path().join("IndependentAgent")).is_ok());
+}
+
+#[test]
+fn repair_ag06_conflict_restore_rebuilds_missing_package_metadata_and_rolls_back_partial_sql() {
+ let t=tempfile::tempdir().unwrap();let db=Database::open(&t.path().join("library")).unwrap();let skill=import(&db,t.path());repair_conflict(&db,&skill.package_hash);
+ {let conn=db.conn.lock().unwrap();conn.execute("DELETE FROM skills WHERE skill_uuid=?1",[&skill.skill_uuid]).unwrap();conn.execute("DELETE FROM packages WHERE package_hash=?1",[&skill.package_hash]).unwrap();}
+ let id=cloud_sync::sync_restore_conflict_backup(&db,"repair-backup").unwrap();
+ assert_eq!(library::get_skill_by_uuid(&db,&id).unwrap().package_hash,skill.package_hash);
+ let before=library::fetch_skills_by_state(&db,"active").unwrap().len();
+ db.conn.lock().unwrap().execute_batch("CREATE TRIGGER repair_fail_restore BEFORE UPDATE OF description_override ON skills BEGIN SELECT RAISE(ABORT,'repair-injected'); END;").unwrap();
+ assert!(cloud_sync::sync_restore_conflict_backup(&db,"repair-backup").is_err());
+ assert_eq!(library::fetch_skills_by_state(&db,"active").unwrap().len(),before);
+ assert_eq!(db.conn.lock().unwrap().query_row("SELECT COUNT(*) FROM conflict_backups",[],|r|r.get::<_,i64>(0)).unwrap(),1);integrity(&db);
 }
 
 #[test]
@@ -197,10 +269,13 @@ async fn related_agent_update_trash_purge_preserves_disk_and_exact_identity() {
 }
 #[test]
 fn ic4_tilde_and_inverse_overlap_are_rejected() {
- let base=std::env::current_dir().unwrap().join("target");fs::create_dir_all(&base).unwrap();
- let t=tempfile::Builder::new().prefix("fix-tilde-").tempdir_in(&base).unwrap();
+ let base=std::env::var_os("SKILLHUB_QA_HOME_BASE").map(std::path::PathBuf::from).unwrap_or_else(||std::env::current_dir().unwrap().join("target"));
+ let base=base.canonicalize().expect("Set SKILLHUB_QA_HOME_BASE to an existing writable QA parent under Home");
+ let home=dirs::home_dir().expect("Home required by tilde fixture").canonicalize().unwrap();
+ assert!(base.is_dir() && base.starts_with(&home) && base!=home,"SKILLHUB_QA_HOME_BASE must be a QA directory under Home; do not change HOME");
+ let t=tempfile::Builder::new().prefix("fix-tilde-").tempdir_in(&base).expect("Cannot create fixture; set SKILLHUB_QA_HOME_BASE to a writable QA directory under Home");
  let db=Database::open(&t.path().join("library")).unwrap();let parent=t.path().join("cloud");fs::create_dir(&parent).unwrap();
- let raw=format!("~/{}",parent.strip_prefix(dirs::home_dir().unwrap()).unwrap().to_string_lossy());
+ let raw=format!("~/{}",parent.strip_prefix(&home).expect("validated QA fixture must be under Home").to_string_lossy());
  super::agents::agent_save(&db,super::agents::AgentSaveInput{agent_uuid:Some("00000000-0000-4000-8000-00000000a001".into()),display_name:"Claude Code".into(),global_root:raw,supports_project:true,project_subdir:Some(".claude/skills".into())}).unwrap();
  assert!(folder_store::create(&db,&parent.to_string_lossy()).is_err());assert_eq!(fs::read_dir(&parent).unwrap().count(),0);
  let other=t.path().join("other");fs::create_dir(&other).unwrap();let id=folder_store::create(&db,&other.to_string_lossy()).unwrap();let c=FolderClient::new(&db,&id).unwrap();

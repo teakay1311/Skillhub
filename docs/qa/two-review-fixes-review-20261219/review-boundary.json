@@ -1,0 +1,44 @@
+{
+  "main_tracked_files": 722,
+  "main_tracked_source_clean": true,
+  "product_source_edited_by_review": false,
+  "native_smoke_count": 0,
+  "real_library_or_Keychain_or_Agent_data_used": false,
+  "fresh_commands": [
+    {
+      "command": "npm test -- --run",
+      "result": "121 passed",
+      "log": "frontend.log"
+    },
+    {
+      "command": "cargo test --locked --example repair_local_data -- --test-threads=1 --nocapture",
+      "result": "8 passed",
+      "log": "maintenance.log"
+    },
+    {
+      "command": "cargo test --locked r1_failed_delete_retains_recovery_and_reopened_editor_has_a_new_journal -- --nocapture",
+      "result": "1 passed, 287 filtered",
+      "log": "native-journal.log"
+    },
+    {
+      "command": "npm run build",
+      "result": "exit 0",
+      "log": "build.log"
+    },
+    {
+      "command": "cargo check --locked --all-targets",
+      "result": "exit 0",
+      "log": "cargo-check.log"
+    },
+    {
+      "command": "npm test (isolated ui-probe)",
+      "result": "2 passed",
+      "log": "independent-ui.log"
+    },
+    {
+      "command": "python3 independent-maintenance.py",
+      "result": "exit 0",
+      "log": "independent-maintenance.log"
+    }
+  ]
+}

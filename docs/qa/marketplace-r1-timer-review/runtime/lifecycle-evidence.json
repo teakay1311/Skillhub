@@ -1,0 +1,562 @@
+[
+  {
+    "case": "auth-projection-same",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "auth-projection-future",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "auth-projection-removed",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "auth-projection-expired",
+    "initial": 1,
+    "explicitCancelledCommand": 1,
+    "extraAutomaticRefresh": 0,
+    "eligibleRevisionDelta": 0
+  },
+  {
+    "case": "independent-overdue",
+    "afterAuth": 1,
+    "afterIdenticalRead": 1,
+    "afterIndependentDeadline": 2
+  },
+  {
+    "case": "mixed-auth-first",
+    "initial": 1,
+    "afterMixed": 2,
+    "afterNextAuthOnly": 2
+  },
+  {
+    "case": "mixed-independent-first",
+    "initial": 1,
+    "afterMixed": 2,
+    "afterNextAuthOnly": 2
+  },
+  {
+    "case": "native-CANCELLED",
+    "result": "skipped",
+    "totalIncludingExplicitCommand": 2,
+    "extraAutomaticRefresh": 0
+  },
+  {
+    "case": "native-GITHUB_RECONNECT",
+    "result": "failed",
+    "totalIncludingExplicitCommand": 2,
+    "extraAutomaticRefresh": 0
+  },
+  {
+    "case": "independent-triggers",
+    "mount": 1,
+    "online": 1,
+    "config": 1,
+    "simultaneousManualAndAutoJobs": 1
+  },
+  {
+    "case": "gate-future",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 0,
+    "manualFutureCalls": 1
+  },
+  {
+    "case": "gate-disabled",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 0
+  },
+  {
+    "case": "gate-quota",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 0
+  },
+  {
+    "case": "gate-throttle",
+    "autoCallsBeforeAndAfterDuplicateTrigger": 1
+  },
+  {
+    "case": "deadline-on-time",
+    "beforeDeadline": 0,
+    "afterDeadline": 1
+  },
+  {
+    "case": "deadline-late",
+    "beforeDeadline": 0,
+    "afterDeadline": 1
+  },
+  {
+    "case": "cleanup",
+    "staleCallbacksStartedRequests": 0,
+    "activeTimers": 0,
+    "onlineListeners": 0
+  },
+  {
+    "case": "old-job",
+    "totalIncludingTwoExplicitCommands": 3,
+    "oldJobCannotFinishNew": true
+  },
+  {
+    "case": "deferred-event",
+    "afterWriteWithAuth": 2,
+    "afterNextAuthOnly": 2
+  },
+  {
+    "case": "library-swap",
+    "newLibraryRefresh": 1,
+    "oldCallbacksRefresh": 0,
+    "remainingTimers": 0,
+    "remainingOnlineListeners": 0
+  },
+  {
+    "case": "old-owner-cause",
+    "oldIndependentEventReused": false,
+    "legitimateNewLibraryMount": 1
+  },
+  {
+    "case": "rearmed-deadline",
+    "atOldDeadline": 0,
+    "atNewDeadline": 1
+  },
+  {
+    "case": "same-generation",
+    "statusReads": 1,
+    "dataReads": 1,
+    "networkRefresh": 0,
+    "nativeReasonVisible": true
+  },
+  {
+    "case": "read-error-lower",
+    "retainedWhileChecking": true,
+    "clearedOnlyAfterAcceptance": true
+  },
+  {
+    "case": "read-error-failure",
+    "retainedWhileChecking": true,
+    "clearedOnlyAfterAcceptance": true
+  },
+  {
+    "case": "shared-flight",
+    "statusReads": 2,
+    "firstResponseDoesNotClearError": true
+  },
+  {
+    "case": "linked-data",
+    "checkpoints": [
+      "auth-only",
+      "independent",
+      "ipc-failure",
+      "lower-generation",
+      "independent-event",
+      "mixed-queue",
+      "unmount"
+    ],
+    "skills": 1,
+    "customGroups": 1,
+    "packagesReferenced": 1,
+    "agents": 1,
+    "physicalInstallations": 1,
+    "consumerLinks": 1,
+    "drafts": 1,
+    "unchanged": true,
+    "realNativeData": false
+  },
+  {
+    "case": "R1-probe-page",
+    "before": "unknown",
+    "after": "anonymous/0",
+    "timerRetained": true,
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-probe-provider",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T1",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 5000,
+    "callbackAt": 10050,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T2",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10025,
+    "callbackAt": 10050,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T3",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10049,
+    "callbackAt": 10050,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T4",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10200,
+    "callbackAt": 10200,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T6",
+    "t0": 0,
+    "T": 100,
+    "D": 250,
+    "acceptedAt": 150,
+    "callbackAt": 250,
+    "generationBefore": "unknown",
+    "generationAfter": 0,
+    "workspace": "/qa/f1-f2",
+    "root": "/qa/f1-f2",
+    "recovery": {
+      "N": 0,
+      "S": 2,
+      "R": 2
+    },
+    "callback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "timerRetained": true,
+    "linkedUnchanged": true,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-T5",
+    "t0": 0,
+    "T": 10000,
+    "D": 10050,
+    "acceptedAt": 10051,
+    "callbackAt": 10050,
+    "afterRecovery": {
+      "N": 0,
+      "S": 1,
+      "R": 1
+    },
+    "totalN": 1,
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-unknown-to-1",
+    "oldGeneration": "unknown",
+    "newGeneration": 1,
+    "oldCallback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "newCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-0-to-1",
+    "oldGeneration": 0,
+    "newGeneration": 1,
+    "oldCallback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "newCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-1-to-2",
+    "oldGeneration": 1,
+    "newGeneration": 2,
+    "oldCallback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "newCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-owner-root",
+    "oldTimerActive": false,
+    "oldListenerActive": false,
+    "oldCallbacks": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "currentCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-owner-workspace",
+    "oldTimerActive": false,
+    "oldListenerActive": false,
+    "oldCallbacks": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "currentCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-owner-remount",
+    "oldTimerActive": false,
+    "oldListenerActive": false,
+    "oldCallbacks": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "currentCallback": {
+      "N": 1,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-disabled",
+    "gate": "disabled",
+    "needsLiveIndex": false,
+    "enabled": false,
+    "nextRefreshAt": "2026-12-21T00:00:10.000Z",
+    "now": 1797811210050,
+    "seededAttempt": false,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-future",
+    "gate": "future",
+    "needsLiveIndex": false,
+    "enabled": true,
+    "nextRefreshAt": "2026-12-21T00:01:00.000Z",
+    "now": 1797811210050,
+    "seededAttempt": false,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-quota",
+    "gate": "quota",
+    "needsLiveIndex": false,
+    "enabled": true,
+    "nextRefreshAt": "2026-12-21T00:01:00.000Z",
+    "lastErrorCode": "RATE_LIMITED",
+    "now": 1797811210050,
+    "seededAttempt": false,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-gate-throttle",
+    "gate": "throttle",
+    "needsLiveIndex": false,
+    "enabled": true,
+    "nextRefreshAt": "2026-12-21T00:00:10.000Z",
+    "now": 1797811210050,
+    "seededAttempt": true,
+    "callback": {
+      "N": 0,
+      "S": 0,
+      "R": 0
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  },
+  {
+    "case": "R1-single-flight",
+    "totalN": 1,
+    "extraTriggerN": 0,
+    "completion": {
+      "N": 0,
+      "S": 0,
+      "R": 1
+    },
+    "cleanup": {
+      "timers": 0,
+      "onlineListeners": 0
+    }
+  }
+]

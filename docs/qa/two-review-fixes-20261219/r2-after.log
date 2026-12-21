@@ -1,0 +1,18 @@
+   Compiling skill-manager v0.1.6 (/private/tmp/skillhub-github-connection-refresh/src-tauri)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2.00s
+     Running unittests examples/repair_local_data.rs (target/debug/examples/repair_local_data-dd451486d26d6b3b)
+
+running 8 tests
+test tests::r2_combined_metadata_is_atomic_and_reversible_for_active_and_trash ... R2_COMBINED state=active result=Ok(())
+R2_COMBINED state=trash result=Ok(())
+ok
+test tests::r2_combined_sql_abort_and_stale_revision_or_cas_never_publish_partial_data ... ok
+test tests::repair_ag01_slug_plan_is_verified_atomic_and_reversible_without_touching_package ... ok
+test tests::repair_audit_apply_repeat_rollback_and_newer_data ... ok
+test tests::repair_busy_stale_edited_and_sql_failure_are_safe ... ok
+test tests::repair_explicit_name_pause_sync_and_checksum_rollback ... ok
+test tests::repair_invalid_cache_barrier_apply_and_exact_rollback ... ok
+test tests::repair_unscoped_warning_epoch_roundtrip_with_existing_root_requirements ... ok
+
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.07s
+

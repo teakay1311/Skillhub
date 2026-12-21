@@ -1,0 +1,26 @@
+[
+  {
+    "path": "src-tauri/src/services/github_auth.rs",
+    "start_line": 433,
+    "end_line": 435,
+    "category": "bug",
+    "severity": "high",
+    "content": "[R1] Make refresh rotation cancellation-safe. When OperationManager::cloud_scope drops authorization while post(refresh) is pending (e.g. storage migration), the cleanup after result.await never runs. EXCLUSIVE is released but Session.tokens still contains the expired access token and old refresh token. A later request submits the same potentially consumed refresh token again. The isolated probe records two POSTs with the identical fake refresh token after dataset cancellation; status remains connected. Disable the old in-memory bundle across ambiguous cancellation or let auth-owned rotation complete independently of dataset cancellation, without holding auth/DB locks across HTTP."
+  },
+  {
+    "path": "src-tauri/src/services/marketplace.rs",
+    "start_line": 561,
+    "end_line": 563,
+    "category": "bug",
+    "severity": "medium",
+    "content": "[R2] Preserve auth invalidation notification instead of replacing it with silent CANCELLED. A 401 makes github_runtime invalidate the session and increase its generation, returning GITHUB_RECONNECT. This publication() call then uses the invalidated lease and replaces that error with CANCELLED. The command suppresses library-changed for CANCELLED and catalogService skips readback; runtime invalidation emits no GitHub event. Native probe observes reconnect/gen2 while the frontend probe retains connected/gen1 with zero readbacks. Publish the new public auth status and retain a distinct reconnect signal while still prohibiting stale cache writes."
+  },
+  {
+    "path": "src-tauri/src/services/github_runtime.rs",
+    "start_line": 190,
+    "end_line": 195,
+    "category": "bug",
+    "severity": "medium",
+    "content": "[R3] Recheck auth generation after waiting for permits, immediately before send. The request already carries Authorization before semaphore awaits. If disconnect completes while the request is queued, only quota is checked here, so it still sends the old bearer token; the post-response generation check cannot undo this. The loopback probe holds both API permits, disconnects, releases them, and receives one request containing the prior fake Authorization even though backend state is anonymous. Add a fresh lease check before dispatch and each retry, preserving concurrency limits and avoiding locks across network awaits."
+  }
+]

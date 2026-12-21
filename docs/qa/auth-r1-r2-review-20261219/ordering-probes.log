@@ -1,0 +1,43 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-auth-r1-r2-review-20261219/probe-source
+
+stdout | tests/review-ordering.test.tsx > review: an older same-generation snapshot must not turn confirmed native status into an auth-read error
+REVIEW_SAME_GENERATION {"native":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"visible":{"configured":true,"state":"reconnect","generation":2,"message":"GitHub đã từ chối cấp quyền."},"activityMessage":"Chưa xác nhận được trạng thái GitHub mới. Có thể tiếp tục dùng danh mục đã lưu.","statusReads":2,"showsNativeReason":false}
+
+stdout | tests/review-ordering.test.tsx > review: auth readback must not trigger another automatic index refresh through the Marketplace effect
+REVIEW_MOUNTED_REFRESH {"effectDependenciesChanged":true,"requestsAfterInitialRefresh":1,"requestsAfterReadback":1,"requestsAfterPageEffect":2,"auth":{"configured":true,"state":"reconnect","generation":2}}
+
+ ❯ tests/review-ordering.test.tsx (2 tests | 2 failed) 122ms
+   × review: an older same-generation snapshot must not turn confirmed native status into an auth-read error 11ms
+     → expected 'Chưa xác nhận được trạng thái GitHub …' to be '' // Object.is equality
+   × review: auth readback must not trigger another automatic index refresh through the Marketplace effect 110ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 2 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-ordering.test.tsx > review: an older same-generation snapshot must not turn confirmed native status into an auth-read error
+AssertionError: expected 'Chưa xác nhận được trạng thái GitHub …' to be '' // Object.is equality
+
+- Expected
++ Received
+
++ Chưa xác nhận được trạng thái GitHub mới. Có thể tiếp tục dùng danh mục đã lưu.
+
+ ❯ tests/review-ordering.test.tsx:32:100
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/review-ordering.test.tsx > review: auth readback must not trigger another automatic index refresh through the Marketplace effect
+AssertionError: expected "marketplaceRefreshIndex" to be called 1 times, but got 2 times
+ ❯ tests/review-ordering.test.tsx:45:18
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  20:57:24
+   Duration  490ms (transform 145ms, setup 0ms, collect 201ms, tests 122ms, environment 0ms, prepare 40ms)
+

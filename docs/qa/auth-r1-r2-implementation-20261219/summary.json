@@ -1,0 +1,33 @@
+{
+  "frontend": {
+    "passed": 150,
+    "files": 14,
+    "failed": 0,
+    "log": "frontend-all.log"
+  },
+  "native_auth": {
+    "passed": 14,
+    "failed": 0,
+    "log": "auth-verified.log"
+  },
+  "native_runtime": {
+    "passed": 8,
+    "failed": 0,
+    "log": "runtime-verified.log"
+  },
+  "frontend_build": {
+    "result": "PASS",
+    "log": "build-verified.log"
+  },
+  "rust_all_targets_check": {
+    "result": "PASS",
+    "log": "cargo-check.log"
+  },
+  "source_changed_files": 6,
+  "source_unchanged_files": 345,
+  "native_ui_smoke": 0,
+  "full_native_suite_rerun": false,
+  "maintenance_rerun": false,
+  "oauth_worker_tests_rerun": false,
+  "prior_tests_not_counted_as_fresh": true
+}

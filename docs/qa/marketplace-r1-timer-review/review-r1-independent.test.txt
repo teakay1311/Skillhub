@@ -1,0 +1,101 @@
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {afterEach, beforeEach, expect, it, vi} from 'vitest';
+
+// Record actual Page effects; retain their dependency comparison and cleanup across SSR renders.
+const effectHost = vi.hoisted(() => ({queued: [] as Array<{run: () => void | (() => void); deps?: unknown[]}>, live: [] as Array<{deps?: unknown[]; stop?: void | (() => void)}> }));
+vi.mock('react', async load => {
+  const actual = await load<typeof import('react')>();
+  return {...actual, useEffect: (run: () => void | (() => void), deps?: unknown[]) => effectHost.queued.push({run, deps})};
+});
+import * as context from '../src/state/AppContext';
+import {MarketplacePage} from '../src/components/pages/MarketplacePage';
+import {createInitialAppState} from '../src/data/fixtures';
+import {refreshMarketplaceCatalog} from '../src/services/tauri/catalogService';
+import {tauriBackend} from '../src/services/tauri/tauriBackend';
+
+const accepted = (generation = 0) => ({configured: true, state: 'anonymous', generation});
+const origin = Date.parse('2026-12-21T04:00:00Z');
+let teardown: (() => void) | undefined;
+beforeEach(() => {vi.useFakeTimers(); vi.setSystemTime(origin);});
+afterEach(() => {teardown?.(); teardown = undefined; effectHost.live = []; effectHost.queued = []; vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers();});
+function start(T = 10_000, generation?: number) {
+  const state = createInitialAppState();
+  state.productionMode = true; state.library = '/review/r1'; state.backendMeta = {...state.backendMeta!, workspaceUuid: 'review-workspace'};
+  state.githubConnection = generation === undefined ? undefined : accepted(generation);
+  state.mp.q = ''; state.mp.selected = null; state.mp.catalog = []; state.mp.refreshing = false;
+  state.mp.repos = [{repo: 'review/skills', repoId: 'review-repo', enabled: true, state: 'ready', count: 0, needsLiveIndex: false, nextRefreshAt: new Date(origin + T).toISOString()}];
+  const ref = {current: state}, jobs = vi.spyOn(tauriBackend, 'marketplaceRefreshIndex').mockResolvedValue([]), readback = vi.fn(async () => {});
+  let dirty = false, timerId = 0;
+  const liveTimers = new Map<number, {native: ReturnType<typeof setTimeout>; run: () => void; delay: number}>(), scheduled: Array<{id: number; delay: number; firedAt?: number}> = [];
+  const online = new Set<() => void>();
+  vi.stubGlobal('window', {
+    setTimeout: (run: () => void, delay: number) => {
+      const id = ++timerId, row = {id, delay, firedAt: undefined as number | undefined}; scheduled.push(row);
+      const dispatch = () => {const pending = liveTimers.get(id); if (pending) clearTimeout(pending.native); liveTimers.delete(id); row.firedAt = Date.now() - origin; run();};
+      const native = setTimeout(dispatch, delay); liveTimers.set(id, {native, run: dispatch, delay}); return id;
+    },
+    clearTimeout: (id: number) => {const timer = liveTimers.get(id); if (timer) clearTimeout(timer.native); liveTimers.delete(id);},
+    addEventListener: (name: string, callback: () => void) => {if (name === 'online') online.add(callback);},
+    removeEventListener: (name: string, callback: () => void) => {if (name === 'online') online.delete(callback);},
+  });
+  const ensure = () => {void refreshMarketplaceCatalog(ref, readback, () => {}, () => {dirty = true;});};
+  const app = {get state() {return ref.current;}, catalogScheduleRevision: 1, getRawState: () => ref.current, update: (fn: (s: typeof state) => void) => fn(ref.current), mpEnsureCatalog: ensure};
+  vi.spyOn(context, 'useApp').mockReturnValue(app as ReturnType<typeof context.useApp>);
+  function render() {
+    effectHost.queued = []; renderToStaticMarkup(<MarketplacePage/>);
+    for (const [i, next] of effectHost.queued.entries()) {
+      const old = effectHost.live[i];
+      if (old?.deps && next.deps && old.deps.length === next.deps.length && old.deps.every((value, j) => Object.is(value, next.deps![j]))) continue;
+      old?.stop?.(); const installed = {deps: next.deps, stop: undefined as void | (() => void)}; effectHost.live[i] = installed; installed.stop = next.run();
+    }
+  }
+  const flush = async () => {for (let i = 0; i < 30; i++) {await Promise.resolve(); if (dirty) {dirty = false; render();}}};
+  const stop = () => {for (const effect of effectHost.live) effect.stop?.(); effectHost.live = [];};
+  teardown = stop; render();
+  return {state, jobs, readback, render, flush, stop, ensure, liveTimers, scheduled, online,
+    dispatch(id: number) {const timer = liveTimers.get(id)!; expect(timer).toBeDefined(); clearTimeout(timer.native); timer.run();},
+    clean() {stop(); expect(liveTimers.size).toBe(0); expect(online.size).toBe(0); expect(vi.getTimerCount()).toBe(0);},
+  };
+}
+
+it.each([
+  ['early', 10_000, 4_000, 10_050], ['after-T', 10_000, 10_030, 10_050],
+  ['edge', 10_000, 10_049, 10_050], ['late-dispatch', 10_000, 10_300, 10_300], ['minimum', 100, 150, 250],
+] as const)('independent R1 %s preserves a single original timer', async (name, T, recovery, fireAt) => {
+  const h = start(T), id = [...h.liveTimers.keys()][0];
+  expect(h.state.githubConnection).toBeUndefined(); expect(h.jobs).not.toHaveBeenCalled();
+  if (name === 'late-dispatch') vi.setSystemTime(origin + recovery); else await vi.advanceTimersByTimeAsync(recovery);
+  h.state.githubConnection = accepted(); h.render(); await h.flush();
+  expect([...h.liveTimers.keys()]).toEqual([id]); expect(h.scheduled).toHaveLength(1); expect(h.jobs).not.toHaveBeenCalled();
+  if (name === 'late-dispatch') h.dispatch(id);
+  else {await vi.advanceTimersByTimeAsync(fireAt - recovery - 1); expect(h.jobs).not.toHaveBeenCalled(); await vi.advanceTimersByTimeAsync(1);}
+  await h.flush(); expect(h.jobs).toHaveBeenCalledTimes(1); expect(h.jobs.mock.calls[0][1]).toBe('auto'); expect(h.readback).toHaveBeenCalledTimes(1);
+  expect(h.scheduled[0].firedAt).toBe(fireAt); await vi.advanceTimersByTimeAsync(500); await h.flush(); expect(h.jobs).toHaveBeenCalledTimes(1);
+  console.log('INDEPENDENT_R1', JSON.stringify({name, T, acceptedAt: recovery, firedAt: h.scheduled[0].firedAt, N: h.jobs.mock.calls.length, readbacks: h.readback.mock.calls.length})); h.clean();
+});
+
+it.each([['unknown-to-1', undefined, 1], ['0-to-1', 0, 1], ['1-to-2', 1, 2]] as const)('independent R1 fence %s blocks the stale closure', async (name, oldGeneration, nextGeneration) => {
+  const h = start(10_000, oldGeneration), stale = [...h.liveTimers.values()][0].run;
+  await vi.advanceTimersByTimeAsync(2_000); h.state.githubConnection = accepted(nextGeneration);
+  stale(); await h.flush(); expect(h.jobs).not.toHaveBeenCalled(); h.render();
+  await vi.advanceTimersByTimeAsync(8_050); await h.flush(); expect(h.jobs).toHaveBeenCalledTimes(1); h.clean();
+  console.log('INDEPENDENT_R1_FENCE', JSON.stringify({name, oldN: 0, newN: 1}));
+});
+
+it.each(['root', 'workspace', 'unmount'] as const)('independent R1 %s rejects callbacks even before effect cleanup', async name => {
+  const h = start(), stale = [...h.liveTimers.values()][0].run;
+  h.state.githubConnection = accepted();
+  if (name === 'root') h.state.library = '/review/other';
+  else if (name === 'workspace') h.state.backendMeta!.workspaceUuid = 'other-workspace';
+  else h.stop();
+  // Deliberately do not render a changed owner first: verify raw current-state guards.
+  stale(); await h.flush(); expect(h.jobs).not.toHaveBeenCalled(); expect(h.readback).not.toHaveBeenCalled(); h.clean();
+  console.log('INDEPENDENT_R1_OWNER', JSON.stringify({name, N: 0, readbacks: 0}));
+});
+
+it('independent R1 does not schedule an auth-only immediate refresh after the due job settled', async () => {
+  const h = start(); await vi.advanceTimersByTimeAsync(10_050); await h.flush(); expect(h.jobs).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1); h.state.githubConnection = accepted(); h.render(); await h.flush();
+  expect(h.jobs).toHaveBeenCalledTimes(1); expect(h.readback).toHaveBeenCalledTimes(1); h.clean();
+});

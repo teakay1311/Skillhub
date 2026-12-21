@@ -1,0 +1,32 @@
+{
+  "mode": "delegation",
+  "tool": "Open Code Review",
+  "version": "1.14.10",
+  "source_root": "/private/tmp/skillhub-github-connection-refresh",
+  "base_head": "18e2f1e69872782c64e7d5273247141184971b03",
+  "latest_changed_files": 6,
+  "total_files": 14,
+  "reviewed_files": 14,
+  "skipped_files": 0,
+  "coverage_rate": 100,
+  "detected_workspace_entries": 140,
+  "excluded_files": 126,
+  "exclusions_by_reason": {
+    "user_exclude": 113,
+    "default_path": 9,
+    "unsupported_ext": 3,
+    "binary": 1
+  },
+  "findings": {
+    "critical": 0,
+    "high": 0,
+    "medium": 1,
+    "low": 1
+  },
+  "verdict": "Original R1 and R2 paths pass; full approved acceptance remains incomplete due to F1 and F2.",
+  "product_source_files_verified": 351,
+  "product_source_files_changed_during_review": 0,
+  "native_ui_smoke_runs": 0,
+  "real_keychain_tested": false,
+  "live_github_tested": false
+}

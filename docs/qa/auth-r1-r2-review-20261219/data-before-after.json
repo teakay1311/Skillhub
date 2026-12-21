@@ -1,0 +1,31 @@
+{
+  "checkpoints": [
+    "login",
+    "rotation",
+    "restore",
+    "save_failure",
+    "commit_join_failure",
+    "delete_failure",
+    "logout",
+    "cancel"
+  ],
+  "custom_group_rows": 1,
+  "foreign_key_errors": 0,
+  "installed_bytes_unchanged": true,
+  "integrity_check": "ok",
+  "linked_tables_unchanged": true,
+  "native_start_hint_observed": true,
+  "package_bytes_unchanged": true,
+  "real_agent_installations_tested": false,
+  "revision_uuid_group_state_unchanged": true,
+  "row_counts": {
+    "agent_consumers": 1,
+    "agents": 6,
+    "editor_drafts": 1,
+    "packages": 1,
+    "physical_installations": 1,
+    "skills": 1
+  },
+  "snapshot_precedes_login": true,
+  "valid_linked_join_rows": 1
+}

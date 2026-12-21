@@ -1,0 +1,42 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-f1-f2-review/probe-source
+
+stdout | tests/review-generation-zero.test.tsx > a future deadline must still run after unknown auth recovers to anonymous generation zero
+REVIEW_GENERATION_ZERO {"before":"unknown","after":"anonymous/0","unchangedDeadline":true,"refreshCallsAtDeadline":0}
+
+stdout | tests/review-generation-zero.test.tsx > the real provider can reach unknown to anonymous/0 while the Marketplace timer is mounted
+REVIEW_PROVIDER_ZERO {"statusReads":2,"canonical":{"configured":true,"state":"anonymous","generation":0},"dataAvailable":1,"refreshCallsAtDeadline":0}
+
+ ❯ tests/review-generation-zero.test.tsx (2 tests | 2 failed) 24ms
+   × a future deadline must still run after unknown auth recovers to anonymous generation zero 16ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+   × the real provider can reach unknown to anonymous/0 while the Marketplace timer is mounted 8ms
+     → expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/review-generation-zero.test.tsx > a future deadline must still run after unknown auth recovers to anonymous generation zero
+AssertionError: expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+ ❯ tests/review-generation-zero.test.tsx:34:19
+     32|   await vi.advanceTimersByTimeAsync(10_100);
+     33|   console.log('REVIEW_GENERATION_ZERO', JSON.stringify({before: 'unkno…
+     34|   expect(network).toHaveBeenCalledTimes(1);
+       |                   ^
+     35| });
+     36| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  tests/review-generation-zero.test.tsx > the real provider can reach unknown to anonymous/0 while the Marketplace timer is mounted
+AssertionError: expected "marketplaceRefreshIndex" to be called 1 times, but got 0 times
+ ❯ tests/review-generation-zero.test.tsx:60:19
+
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  2 failed (2)
+   Start at  08:37:52
+   Duration  591ms (transform 203ms, setup 0ms, collect 274ms, tests 24ms, environment 0ms, prepare 74ms)
+

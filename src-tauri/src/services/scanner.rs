@@ -1579,8 +1579,8 @@ pub fn scan_adopt(
         let chosen_skill_uuid: String = if item.action == "replace" {
             if let Some(ref existing_uuid) = obs.matched_skill_uuid {
                 let changed = tx.execute(
-                    "UPDATE skills SET package_hash = ?1, revision = revision + 1, updated_at = ?2 WHERE skill_uuid = ?3 AND state='active'",
-                    params![stored.package_hash, now, existing_uuid],
+                    "UPDATE skills SET package_hash = ?1, revision = revision + 1, updated_at = ?2, slug = ?4 WHERE skill_uuid = ?3 AND state='active'",
+                    params![stored.package_hash, now, existing_uuid, parsed_name],
                 )?;
                 if changed != 1 { return Err(AppError::validation("Skill không còn active. Vui lòng quét lại.")); }
                 tx.execute("UPDATE physical_installations SET integrity=CASE WHEN observed_hash=?1 THEN 'same' ELSE 'old' END WHERE owner_skill_uuid=?2 AND presence='present' AND integrity IN ('same','old')",params![stored.package_hash, existing_uuid])?;

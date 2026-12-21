@@ -1,0 +1,93 @@
+[
+  {
+    "path": "src-tauri/src/commands.rs",
+    "status": "modified",
+    "insertions": 33,
+    "deletions": 4,
+    "review": "reviewed"
+  },
+  {
+    "path": "src-tauri/src/lib.rs",
+    "status": "modified",
+    "insertions": 17,
+    "deletions": 1,
+    "review": "reviewed"
+  },
+  {
+    "path": "src-tauri/src/services/fix_regressions.rs",
+    "status": "modified",
+    "insertions": 78,
+    "deletions": 3,
+    "review": "reviewed"
+  },
+  {
+    "path": "src-tauri/src/services/github_runtime.rs",
+    "status": "modified",
+    "insertions": 117,
+    "deletions": 12,
+    "review": "reviewed"
+  },
+  {
+    "path": "src/services/tauri/catalogService.ts",
+    "status": "modified",
+    "insertions": 13,
+    "deletions": 5,
+    "review": "reviewed"
+  },
+  {
+    "path": "src/services/tauri/stateBridge.ts",
+    "status": "modified",
+    "insertions": 6,
+    "deletions": 5,
+    "review": "reviewed"
+  },
+  {
+    "path": "src/services/tauri/tauriBackend.ts",
+    "status": "modified",
+    "insertions": 35,
+    "deletions": 5,
+    "review": "reviewed"
+  },
+  {
+    "path": "src/state/AppContext.tsx",
+    "status": "modified",
+    "insertions": 207,
+    "deletions": 24,
+    "review": "reviewed"
+  },
+  {
+    "path": "src-tauri/src/core/github_credentials.rs",
+    "status": "added",
+    "insertions": 125,
+    "deletions": 0,
+    "review": "reviewed"
+  },
+  {
+    "path": "src-tauri/src/services/github_auth.rs",
+    "status": "added",
+    "insertions": 1022,
+    "deletions": 0,
+    "review": "reviewed"
+  },
+  {
+    "path": "src-tauri/src/services/review_auth_probes.rs",
+    "status": "added",
+    "insertions": 192,
+    "deletions": 0,
+    "review": "reviewed"
+  },
+  {
+    "path": "src-tauri/src/services/review_runtime_probes.rs",
+    "status": "added",
+    "insertions": 60,
+    "deletions": 0,
+    "review": "reviewed"
+  },
+  {
+    "path": "src/components/pages/GitHubConnectionSettings.tsx",
+    "status": "added",
+    "insertions": 38,
+    "deletions": 0,
+    "review": "reviewed"
+  }
+]

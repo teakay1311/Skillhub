@@ -1,0 +1,4 @@
+
+> skill-manager@0.1.6 typecheck
+> tsc --noEmit
+

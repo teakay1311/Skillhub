@@ -1,0 +1,131 @@
+
+ RUN  v3.2.7 /private/tmp/skillhub-github-connection-refresh
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (undefined)
+F1_F2_QA {"case":"auth-projection-same","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (future)
+F1_F2_QA {"case":"auth-projection-future","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (removed)
+F1_F2_QA {"case":"auth-projection-removed","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 full lifecycle: auth and quota projection across renders do not refresh (expired)
+F1_F2_QA {"case":"auth-projection-expired","initial":1,"explicitCancelledCommand":1,"extraAutomaticRefresh":0,"eligibleRevisionDelta":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 an independent overdue schedule still refreshes once; absorbed auth data is not replayed
+F1_F2_QA {"case":"independent-overdue","afterAuth":1,"afterIdenticalRead":1,"afterIndependentDeadline":2}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 queued mixed causes retain the independent trigger exactly once (auth-first)
+F1_F2_QA {"case":"mixed-auth-first","initial":1,"afterMixed":2,"afterNextAuthOnly":2}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 queued mixed causes retain the independent trigger exactly once (independent-first)
+F1_F2_QA {"case":"mixed-independent-first","initial":1,"afterMixed":2,"afterNextAuthOnly":2}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 native CANCELLED readback keeps auth provenance and result semantics
+F1_F2_QA {"case":"native-CANCELLED","result":"skipped","totalIncludingExplicitCommand":2,"extraAutomaticRefresh":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 native GITHUB_RECONNECT readback keeps auth provenance and result semantics
+F1_F2_QA {"case":"native-GITHUB_RECONNECT","result":"failed","totalIncludingExplicitCommand":2,"extraAutomaticRefresh":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 mount, config, online and manual retain their distinct triggers and single-flight
+F1_F2_QA {"case":"independent-triggers","mount":1,"online":1,"config":1,"simultaneousManualAndAutoJobs":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for future
+F1_F2_QA {"case":"gate-future","autoCallsBeforeAndAfterDuplicateTrigger":0,"manualFutureCalls":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for disabled
+F1_F2_QA {"case":"gate-disabled","autoCallsBeforeAndAfterDuplicateTrigger":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for quota
+F1_F2_QA {"case":"gate-quota","autoCallsBeforeAndAfterDuplicateTrigger":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 auto gate stays blocked for throttle
+F1_F2_QA {"case":"gate-throttle","autoCallsBeforeAndAfterDuplicateTrigger":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 an armed deadline refreshes exactly once when on-time
+F1_F2_QA {"case":"deadline-on-time","beforeDeadline":0,"afterDeadline":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 an armed deadline refreshes exactly once when late
+F1_F2_QA {"case":"deadline-late","beforeDeadline":0,"afterDeadline":1}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 deadline replacement/removal and unmount cancel every stale timer/listener
+F1_F2_QA {"case":"cleanup","staleCallbacksStartedRequests":0,"activeTimers":0,"onlineListeners":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 old job completion cannot clear the new job refreshing state after auth changes
+F1_F2_QA {"case":"old-job","totalIncludingTwoExplicitCommands":3,"oldJobCannotFinishNew":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 deferred independent event survives a write and does not leak into a later auth-only read
+F1_F2_QA {"case":"deferred-event","afterWriteWithAuth":2,"afterNextAuthOnly":2}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F1 Library swap cleans old deadlines and listeners while the new Library mount remains usable
+F1_F2_QA {"case":"library-swap","newLibraryRefresh":1,"oldCallbacksRefresh":0,"remainingTimers":0,"remainingOnlineListeners":0}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 a fresh same-generation status resolves the old hint without hiding the native reason
+F1_F2_QA {"case":"same-generation","statusReads":1,"dataReads":1,"networkRefresh":0,"nativeReasonVisible":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 checking and a final lower response keep the previous read error
+F1_F2_QA {"case":"read-error-lower","retainedWhileChecking":true,"clearedOnlyAfterAcceptance":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 checking and a final failure response keep the previous read error
+F1_F2_QA {"case":"read-error-failure","retainedWhileChecking":true,"clearedOnlyAfterAcceptance":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > F2 superseded response cannot clear errors before the accepted dirty follow-up
+F1_F2_QA {"case":"shared-flight","statusReads":2,"firstResponseDoesNotClearError":true}
+
+stdout | tests/github-marketplace-lifecycle.test.tsx > linked Skill/group/package/Agent/consumer/draft data survives all F1/F2 readback outcomes
+F1_F2_QA {"case":"linked-data","checkpoints":["auth-only","independent","ipc-failure","lower-generation","independent-event","unmount"],"skills":1,"customGroups":1,"packagesReferenced":1,"agents":1,"physicalInstallations":1,"consumerLinks":1,"drafts":1,"unchanged":true,"realNativeData":false}
+
+ ❯ tests/github-marketplace-lifecycle.test.tsx (30 tests | 1 failed) 225ms
+   ✓ F1 full lifecycle: auth and quota projection across renders do not refresh (undefined) 22ms
+   ✓ F1 full lifecycle: auth and quota projection across renders do not refresh (future) 10ms
+   ✓ F1 full lifecycle: auth and quota projection across renders do not refresh (removed) 9ms
+   ✓ F1 full lifecycle: auth and quota projection across renders do not refresh (expired) 8ms
+   ✓ F1 an independent overdue schedule still refreshes once; absorbed auth data is not replayed 13ms
+   ✓ F1 queued mixed causes retain the independent trigger exactly once (auth-first) 11ms
+   ✓ F1 queued mixed causes retain the independent trigger exactly once (independent-first) 10ms
+   ✓ F1 native CANCELLED readback keeps auth provenance and result semantics 6ms
+   ✓ F1 native GITHUB_RECONNECT readback keeps auth provenance and result semantics 7ms
+   ✓ F1 mount, config, online and manual retain their distinct triggers and single-flight 15ms
+   ✓ F1 auto gate stays blocked for future 6ms
+   ✓ F1 auto gate stays blocked for disabled 3ms
+   ✓ F1 auto gate stays blocked for quota 16ms
+   ✓ F1 auto gate stays blocked for throttle 7ms
+   ✓ F1 an armed deadline refreshes exactly once when on-time 4ms
+   ✓ F1 an armed deadline refreshes exactly once when late 4ms
+   ✓ F1 deadline replacement/removal and unmount cancel every stale timer/listener 5ms
+   ✓ F1 old job completion cannot clear the new job refreshing state after auth changes 9ms
+   × F1 an older auth hint does not suppress an independent new schedule 10ms
+     → expected "marketplaceRefreshIndex" to be called 2 times, but got 1 times
+   ✓ F1 deferred independent event survives a write and does not leak into a later auth-only read 10ms
+   ✓ F1 Library swap cleans old deadlines and listeners while the new Library mount remains usable 7ms
+   ✓ F2 a fresh same-generation status resolves the old hint without hiding the native reason 4ms
+   ✓ F2 checking and a final lower response keep the previous read error 4ms
+   ✓ F2 checking and a final failure response keep the previous read error 3ms
+   ✓ F2 superseded response cannot clear errors before the accepted dirty follow-up 4ms
+   ✓ F2 a hint ahead of an accepted status stays unresolved and public data remains linked 3ms
+   ✓ F2 quota-only data does not read status and same-generation subject hints use the accepted native identity 3ms
+   ✓ F2 an old provider cannot apply a pending readback or clear errors after unmount 3ms
+   ✓ F2 a successful status read preserves a real action error 3ms
+   ✓ linked Skill/group/package/Agent/consumer/draft data survives all F1/F2 readback outcomes 6ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  tests/github-marketplace-lifecycle.test.tsx > F1 an older auth hint does not suppress an independent new schedule
+AssertionError: expected "marketplaceRefreshIndex" to be called 2 times, but got 1 times
+ ❯ tests/github-marketplace-lifecycle.test.tsx:225:62
+    223|   await vi.advanceTimersByTimeAsync(5 * 60_000); h.status.mockClear();
+    224|   await h.app.refreshFromBackend(); await h.flush();
+    225|   expect(h.status).not.toHaveBeenCalled(); expect(h.network).toHaveBee…
+       |                                                              ^
+    226| });
+    227| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 29 passed (30)
+   Start at  08:29:21
+   Duration  637ms (transform 171ms, setup 0ms, collect 234ms, tests 225ms, environment 0ms, prepare 42ms)
+

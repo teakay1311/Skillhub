@@ -4,7 +4,7 @@ import type { ModalType } from '../../types/models';
 import { groupUuidForName } from '../../services/tauri/stateBridge';
 import { useApp } from '../../state/AppContext';
 import { clone, cloudPath, norm } from '../../services/validation';
-import { getRecords, getSkill, syncInstallStatus } from '../../services/mock/libraryService';
+import { getRecords, getSkill, isEditorDiscardLocked, syncInstallStatus } from '../../services/mock/libraryService';
 import {
   SCAN_READY,
   SCAN_SAME,
@@ -1604,7 +1604,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
         }
         if (d.old) {
           const existing = s.agents.find((a) => a.n === d.old);
-          if (existing && existing.path !== p && s.inst.some((r) => r.agent === d.old)) {
+          if (existing && existing.path !== p && s.inst.some((r) => r.agent === d.old && r.scope === 'Global' && (r.ownership === 'managed' || r.ownership === 'adopted'))) {
             update((st) => {
               st.draft.err = 'Gỡ các bản cài tại đường dẫn cũ trước khi đổi đường dẫn.';
             });
@@ -1990,6 +1990,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
                   onClick={() => {
                     if (s.productionMode && item.uuid) {
                       void runBackend(() => tauriBackend.skillRestoreTrash(item.uuid!), {
+                        actionKey: `skill:${item.uuid}`,
                         toast: `Đã khôi phục ${item.n}.`,
                       });
                       return;
@@ -2040,6 +2041,7 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
           const tItem = s.trash.find((x) => x.id === d.id);
           if (tItem?.uuid) {
             void runBackend(() => tauriBackend.skillPurgeTrash(tItem.uuid!), {
+              actionKey: `skill:${tItem.uuid}`,
               toast: `Đã xóa vĩnh viễn ${tItem.n}.`,
               onSuccess: () => openModal('trash'),
             });
@@ -2143,13 +2145,14 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
   }
 
   if (m === 'discard') {
+    const locked = isEditorDiscardLocked(s);
     return {
       title: 'Bỏ thay đổi?',
-      body: <Para>Nội dung SKILL.md chưa được lưu sẽ bị bỏ.</Para>,
+      body: <Para>{locked && s.editorDiscard?.phase === 'unknown' ? 'Chưa xác định được kết quả bỏ bản nháp. Nội dung đang được giữ; chỉnh sửa tạm khóa.' : 'Nội dung SKILL.md chưa được lưu sẽ bị bỏ.'}</Para>,
       foot: (
         <>
-          <Button label="Tiếp tục chỉnh sửa" onClick={closeModal} />
-          <Button label="Bỏ thay đổi" className="primary" onClick={confirmDiscard} />
+          <Button label="Tiếp tục chỉnh sửa" disabled={locked} onClick={closeModal} />
+          <Button label={locked ? s.editorDiscard?.phase === 'unknown' ? 'Chưa rõ kết quả' : 'Đang bỏ thay đổi…' : 'Bỏ thay đổi'} disabled={locked} className="primary" onClick={confirmDiscard} />
         </>
       ),
     };

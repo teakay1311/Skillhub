@@ -1,0 +1,11 @@
+{
+  "fixture_invalid_base_rejected_before_test_data": true,
+  "invalid_run_exit": 101,
+  "qa_parent": "/Users/teakay/Downloads/U\u031b\u0301NG DU\u0323NG + EXTENSIONS/Skill Hub/src-tauri/target",
+  "qa_parent_under_home": true,
+  "fixture_residue": [],
+  "non_test_library_build": true,
+  "non_test_library_sha256": "90e4291c67465026f95d344ff189953f4ff2e2fe0658599d6dfe24e0bd8bb879",
+  "nm_exit": 0,
+  "test_only_symbols_found": []
+}

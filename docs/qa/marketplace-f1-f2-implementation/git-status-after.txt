@@ -1,0 +1,142 @@
+ M .gitignore
+ M docs/privacy.md
+ M src-tauri/Cargo.lock
+ M src-tauri/Cargo.toml
+ M src-tauri/examples/repair_local_data.rs
+ M src-tauri/src/commands.rs
+ M src-tauri/src/core/fs_atomic.rs
+ M src-tauri/src/core/mod.rs
+ M src-tauri/src/core/models.rs
+ M src-tauri/src/lib.rs
+ M src-tauri/src/services/catalog_ready_tests.rs
+ M src-tauri/src/services/cloud_sync.rs
+ M src-tauri/src/services/fix_regressions.rs
+ M src-tauri/src/services/folder_store.rs
+ M src-tauri/src/services/github_runtime.rs
+ M src-tauri/src/services/marketplace.rs
+ M src-tauri/src/services/mod.rs
+ M src-tauri/src/services/scanner.rs
+ M src-tauri/src/services/source_policy.rs
+ M src-tauri/src/services/source_registry.rs
+ M src-tauri/src/services/transfer.rs
+ M src-tauri/src/services/watcher.rs
+ M src/components/modals/CloudModals.tsx
+ M src/components/modals/CoreModals.tsx
+ M src/components/modals/MarketplaceModals.tsx
+ M src/components/modals/ModalHost.tsx
+ M src/components/pages/AgentsPage.tsx
+ M src/components/pages/MarketplacePage.tsx
+ M src/components/pages/SettingsPage.tsx
+ M src/components/pages/SkillDetailPane.tsx
+ M src/components/pages/SkillEditorView.tsx
+ M src/services/mock/libraryService.ts
+ M src/services/tauri/catalogService.ts
+ M src/services/tauri/stateBridge.ts
+ M src/services/tauri/tauriBackend.ts
+ M src/state/AppContext.tsx
+ M src/types/models.ts
+ M tests/catalog-refresh.test.tsx
+ M tests/fixes-regressions.test.tsx
+ M tests/state-bridge.test.ts
+?? docs/qa/full-repairs-20261219/REPORT.md
+?? docs/qa/full-repairs-20261219/SHA256SUMS
+?? docs/qa/full-repairs-20261219/after-source-manifest.json
+?? docs/qa/full-repairs-20261219/approved-plan.md
+?? docs/qa/full-repairs-20261219/artifact-verification.json
+?? docs/qa/full-repairs-20261219/backend-all.log
+?? docs/qa/full-repairs-20261219/backend-final.log
+?? docs/qa/full-repairs-20261219/baseline-red.log
+?? docs/qa/full-repairs-20261219/before-source-manifest.json
+?? docs/qa/full-repairs-20261219/build-final.log
+?? docs/qa/full-repairs-20261219/build.log
+?? docs/qa/full-repairs-20261219/check-backend.log
+?? docs/qa/full-repairs-20261219/check-final.log
+?? docs/qa/full-repairs-20261219/check-first.log
+?? docs/qa/full-repairs-20261219/data-after.log
+?? docs/qa/full-repairs-20261219/data-before.log
+?? docs/qa/full-repairs-20261219/final-checks.json
+?? docs/qa/full-repairs-20261219/frontend-all.log
+?? docs/qa/full-repairs-20261219/frontend-final.log
+?? docs/qa/full-repairs-20261219/frontend-focused.log
+?? docs/qa/full-repairs-20261219/github-invalidation-after.log
+?? docs/qa/full-repairs-20261219/github-logout-after.log
+?? docs/qa/full-repairs-20261219/github-rotation-after.log
+?? docs/qa/full-repairs-20261219/issue-matrix.json
+?? docs/qa/full-repairs-20261219/launch-qa.swift
+?? docs/qa/full-repairs-20261219/maintenance-tests-serial.log
+?? docs/qa/full-repairs-20261219/maintenance-tests.log
+?? docs/qa/full-repairs-20261219/native-build-final.log
+?? docs/qa/full-repairs-20261219/native-build-sandbox-failure.log
+?? docs/qa/full-repairs-20261219/native-build.log
+?? docs/qa/full-repairs-20261219/native-cleanup.json
+?? docs/qa/full-repairs-20261219/native-domain-after.json
+?? docs/qa/full-repairs-20261219/native-domain-before.json
+?? docs/qa/full-repairs-20261219/native-draft-before-discard.json
+?? docs/qa/full-repairs-20261219/native-evidence.json
+?? docs/qa/full-repairs-20261219/native-launch-final.json
+?? docs/qa/full-repairs-20261219/native-process.json
+?? docs/qa/full-repairs-20261219/native-qa-config.json
+?? docs/qa/full-repairs-20261219/native-runtime.log
+?? docs/qa/full-repairs-20261219/native-seed.log
+?? docs/qa/full-repairs-20261219/native-sign-final.log
+?? docs/qa/full-repairs-20261219/native-windows-final.json
+?? docs/qa/full-repairs-20261219/native-windows.json
+?? docs/qa/full-repairs-20261219/path-baseline-red.log
+?? docs/qa/full-repairs-20261219/path-shared-final.log
+?? docs/qa/full-repairs-20261219/qa-window.swift
+?? docs/qa/full-repairs-20261219/repair-only.patch
+?? docs/qa/full-repairs-20261219/repair-scope.json
+?? docs/qa/full-repairs-20261219/source-verification.json
+?? docs/qa/full-repairs-20261219/typecheck-first.log
+?? docs/qa/full-repairs-20261219/typecheck.log
+?? docs/qa/github-connection-refresh/REPORT.md
+?? docs/qa/github-connection-refresh/SHA256SUMS
+?? docs/qa/github-connection-refresh/auth-tests.log
+?? docs/qa/github-connection-refresh/backend-home-path-test.log
+?? docs/qa/github-connection-refresh/backend-tests-final.log
+?? docs/qa/github-connection-refresh/baseline.json
+?? docs/qa/github-connection-refresh/changed-sources.zip
+?? docs/qa/github-connection-refresh/check.log
+?? docs/qa/github-connection-refresh/frontend-build.log
+?? docs/qa/github-connection-refresh/frontend-tests.log
+?? docs/qa/github-connection-refresh/github-tests.log
+?? docs/qa/github-connection-refresh/implementation.patch
+?? docs/qa/github-connection-refresh/native-auth-before.json
+?? docs/qa/github-connection-refresh/native-auth-domain-integrity.json
+?? docs/qa/github-connection-refresh/native-auth-pending.json
+?? docs/qa/github-connection-refresh/native-keychain-disconnect.json
+?? docs/qa/github-connection-refresh/native-keychain-relaunch.json
+?? docs/qa/github-connection-refresh/native-keychain-signin.json
+?? docs/qa/github-connection-refresh/native-qa-build.log
+?? docs/qa/github-connection-refresh/native-qa-config.json
+?? docs/qa/github-connection-refresh/native-qa-root.json
+?? docs/qa/github-connection-refresh/reader-benchmark.log
+?? docs/qa/github-connection-refresh/scope.json
+?? docs/qa/github-connection-refresh/service-deploy-configured.log
+?? docs/qa/github-connection-refresh/service-deploy.log
+?? docs/qa/github-connection-refresh/service-health-configured.json
+?? docs/qa/github-connection-refresh/service-health.json
+?? docs/qa/github-connection-refresh/service-safe-exchange-before-fix.json
+?? docs/qa/github-connection-refresh/service-safe-exchange-probe.json
+?? docs/qa/github-connection-refresh/service-tests.log
+?? docs/qa/github-connection-refresh/source-manifest.json
+?? docs/qa/github-connection-refresh/ui-identity-tests.log
+?? services/github-oauth/README.md
+?? services/github-oauth/worker.mjs
+?? services/github-oauth/worker.test.mjs
+?? services/github-oauth/wrangler.jsonc
+?? src-tauri/examples/seed_repair_smoke.rs
+?? src-tauri/resources/github-oauth.json
+?? src-tauri/src/core/github_credentials.rs
+?? src-tauri/src/services/github_auth.rs
+?? src-tauri/src/services/review_auth_probes.rs
+?? src-tauri/src/services/review_runtime_probes.rs
+?? src/components/pages/GitHubConnectionSettings.tsx
+?? src/services/tauri/marketplaceConnection.ts
+?? tests/discard-lifecycle.test.tsx
+?? tests/full-repairs.test.tsx
+?? tests/github-followup.test.tsx
+?? tests/github-marketplace-lifecycle.test.tsx
+?? tests/github-marketplace-ordering.test.tsx
+?? tests/marketplace-connection.test.ts
+?? tests/review-auth-invalidation.test.ts

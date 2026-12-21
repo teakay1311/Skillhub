@@ -1,0 +1,11 @@
+[
+  {
+    "id": "R1",
+    "path": "src/components/pages/MarketplacePage.tsx",
+    "start_line": 74,
+    "end_line": 77,
+    "category": "bug",
+    "severity": "medium",
+    "content": "Giữ cùng cách biểu diễn auth generation trong dependency và callback timer. Khi bootstrap status IPC lỗi, auth undefined nhưng deadline tương lai đã được arm. Background status sau đó xác nhận anonymous generation 0, còn repo/deadline/refreshing giữ nguyên. sourceSchedule dùng generation ?? 0 nên không đổi; timer không rearm, vẫn giữ generation=undefined. Đến hạn callback so current.generation=0 với undefined rồi bỏ qua, làm mất cập nhật tự động cho tới một trigger khác. Hai probe độc lập (riêng Page và AppProvider/bootstrap/event thật) cùng code kiểm chứng: bản trước F1/F2 gọi refresh 1 lần, bản mới 0. Cần đồng bộ dependency/ownership cho chuyển tiếp unknown→0 mà vẫn giữ fence chống callback owner cũ."
+  }
+]

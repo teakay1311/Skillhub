@@ -3,6 +3,21 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { open as dialogOpen, save as dialogSave } from '@tauri-apps/plugin-dialog';
 import { openPath, openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 
+export interface GitHubConnectionStatus {
+  configured: boolean;
+  state: string;
+  login?: string | null;
+  subject?: number | null;
+  expires_at?: number | null;
+  message?: string | null;
+  generation: number;
+  quotas?: { resource: string; remaining: number; limit: number; reset_at: number }[];
+}
+export interface GitHubLoginIntent {
+  intentId: string;
+  expectedGeneration: number;
+}
+
 export interface BackendErrorPayload {
   kind: string;
   code: string;
@@ -376,6 +391,7 @@ export interface EditorCommitResultDto {
 }
 
 export interface AppBootstrapDto {
+  github_connection?: GitHubConnectionStatus;
   workspace_uuid: string;
   storage_root: string;
   lang: string;
@@ -413,7 +429,7 @@ export function isTauriProductionMode(): boolean {
   return true;
 }
 
-export function extractErrorMessage(err: unknown): { title: string; message: string; code?: string } {
+export function extractErrorMessage(err: unknown): { title: string; message: string; code?: string; retryAfterSecs?: number } {
   if (err && typeof err === 'object') {
     const e = err as Partial<BackendErrorPayload>;
     if (e.message) {
@@ -421,6 +437,7 @@ export function extractErrorMessage(err: unknown): { title: string; message: str
         title: e.title || 'Không thể thực hiện',
         message: e.message,
         code: e.code,
+        retryAfterSecs: e.retry_after_secs,
       };
     }
   }
@@ -431,6 +448,14 @@ export function extractErrorMessage(err: unknown): { title: string; message: str
 }
 
 const draftWrites = new Map<string, Promise<void>>();
+// Only discard uses this distinction: an arbitrary IPC rejection cannot prove DELETE stopped.
+export function isNativeDiscardError(error: unknown): error is BackendErrorPayload {
+  if (!error || typeof error !== 'object' || error instanceof Error) return false;
+  const value = error as Partial<BackendErrorPayload>;
+  return ['validation','conflict','security_blocked','permission_denied','not_found','network_or_quota','revision_mismatch','cancelled','internal'].includes(value.kind ?? '')
+    && typeof value.code === 'string' && value.code.length > 0
+    && typeof value.title === 'string' && typeof value.message === 'string';
+}
 function writeDraft(id: string, fn: () => Promise<void>) {
   const next = (draftWrites.get(id) ?? Promise.resolve()).then(fn, fn);
   draftWrites.set(id, next);
@@ -484,8 +509,8 @@ export const tauriBackend = {
   editorOpen: (skillUuid: string) => invoke<EditorDraftDto>('editor_open', { skillUuid }),
   editorSaveDraft: (skillUuid: string, draftText: string, dirty = true) =>
     writeDraft(skillUuid, () => invoke<void>('editor_save_draft', { skillUuid, draftText, dirty })),
-  editorDiscardDraft: (skillUuid: string) =>
-    writeDraft(skillUuid, () => invoke<void>('editor_discard_draft', { skillUuid })),
+  editorDiscardDraft: (skillUuid: string, workspaceUuid?: string) =>
+    writeDraft(skillUuid, () => invoke<void>('editor_discard_draft', { skillUuid, workspaceUuid })),
   editorCommit: (args: {
     skillUuid: string;
     draftText: string;
@@ -545,6 +570,11 @@ export const tauriBackend = {
   uninstallApply: (targets: { physical_key: string; confirm_unmanaged: boolean }[]) =>
     invoke<OperationSummaryDto>('uninstall_apply', { targets }),
 
+  githubConnectionStatus: () => invoke<GitHubConnectionStatus>('github_connection_status'),
+  githubConnect: (intent?: GitHubLoginIntent) => invoke<GitHubConnectionStatus>('github_connect', intent ? { ...intent } : undefined),
+  githubDisconnect: () => invoke<GitHubConnectionStatus>('github_disconnect'),
+  githubCancelConnect: (intent?: GitHubLoginIntent) => invoke<void>('github_cancel_connect', intent ? { ...intent } : undefined),
+
   // 5. Marketplace
   marketplaceAddRepo: (repoOrUrl: string) =>
     invoke<CatalogRepoDto>('marketplace_add_repo', { repoOrUrl }),
@@ -552,8 +582,8 @@ export const tauriBackend = {
     invoke<void>('marketplace_toggle_repo', { repoId, enabled }),
   marketplaceRemoveRepo: (repoId: string) =>
     invoke<void>('marketplace_remove_repo', { repoId }),
-  marketplaceRefreshIndex: (repoId?: string) =>
-    invoke<CatalogRepoDto[]>('marketplace_refresh_index', { repoId }),
+  marketplaceRefreshIndex: (repoId?: string, mode: 'auto' | 'manual' = 'manual') =>
+    invoke<CatalogRepoDto[]>('marketplace_refresh_index', { repoId, mode }),
   marketplaceInspectUrl: (url: string) =>
     invoke<CatalogEntryDto>('marketplace_inspect_url', { url }),
   marketplaceDownload: (request: {
@@ -652,11 +682,15 @@ export const tauriBackend = {
   revealInFinder: (path: string) => revealItemInDir(path),
 
   subscribeEvents: async (handlers: {
+    onGitHubChanged?: (status: GitHubConnectionStatus) => void;
     onLibraryChanged?: () => void;
     onSyncChanged?: (acc: SyncStatusDto) => void;
     onExternalChanges?: (ev: { changed_paths: string[]; overflow: boolean; detected_at: string }) => void;
   }): Promise<UnlistenFn[]> => {
     const unlisteners: UnlistenFn[] = [];
+    if (handlers.onGitHubChanged) {
+      unlisteners.push(await listen<GitHubConnectionStatus>('github-connection-changed', ev => handlers.onGitHubChanged?.(ev.payload)));
+    }
     if (handlers.onLibraryChanged) {
       unlisteners.push(await listen('library-changed', () => handlers.onLibraryChanged?.()));
     }
