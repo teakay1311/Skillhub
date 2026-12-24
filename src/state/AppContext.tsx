@@ -1,3 +1,4 @@
+import { discardEditorDraft } from '../services/tauri/editorSession';
 import {qaStart,qaNativeStartup} from '../services/qaPerformance';
 import {canRestoreAgent} from '../services/agentCapabilities';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
@@ -54,10 +55,11 @@ import {
   type GitHubConnectionStatus,
   type GitHubLoginIntent,
 } from '../services/tauri/tauriBackend';
-import { applyMarketplaceDetail, mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest } from '../services/tauri/stateBridge';
+import { marketplaceDetailOwner, marketplaceDetailLoad, applyMarketplaceDetail, mergeReadSections, bindGroupDraft, bootstrapDtoToAppState, buildCloudRestoreRequest, selectedAgentUuids } from '../services/tauri/stateBridge';
 import { detachCatalogRefresh, refreshMarketplaceCatalog, type CatalogReadCause } from '../services/tauri/catalogService';
 
 export interface RunBackendOptions<T> {
+  isCurrent?: () => boolean;
   actionKey?: string;
   opId?: string;
   progressTitle?: string;
@@ -323,7 +325,7 @@ export const AppProvider: React.FC<{
     [rerender],
   );
 
-  const retryCancels = useCallback((workspace?: string) => {
+  const retryCancels = useCallback((workspace?: string, isCurrent?: () => boolean) => {
     const origin = stateRef.current.draft;
     const retries: Promise<void>[] = [];
     for (const { id, workspace: owner } of pendingCancels.current.values()) {
@@ -331,7 +333,7 @@ export const AppProvider: React.FC<{
       // cancelPreview shares the in-flight request for this workspace and ID.
       retries.push(cancelPreview(id, owner).catch((error) => {
         const current = stateRef.current;
-        if (current.draft === origin && current.backendMeta?.workspaceUuid === owner) {
+        if ((!isCurrent || isCurrent()) && current.draft === origin && current.backendMeta?.workspaceUuid === owner) {
           notifyInternal(current, extractErrorMessage(error).message);
         }
       }));
@@ -516,6 +518,7 @@ export const AppProvider: React.FC<{
           if (changed) {
             detachCatalogRefresh(stateRef);
             stateRef.current.mp.networkError = undefined;
+            stateRef.current.mp.detailLoad = undefined;
             stateRef.current.mp.discoveryActive = false;
             stateRef.current.mp.discovery = [];
             stateRef.current.mp.discoverySessionId = undefined;
@@ -599,6 +602,8 @@ export const AppProvider: React.FC<{
 
   const runBackendInternal = useCallback(
     async <T,>(task: () => Promise<T>, opts: RunBackendOptions<T> = {}): Promise<T | null> => {
+      const isCurrent = () => opts.isCurrent?.() !== false;
+      if (!isCurrent()) return null;
       const origin = stateRef.current.draft;
       const modal = stateRef.current.modal;
       const seedWarning='Đã lưu cấu hình, chưa nạp được danh mục.';
@@ -624,16 +629,20 @@ export const AppProvider: React.FC<{
       try {
         if (modal === 'storage' && pendingCancels.current.size) {
           const workspace = stateRef.current.backendMeta?.workspaceUuid;
-          await retryCancels(workspace);
+          await retryCancels(workspace, opts.isCurrent);
+          if (!isCurrent()) return null;
           if (stateRef.current.backendMeta?.workspaceUuid !== workspace) {
             throw new Error('Thư viện đã thay đổi. Vui lòng mở lại thao tác.');
           }
         }
+        if (!isCurrent()) return null;
         const res = await task();
+        if (!isCurrent()) return null;
         if (opts.refresh !== false) catalogRevision.current++;
         if (opts.refresh !== false && stateRef.current.productionMode) {
           await refreshFromBackendInternal(true, [], 'independent');
         }
+        if (!isCurrent()) return null;
         const sameWorkspace = stateRef.current.backendMeta?.workspaceUuid === workspace && stateRef.current.library === originRoot;
         const ownsView = sameWorkspace && (stateRef.current.draft === origin || (progress !== null && stateRef.current.draft === progress));
         if (opts.closeModal && ownsView) {
@@ -651,6 +660,7 @@ export const AppProvider: React.FC<{
         rerender();
         return res;
       } catch (err) {
+        if (!isCurrent()) return null;
         if (modal === 'import' && origin.stagingId && origin.workspaceUuid) {
           // A failed claim can leave a preview live after progress replaces it.
           await cancelPreview(String(origin.stagingId), origin.workspaceUuid).catch((error) => {
@@ -664,6 +674,7 @@ export const AppProvider: React.FC<{
         if (!ownsErrorView) return null;
         const info = extractErrorMessage(err);
         if (info.code === 'ICLOUD_WAITING') await refreshFromBackendInternal(false, [], 'independent');
+        if (!isCurrent()) return null;
         if (info.code === 'CANCELLED' && opts.opId && stateRef.current.draft.opId === opts.opId) {
           closeModalInternal(stateRef.current);
           notifyInternal(stateRef.current, 'Đã hủy thao tác.');
@@ -678,6 +689,10 @@ export const AppProvider: React.FC<{
         rerender();
         return null;
       } finally {
+        if (!isCurrent() && progress && stateRef.current.modal === 'progress' && stateRef.current.draft === progress) {
+          closeModalInternal(stateRef.current);
+          rerender();
+        }
         if (resource) pendingResources.current.delete(resource);
         if (opts.refresh !== false) writesInFlight.current--;
         if (!writesInFlight.current && deferredRefresh.current) void refreshFromBackendInternal();
@@ -690,12 +705,13 @@ export const AppProvider: React.FC<{
   const scanStartInternal = useCallback(
     (d: { mode?: string; agents?: string[]; projects?: boolean } = {}) => {
       if (stateRef.current.productionMode) {
-        const meta = stateRef.current.backendMeta;
-        const agentUuids = d.agents?.length
-          ? d.agents
-              .map((name) => meta?.agentUuidByName[name])
-              .filter((x): x is string => Boolean(x))
-          : undefined;
+        const current = stateRef.current;
+        const agentUuids = d.agents?.length ? selectedAgentUuids(current, d.agents) : undefined;
+        if (d.agents?.length && !agentUuids) {
+          notifyInternal(current, 'AI Agent không còn khả dụng. Vui lòng chọn lại.');
+          rerender();
+          return;
+        }
         const opId = crypto.randomUUID();
         void runBackendInternal(
           () =>
@@ -873,8 +889,9 @@ export const AppProvider: React.FC<{
     [openModalInternal],
   );
 
-  const catalogLoads = useRef(new Map<string, Promise<MarketplaceSkill>>());
-  const ensureCatalogContent = useCallback((p: MarketplaceSkill): Promise<MarketplaceSkill> => {
+  const catalogLoads = useRef(new Map<string, { promise: Promise<MarketplaceSkill>; notified: boolean }>());
+  const detailOpenToken = useRef(0);
+  const ensureCatalogContent = useCallback((p: MarketplaceSkill, download = false): Promise<MarketplaceSkill> => {
     const state = stateRef.current;
     if (!state.productionMode || p.contentLoaded !== false) return Promise.resolve(p);
     const workspace = state.backendMeta?.workspaceUuid;
@@ -882,29 +899,86 @@ export const AppProvider: React.FC<{
     const authGeneration=state.githubConnection?.generation;
     const discovery=p.entryId?.startsWith('discovery:')===true;
     const session=discovery?state.mp.discoverySessionId:undefined;
-    const id = `${workspace}:${root}:${authGeneration ?? 0}:${session||''}:${p.key}:${p.commitSha}`;
-    const running = catalogLoads.current.get(id);
-    if (running) return running;
-    const job = tauriBackend.marketplaceEntryDetail(p.key, p.commitSha || '',session).then(detail => {
-      const loaded=applyMarketplaceDetail(stateRef.current,p,detail,{workspace,root,session,authGeneration});
-      rerender();return loaded;
-    }).finally(() => catalogLoads.current.delete(id));
-    catalogLoads.current.set(id,job); return job;
-  }, [rerender]);
+    const id = marketplaceDetailOwner(state, p);
+    const lifetime = githubRef.current.lifetime;
+    const view = marketplaceDetailLoad(state, p);
+    if (view) state.mp.detailLoad = { owner: id, token: view.token, status: 'loading' };
+    const ownsView = () => githubRef.current.alive && githubRef.current.lifetime === lifetime &&
+      view !== undefined && marketplaceDetailLoad(stateRef.current, p)?.token === view.token;
+    const ownsRequest = () => {
+      const latest = stateRef.current;
+      return githubRef.current.alive && githubRef.current.lifetime === lifetime &&
+        marketplaceDetailOwner(latest, p) === id && (!discovery || latest.mp.discoveryActive) &&
+        (discovery ? latest.mp.discovery || [] : latest.mp.catalog).some(item => item.key === p.key && item.commitSha === p.commitSha);
+    };
+    let job = catalogLoads.current.get(id);
+    if (!job) {
+      const promise = tauriBackend.marketplaceEntryDetail(p.key, p.commitSha || '',session).then(detail => {
+        if (!githubRef.current.alive || githubRef.current.lifetime !== lifetime) throw { code: 'CANCELLED', message: 'Phiên chi tiết đã kết thúc.' };
+        const loaded=applyMarketplaceDetail(stateRef.current,p,detail,{workspace,root,session,authGeneration});
+        rerender();return loaded;
+      }).finally(() => { if (catalogLoads.current.get(id)?.promise === promise) catalogLoads.current.delete(id); });
+      job = { promise, notified: false }; catalogLoads.current.set(id, job);
+    }
+    const request = job;
+    return request.promise.then(loaded => {
+      if (ownsView()) { stateRef.current.mp.detailLoad = undefined; rerender(); }
+      return loaded;
+    }, error => {
+      const message = extractErrorMessage(error).message;
+      const visibleFailure = ownsView() && stateRef.current.page === 'marketplace';
+      if (ownsView() && stateRef.current.mp.detailLoad?.status === 'loading') {
+        stateRef.current.mp.detailLoad = { owner: id, token: view!.token, status: 'error', message };
+        rerender();
+      }
+      if (!request.notified && (visibleFailure || (download && ownsRequest()))) {
+        request.notified = true; notifyInternal(stateRef.current, message); rerender();
+      }
+      throw error;
+    });
+  }, [rerender, notifyInternal]);
 
   const mpDownloadInternal = useCallback(
     async (p: MarketplaceSkill, isUpdate = false) => {
-      if (stateRef.current.productionMode && p.contentLoaded === false) {
-        try { p = await ensureCatalogContent(p); }
-        catch (error) { notifyInternal(stateRef.current, extractErrorMessage(error).message); rerender(); return; }
+      const production = stateRef.current.productionMode;
+      const lifetime = githubRef.current.lifetime;
+      const identity = { ...p };
+      const owner = marketplaceDetailOwner(stateRef.current, identity);
+      const discovery = identity.entryId?.startsWith('discovery:') === true;
+      const isCurrent = () => githubRef.current.alive && githubRef.current.lifetime === lifetime &&
+        stateRef.current.productionMode === true && marketplaceDetailOwner(stateRef.current, identity) === owner &&
+        (!discovery || stateRef.current.mp.discoveryActive === true);
+      if (production && !isCurrent()) return;
+      const local = production && isUpdate
+        ? p.localSkillUuid
+          ? stateRef.current.items.find(item => item.uuid === p.localSkillUuid)
+          : mpLocal(stateRef.current, p)
+        : undefined;
+      const updateUuid = local?.uuid;
+      const expectedHash = local?.packageHash;
+      if (production && isUpdate && (!updateUuid || !expectedHash)) {
+        openModalInternal(stateRef.current, 'error', {
+          title: 'Dữ liệu không hợp lệ',
+          message: 'Skill đã thay đổi. Vui lòng mở lại bản cập nhật.',
+        });
+        rerender();
+        return;
       }
-      if (stateRef.current.productionMode) {
+      if (production && p.contentLoaded === false) {
+        try { p = await ensureCatalogContent(p, true); }
+        catch { return; }
+      }
+      if (production) {
+        if (!isCurrent()) return;
+        // Discovery may evict its visible body while this action waits for cancellation.
+        p = { ...p, files: [...p.files] };
         const s = stateRef.current;
         const accepted = s.draft.key === p.key && s.draft.accepted === true;
-        if (isUpdate && p.localSkillUuid) {
+        if (isUpdate) {
           void runBackendInternal(
-            () => tauriBackend.marketplaceUpdateSkill(p.localSkillUuid!, p.commitSha || p.rev, mpLocal(s, p)?.packageHash || '', accepted),
+            () => tauriBackend.marketplaceUpdateSkill(updateUuid!, p.commitSha || p.rev, expectedHash!, accepted),
             {
+              isCurrent,
               onError: (err) => {
                 if (err.code === 'REVIEW_REQUIRED') {
                   openModalInternal(stateRef.current, 'mpUpdate', { key: p.key, requiresReview: true });
@@ -938,6 +1012,7 @@ export const AppProvider: React.FC<{
               conflict_action: conflictAction,
             }),
           {
+            isCurrent,
             progressTitle: 'Đang tải Skill',
             progressMsg: 'Đang tải và xác minh toàn vẹn gói Skill từ GitHub.',
             onSuccess: (result) => {
@@ -1127,7 +1202,7 @@ export const AppProvider: React.FC<{
       };
       if (!state.productionMode || !editor?.skillUuid) { finish(); return; }
       rerender();
-      void tauriBackend.editorDiscardDraft(editor.skillUuid, owner.workspace).then(finish).catch(error => {
+      void discardEditorDraft(state,()=>stateRef.current).then(finish).catch(error => {
         const latest = stateRef.current;
         if (latest.editorDiscard !== operation) return;
         const ownsView = current();
@@ -1215,10 +1290,13 @@ export const AppProvider: React.FC<{
         const skillUuids = ids
           .map((id) => meta?.skillUuidById[id])
           .filter((u): u is string => Boolean(u));
-        const targetSpecs = targets
-          .map((name) => meta?.agentUuidByName[name])
-          .filter((u): u is string => Boolean(u))
-          .map((agent_uuid) => ({
+        const agentUuids = selectedAgentUuids(sNow, targets);
+        if (!agentUuids?.length) {
+          notifyInternal(sNow, 'AI Agent không còn khả dụng. Vui lòng chọn lại.');
+          rerender();
+          return;
+        }
+        const targetSpecs = agentUuids.map((agent_uuid) => ({
             agent_uuid,
             scope,
             project_path: scope === 'Project' ? project : null,
@@ -1318,7 +1396,9 @@ export const AppProvider: React.FC<{
     mpOpen: (p) => {
       const s = stateRef.current;
       s.mp.selected = p.key;
-      void ensureCatalogContent(p).catch(error => { if (stateRef.current.mp.selected === p.key) { notifyInternal(stateRef.current, extractErrorMessage(error).message); rerender(); } });
+      s.mp.detailLoad = s.productionMode && p.contentLoaded === false
+        ? { owner: marketplaceDetailOwner(s, p), token: ++detailOpenToken.current, status: 'loading' } : undefined;
+      void ensureCatalogContent(p).catch(() => {});
       s.mp.section = 'info';
       s.mp.file = '';
       s.toast = '';
@@ -1328,6 +1408,7 @@ export const AppProvider: React.FC<{
       const s = stateRef.current;
       for(const entry of s.mp.discovery||[]){entry.md='';entry.files=[];entry.contentLoaded=false;}
       s.mp.selected = null;
+      s.mp.detailLoad = undefined;
       s.mp.file = '';
       rerender();
     },
@@ -1780,6 +1861,7 @@ export const AppProvider: React.FC<{
       auth.flight = null;
       auth.operation = null;
       auth.checking = false;
+      stateRef.current.mp.detailLoad = undefined;
       readCauses.current = null;
       detachCatalogRefresh(stateRef);
       unlisteners.forEach((fn) => fn());
@@ -1860,6 +1942,7 @@ export const AppProvider: React.FC<{
           });
         } else if (s.page === 'marketplace' && s.mp.selected) {
           s.mp.selected = null;
+          s.mp.detailLoad = undefined;
           s.mp.file = '';
           rerender();
         } else if (s.detail) {
@@ -1879,6 +1962,7 @@ export const AppProvider: React.FC<{
         if (s.modal) return;
         if (s.page === 'marketplace') {
           s.mp.selected = null;
+          s.mp.detailLoad = undefined;
           s.mp.file = '';
           rerender();
           queueMicrotask(() => document.getElementById('field-mpsearch')?.focus());

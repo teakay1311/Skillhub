@@ -377,10 +377,11 @@ pub fn fetch_skills_by_uuids(
     uuids: &[String],
     state_filter: Option<&str>,
 ) -> AppResult<Vec<SkillDto>> {
-    if uuids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let conn = db.conn.lock().unwrap();
+    fetch_skills_by_uuids_conn(&db.conn.lock().unwrap(), uuids, state_filter)
+}
+
+fn fetch_skills_by_uuids_conn(conn: &rusqlite::Connection, uuids: &[String], state_filter: Option<&str>) -> AppResult<Vec<SkillDto>> {
+    if uuids.is_empty() { return Ok(Vec::new()); }
     let mut out = Vec::with_capacity(uuids.len());
 
     for chunk in uuids.chunks(500) {
@@ -959,34 +960,40 @@ pub fn editor_open(db: &Database, skill_uuid: &str) -> AppResult<EditorDraftDto>
     })
 }
 
-pub fn editor_save_draft(
-    db: &Database,
-    skill_uuid: &str,
-    draft_text: &str,
-    dirty: bool,
-) -> AppResult<()> {
-    let workspace = db
-        .get_meta("workspace_uuid")?
-        .unwrap_or_else(|| "default".into());
-    let conn = db.conn.lock().unwrap();
-    conn.execute(
-        "UPDATE editor_drafts SET draft_text = ?1, dirty = ?2, updated_at = ?3
-         WHERE workspace_uuid = ?4 AND skill_uuid = ?5",
-        params![draft_text, if dirty { 1 } else { 0 }, Utc::now().to_rfc3339(), workspace, skill_uuid],
-    )?;
+// A journal snapshot is compared under the same transaction as its mutation.
+pub fn read_editor_draft(conn: &rusqlite::Connection, workspace: &str, skill: &str) -> AppResult<Option<EditorDraftDto>> {
+    Ok(conn.query_row("SELECT skill_uuid,base_hash,base_revision,draft_text,dirty,updated_at FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2",params![workspace,skill],|r|Ok(EditorDraftDto{skill_uuid:r.get(0)?,base_hash:r.get(1)?,base_revision:r.get(2)?,draft_text:r.get(3)?,dirty:r.get::<_,i64>(4)?!=0,updated_at:r.get(5)?})).optional()?)
+}
+fn check_draft(conn: &rusqlite::Connection, workspace: &str, skill: &str, expected: &Option<EditorDraftDto>) -> AppResult<()> {
+    if &read_editor_draft(conn,workspace,skill)? != expected { return Err(AppError::revision_mismatch("Bản nháp đã thay đổi. Nội dung đang được giữ lại.")); }
     Ok(())
 }
+fn finish_editor_save(conn: &rusqlite::Connection, workspace: &str, skill: &str, text: &str, hash: &str) -> AppResult<SkillDto> {
+    let saved = fetch_skills_by_uuids_conn(conn,&[skill.into()],None)?.into_iter().next().ok_or_else(||AppError::not_found("Không tìm thấy Skill vừa lưu."))?;
+    let newer=read_editor_draft(conn,workspace,skill)?.filter(|d|d.dirty && d.draft_text!=text);
+    let journal_text=newer.as_ref().map(|d|d.draft_text.as_str()).unwrap_or(text);
+    conn.execute("INSERT INTO editor_drafts(workspace_uuid,skill_uuid,base_hash,base_revision,draft_text,dirty,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7) ON CONFLICT(workspace_uuid,skill_uuid) DO UPDATE SET base_hash=excluded.base_hash,base_revision=excluded.base_revision,draft_text=excluded.draft_text,dirty=excluded.dirty,updated_at=excluded.updated_at",params![workspace,skill,hash,saved.revision,journal_text,newer.is_some() as i64,Utc::now().to_rfc3339()])?;
+    Ok(saved)
+}
 
+pub fn editor_save_draft(db: &Database, skill_uuid: &str, draft_text: &str, dirty: bool) -> AppResult<()> {
+    editor_save_draft_checked(db,skill_uuid,draft_text,dirty,None).map(|_|())
+}
+pub fn editor_save_draft_checked(db: &Database, skill_uuid: &str, draft_text: &str, dirty: bool, expected: Option<&EditorDraftDto>) -> AppResult<EditorDraftDto> {
+    let workspace=db.get_meta("workspace_uuid")?.unwrap_or_else(||"default".into());
+    let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+    if let Some(draft)=expected {check_draft(&tx,&workspace,skill_uuid,&Some(draft.clone()))?;}
+    if tx.execute("UPDATE editor_drafts SET draft_text=?1,dirty=?2,updated_at=?3 WHERE workspace_uuid=?4 AND skill_uuid=?5",params![draft_text,dirty as i64,Utc::now().to_rfc3339(),workspace,skill_uuid])?!=1 {return Err(AppError::revision_mismatch("Phiên bản nháp không còn tồn tại. Nội dung chưa được ghi."));}
+    let draft=read_editor_draft(&tx,&workspace,skill_uuid)?.unwrap();tx.commit()?;Ok(draft)
+}
 pub fn editor_discard_draft(db: &Database, skill_uuid: &str) -> AppResult<()> {
-    let workspace = db
-        .get_meta("workspace_uuid")?
-        .unwrap_or_else(|| "default".into());
-    let conn = db.conn.lock().unwrap();
-    conn.execute(
-        "DELETE FROM editor_drafts WHERE workspace_uuid = ?1 AND skill_uuid = ?2",
-        params![workspace, skill_uuid],
-    )?;
-    Ok(())
+    editor_discard_draft_checked(db,skill_uuid,None)
+}
+pub fn editor_discard_draft_checked(db: &Database, skill_uuid: &str, expected: Option<&EditorDraftDto>) -> AppResult<()> {
+    let workspace=db.get_meta("workspace_uuid")?.unwrap_or_else(||"default".into());
+    let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
+    if let Some(draft)=expected {check_draft(&tx,&workspace,skill_uuid,&Some(draft.clone()))?;}
+    tx.execute("DELETE FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2",params![workspace,skill_uuid])?;tx.commit()?;Ok(())
 }
 
 pub fn get_pending_recovery_draft(db: &Database) -> AppResult<Option<EditorDraftDto>> {
@@ -1028,14 +1035,53 @@ pub fn editor_commit(
     base_hash: &str,
     keep_separate: bool,
 ) -> AppResult<EditorCommitResult> {
+    editor_commit_checked(db,skill_uuid,draft_text,base_hash,keep_separate,None)
+}
+
+#[cfg(test)]
+pub(super) mod editor_commit_probe {
+    use std::{cell::RefCell, path::{Path, PathBuf}};
+
+    struct Hook { root: PathBuf, skill: String, run: Box<dyn FnOnce()> }
+    thread_local! { static HOOK: RefCell<Option<Hook>> = const { RefCell::new(None) }; }
+    pub struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) { HOOK.with(|slot| { slot.borrow_mut().take(); }); }
+    }
+    pub fn install(root: PathBuf, skill: String, run: impl FnOnce() + 'static) -> Reset {
+        HOOK.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            assert!(slot.is_none(), "editor commit probe already installed");
+            *slot = Some(Hook { root, skill, run: Box::new(run) });
+        });
+        Reset
+    }
+    pub fn after_snapshot(root: &Path, skill: &str) {
+        let hook = HOOK.with(|slot| {
+            let mut slot = slot.borrow_mut();
+            if slot.as_ref().is_some_and(|h| h.root == root && h.skill == skill) { slot.take() } else { None }
+        });
+        // Never hold the hook borrow or a database lock while the test waits for writer B.
+        if let Some(hook) = hook { (hook.run)(); }
+    }
+}
+
+pub fn editor_commit_checked(db: &Database, skill_uuid: &str, draft_text: &str, base_hash: &str, keep_separate: bool, expected: Option<&EditorDraftDto>) -> AppResult<EditorCommitResult> {
     let parsed = parse_and_validate_skill_md(draft_text)?;
     let cas = db.cas()?;
     if base_hash.len() != 64 || !base_hash.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(AppError::validation("Hash bản gốc không hợp lệ."));
     }
     let workspace=db.get_meta("workspace_uuid")?.unwrap_or_default();
-    let pinned:Option<String>=db.conn.lock().unwrap().query_row("SELECT base_hash FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2",params![workspace,skill_uuid],|r|r.get(0)).optional()?;
-    if pinned.as_deref().is_some_and(|h|h!=base_hash) { return Err(AppError::revision_mismatch("Bản gốc của nháp đã thay đổi.")); }
+    let snapshot=read_editor_draft(&db.conn.lock().unwrap(),&workspace,skill_uuid)?;
+    if expected.is_some_and(|d|snapshot.as_ref()!=Some(d)) {return Err(AppError::revision_mismatch("Phiên bản nháp đã thay đổi."));}
+    #[cfg(test)]
+    editor_commit_probe::after_snapshot(&db.root_path(), skill_uuid);
+    // A clean journal must not change the legacy caller's Conflict/KeepSeparate contract.
+    // Checked sessions and dirty recovery drafts always retain their pinned base.
+    if snapshot.as_ref().is_some_and(|d| (expected.is_some() || d.dirty) && d.base_hash != base_hash) {
+        return Err(AppError::revision_mismatch("Bản gốc của nháp đã thay đổi."));
+    }
     let base_dir_exists = cas.package_dir(base_hash).is_dir();
 
     // Query current state of original skill
@@ -1058,16 +1104,17 @@ pub fn editor_commit(
                 if stored.package_hash == base_hash {
                     let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
                     if !tx.query_row("SELECT EXISTS(SELECT 1 FROM skills WHERE skill_uuid=?1 AND state='active' AND package_hash=?2)",params![skill_uuid,base_hash],|r|r.get::<_,bool>(0))? {return Err(AppError::revision_mismatch("Skill đã thay đổi. Bản nháp được giữ lại."));}
-                    tx.execute("DELETE FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2 AND base_hash=?3 AND draft_text=?4",params![workspace,skill_uuid,base_hash,draft_text])?;
+                    check_draft(&tx,&workspace,skill_uuid,&snapshot)?;
+                    let skill=finish_editor_save(&tx,&workspace,skill_uuid,draft_text,base_hash)?;
                     tx.commit()?;drop(conn);
-                    let skill = get_skill_by_uuid(db, skill_uuid)?;
                     return Ok(EditorCommitResult::Unchanged { skill });
                 }
 
                 let now = Utc::now().to_rfc3339();
-                {
+                let skill = {
                     let mut conn = db.conn.lock().unwrap();
                     let tx = conn.transaction()?;
+                    check_draft(&tx,&workspace,skill_uuid,&snapshot)?;
                     store_package_metadata_tx(&tx, &stored)?;
                     let changed = tx.execute(
                         "UPDATE skills SET slug = ?1, package_hash = ?2, revision = revision + 1, updated_at = ?3
@@ -1091,10 +1138,10 @@ pub fn editor_commit(
                         "SELECT display_name,description_override FROM skills WHERE skill_uuid=?1",[skill_uuid],|r|Ok((r.get(0)?,r.get(1)?)))?;
                     let eff_desc = doverride.as_deref().unwrap_or(&parsed.description);
                     Database::upsert_skill_fts(&tx, skill_uuid, &dname, eff_desc, draft_text, true)?;
-                    tx.execute("DELETE FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2 AND base_hash=?3 AND draft_text=?4",params![workspace,skill_uuid,base_hash,draft_text])?;
+                    let skill=finish_editor_save(&tx,&workspace,skill_uuid,draft_text,&stored.package_hash)?;
                     tx.commit()?;
-                }
-                let skill = get_skill_by_uuid(db, skill_uuid)?;
+                    skill
+                };
                 return Ok(EditorCommitResult::Saved { skill });
             }
             Some((state, cur_hash, _, _, _)) => {
@@ -1147,9 +1194,10 @@ pub fn editor_commit(
     let new_display_name = validate_display_name(&format!("{}{}",
         base_name.chars().take(256 - suffix.chars().count()).collect::<String>(), suffix))?;
 
-    {
+    let skill = {
         let mut conn = db.conn.lock().unwrap();
         let tx = conn.transaction()?;
+        check_draft(&tx,&workspace,skill_uuid,&snapshot)?;
         let grp_ok: i64 = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM groups WHERE group_uuid = ?1 AND deleted_at IS NULL)",
             params![target_group],
@@ -1170,10 +1218,10 @@ pub fn editor_commit(
         )?;
         Database::upsert_skill_fts(&tx, &new_uuid, &new_display_name, &parsed.description, draft_text, true)?;
         tx.execute("DELETE FROM editor_drafts WHERE workspace_uuid=?1 AND skill_uuid=?2 AND base_hash=?3 AND draft_text=?4",params![workspace,skill_uuid,base_hash,draft_text])?;
+        let skill=fetch_skills_by_uuids_conn(&tx,&[new_uuid.clone()],None)?.into_iter().next().ok_or_else(||AppError::not_found("Không tìm thấy Skill vừa tạo."))?;
         tx.commit()?;
-    }
-
-    let skill = get_skill_by_uuid(db, &new_uuid)?;
+        skill
+    };
     Ok(EditorCommitResult::Saved { skill })
 }
 

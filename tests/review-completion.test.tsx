@@ -58,6 +58,7 @@ describe('Final review: scan forms, readonly preview and ad-hoc Marketplace', ()
       { n: 'Project Agent', path: '/qa/one', found: true, uuid: 'one', supportsProject: true },
       { n: 'Custom', path: '/qa/two', found: true, uuid: 'two', isCustom: true, supportsProject: false },
     ];
+    state.backendMeta = { ...state.backendMeta, agentUuidByName: { 'Project Agent': 'one', Custom: 'two' } } as NonNullable<AppState['backendMeta']>;
     state.draft = { path: '/qa/project', agent: 'Project Agent', scope: 'Project' };
     const h = harness(state);
     h.content().find('Agent').onChange('Custom');

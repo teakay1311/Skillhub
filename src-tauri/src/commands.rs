@@ -40,8 +40,7 @@ use crate::services::installer::{
 };
 use crate::services::library::{
     delete_group as svc_delete_group, delete_skills_to_trash as svc_delete_skills_to_trash,
-    editor_commit as svc_editor_commit, editor_discard_draft as svc_editor_discard_draft,
-    editor_open as svc_editor_open, editor_save_draft as svc_editor_save_draft,
+    editor_open as svc_editor_open,
     fetch_skills_by_state, get_pending_recovery_draft, get_skill_by_uuid,
     list_groups as svc_list_groups, list_skill_files as svc_list_skill_files,
     list_skills_filtered as svc_list_skills_filtered, move_skills_group as svc_move_skills_group,
@@ -78,6 +77,20 @@ pub struct AppBackendState {
     pub ops: Arc<OperationManager>,
     pub watcher: Arc<FileWatcherManager>,
     catalog_refresh_lock: tokio::sync::Mutex<()>,
+    editor_sessions: std::sync::Mutex<std::collections::HashMap<String,EditorLease>>,
+}
+
+#[derive(Clone, serde::Deserialize)]
+pub struct EditorContext {
+    pub workspace_uuid: String,
+    pub storage_root: String,
+    pub session_id: String,
+    pub expected_draft: Option<crate::core::models::EditorDraftDto>,
+    pub operation_id: Option<String>,
+}
+struct EditorLease {
+    session_id: String,
+    receipt: Option<(String,EditorCommitResult)>,
 }
 
 impl AppBackendState {
@@ -93,6 +106,23 @@ impl AppBackendState {
         Ok(())
     }
 
+    // Hold this after dataset_read and through the journal transaction.
+    fn editor_session(&self, skill: &str, context: Option<&EditorContext>, opening: bool) -> AppResult<std::sync::MutexGuard<'_,std::collections::HashMap<String,EditorLease>>> {
+        let mut sessions=self.editor_sessions.lock().unwrap();
+        if let Some(c)=context {
+            self.check_workspace(&c.workspace_uuid)?;
+            if self.db.root_path().to_string_lossy()!=c.storage_root || uuid::Uuid::parse_str(&c.session_id).is_err() {return Err(AppError::cancelled());}
+            if opening {
+                if !sessions.get(skill).is_some_and(|s|s.session_id==c.session_id) {
+                    sessions.clear();
+                    sessions.insert(skill.into(),EditorLease{session_id:c.session_id.clone(),receipt:None});
+                }
+            }
+            else if !sessions.get(skill).is_some_and(|s|s.session_id==c.session_id) {return Err(AppError::revision_mismatch("Phiên editor đã thay đổi. Bản nháp được giữ lại."));}
+        }
+        Ok(sessions)
+    }
+
     pub fn new(db: Database) -> Self {
         let permissions=(||->AppResult<()> {let mut conn=db.conn.lock().unwrap();let tx=conn.transaction()?;
             crate::services::scan_cache::remember_permission_changes(&tx)?;tx.commit()?;Ok(())})();
@@ -105,6 +135,7 @@ impl AppBackendState {
             ops: Arc::new(OperationManager::new()),
             watcher: Arc::new(FileWatcherManager::new()),
             catalog_refresh_lock: tokio::sync::Mutex::new(()),
+            editor_sessions: Default::default(),
         }
     }
 }
@@ -597,41 +628,41 @@ pub fn skill_package_folder(
 }
 
 #[tauri::command]
-pub fn editor_open(state: State<'_, AppBackendState>, skill_uuid: String) -> AppResult<EditorDraftDto> {
-    let _dataset = state.dataset_read()?;
-    svc_editor_open(&state.db, &skill_uuid)
+pub fn editor_open(state: State<'_, AppBackendState>, skill_uuid: String, context: Option<EditorContext>) -> AppResult<EditorDraftDto> {
+    let _dataset=state.dataset_read()?;let _session=state.editor_session(&skill_uuid,context.as_ref(),true)?;
+    svc_editor_open(&state.db,&skill_uuid)
 }
-
 #[tauri::command]
-pub fn editor_save_draft(
-    state: State<'_, AppBackendState>,
-    skill_uuid: String,
-    draft_text: String,
-    dirty: Option<bool>,
-) -> AppResult<()> {
-    let _dataset = state.dataset_read()?;
-    svc_editor_save_draft(&state.db, &skill_uuid, &draft_text, dirty.unwrap_or(true))
+pub fn editor_save_draft(state: State<'_,AppBackendState>, skill_uuid:String,draft_text:String,dirty:Option<bool>,context:Option<EditorContext>) -> AppResult<EditorDraftDto> {
+    let _dataset=state.dataset_read()?;let _session=state.editor_session(&skill_uuid,context.as_ref(),false)?;
+    let expected=context.as_ref().map(|c|c.expected_draft.as_ref().ok_or_else(||AppError::revision_mismatch("Thiếu phiên bản nháp."))).transpose()?;
+    crate::services::library::editor_save_draft_checked(&state.db,&skill_uuid,&draft_text,dirty.unwrap_or(true),expected)
 }
-
 #[tauri::command]
-pub fn editor_discard_draft(state: State<'_, AppBackendState>, skill_uuid: String, workspace_uuid: Option<String>) -> AppResult<()> {
-    let _dataset = state.dataset_read()?;
-    if workspace_uuid.is_some() && state.db.get_meta("workspace_uuid")? != workspace_uuid { return Err(AppError::cancelled()); }
-    svc_editor_discard_draft(&state.db, &skill_uuid)
+pub fn editor_discard_draft(state: State<'_,AppBackendState>,skill_uuid:String,workspace_uuid:Option<String>,context:Option<EditorContext>) -> AppResult<()> {
+    let _dataset=state.dataset_read()?;let mut sessions=state.editor_session(&skill_uuid,context.as_ref(),false)?;
+    if workspace_uuid.is_some() && state.db.get_meta("workspace_uuid")?!=workspace_uuid {return Err(AppError::cancelled());}
+    let expected=context.as_ref().map(|c|c.expected_draft.as_ref().ok_or_else(||AppError::revision_mismatch("Thiếu phiên bản nháp."))).transpose()?;
+    crate::services::library::editor_discard_draft_checked(&state.db,&skill_uuid,expected)?;
+    sessions.remove(&skill_uuid);Ok(())
 }
-
 #[tauri::command]
-pub fn editor_commit(
-    app: AppHandle,
-    state: State<'_, AppBackendState>,
-    skill_uuid: String,
-    draft_text: String,
-    base_hash: String,
-    keep_separate: bool,
-) -> AppResult<EditorCommitResult> {
-    let _dataset = state.dataset_read()?;
-    let res = svc_editor_commit(&state.db, &skill_uuid, &draft_text, &base_hash, keep_separate)?;
-    if matches!(res, EditorCommitResult::Saved { .. }) { emit_library_changed(&app, &state.db); }
+pub fn editor_read_draft(state: State<'_,AppBackendState>,skill_uuid:String,context:EditorContext) -> AppResult<serde_json::Value> {
+    let _dataset=state.dataset_read()?;let session=state.editor_session(&skill_uuid,Some(&context),false)?;
+    let view=state.db.read_view()?;
+    let draft=crate::services::library::read_editor_draft(&view.conn.lock().unwrap(),&context.workspace_uuid,&skill_uuid)?;
+    let skill=match get_skill_by_uuid(&view,&skill_uuid) {Ok(s)=>Some(s),Err(e) if e.kind==crate::core::error::ErrorKind::NotFound=>None,Err(e)=>return Err(e)};
+    let receipt=session.get(&skill_uuid).and_then(|s|s.receipt.as_ref()).filter(|(id,_)|context.operation_id.as_ref()==Some(id)).map(|(_,r)|r);
+    Ok(serde_json::json!({"draft":draft,"skill":skill,"receipt":receipt}))
+}
+#[tauri::command]
+pub fn editor_commit(app:AppHandle,state:State<'_,AppBackendState>,skill_uuid:String,draft_text:String,base_hash:String,keep_separate:bool,context:Option<EditorContext>) -> AppResult<EditorCommitResult> {
+    let _dataset=state.dataset_read()?;let mut session=state.editor_session(&skill_uuid,context.as_ref(),false)?;
+    let expected=context.as_ref().map(|c|c.expected_draft.as_ref().ok_or_else(||AppError::revision_mismatch("Thiếu phiên bản nháp."))).transpose()?;
+    if let Some(lease)=session.get_mut(&skill_uuid) {lease.receipt=None;}
+    let res=crate::services::library::editor_commit_checked(&state.db,&skill_uuid,&draft_text,&base_hash,keep_separate,expected)?;
+    if let Some((lease,id))=session.get_mut(&skill_uuid).zip(context.as_ref().and_then(|c|c.operation_id.as_ref())) {lease.receipt=Some((id.clone(),res.clone()));}
+    if matches!(res,EditorCommitResult::Saved{..}) {emit_library_changed(&app,&state.db);}
     Ok(res)
 }
 
@@ -1398,4 +1429,25 @@ pub async fn github_disconnect(app: AppHandle) -> AppResult<crate::services::git
 #[tauri::command]
 pub fn github_cancel_connect(intent_id: Option<String>, expected_generation: Option<u64>) -> AppResult<()> {
     crate::services::github_auth::cancel_with_intent(intent_id, expected_generation)
+}
+
+#[cfg(test)]
+mod editor_owner_tests {
+    use super::*;
+    #[test]
+    fn f01_native_editor_owner_rejects_old_session_wrong_root_and_workspace() {
+        let dir=tempfile::tempdir().unwrap();let db=Database::open(&dir.path().join("library")).unwrap();
+        let context=EditorContext{workspace_uuid:db.get_meta("workspace_uuid").unwrap().unwrap(),storage_root:db.root_path().to_string_lossy().into(),session_id:uuid::Uuid::new_v4().to_string(),expected_draft:None,operation_id:None};
+        let state=AppBackendState::new(db);
+        assert!(state.editor_session("skill",Some(&context),false).is_err());
+        drop(state.editor_session("skill",Some(&context),true).unwrap());
+        drop(state.editor_session("skill",Some(&context),false).unwrap());
+        let next=EditorContext{session_id:uuid::Uuid::new_v4().to_string(),..context.clone()};
+        drop(state.editor_session("skill",Some(&next),true).unwrap());
+        assert!(state.editor_session("skill",Some(&context),false).is_err());
+        for bad in [EditorContext{storage_root:"/different-root".into(),..next.clone()},EditorContext{workspace_uuid:"different-workspace".into(),..next.clone()}] {
+            assert!(state.editor_session("skill",Some(&bad),false).is_err());
+        }
+        let _moving=state.ops.dataset_lock.try_write().unwrap();assert!(state.dataset_read().is_err());
+    }
 }

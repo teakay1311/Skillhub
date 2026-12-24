@@ -333,6 +333,28 @@ it('F2 an old provider cannot apply a pending readback or clear errors after unm
   pending.resolve(auth('reconnect', 2)); await read; await h.flush(); expect(h.app.getRawState()).toBe(saved); expect(saved.githubConnection?.generation).toBe(1); expect(h.network).not.toHaveBeenCalled();
 });
 
+it.each(['resolve', 'reject'] as const)('F01 ignores a detail %s after provider cleanup', async outcome => {
+  const h = await setup(undefined, false);
+  const state = h.app.getRawState();
+  const p = { ...createDetailFixture(), contentLoaded: false };
+  state.mp.catalog = [p];
+  const pending = deferred<import('../src/services/tauri/tauriBackend').CatalogEntryDto>();
+  vi.spyOn(tauriBackend, 'marketplaceEntryDetail').mockReturnValue(pending.promise);
+  h.app.mpOpen(p); const saving = h.app.mpDownload(p); h.stop(); const before = JSON.stringify(state);
+  if (outcome === 'reject') pending.reject({ code: 'GITHUB_OFFLINE', message: 'Late detail' });
+  else pending.resolve({ entry_id: p.entryId!, key: p.key, name: p.n, description: p.d,
+    repo: p.repo, category: p.g, path: p.path, commit_sha: p.commitSha!, rev: p.rev, date: p.date,
+    license: p.license, requirements: p.req, risk: 'none', files: ['SKILL.md'], skill_md: 'Late body', status: 'Chưa tải' });
+  await saving; for (let i = 0; i < 20; i++) await Promise.resolve();
+  expect(JSON.stringify(state)).toBe(before); expect(p.contentLoaded).toBe(false);
+});
+
+function createDetailFixture() {
+  return { key: 'qa/catalog:skills/a', entryId: 'saved-a', repo: 'qa/catalog', path: 'skills/a',
+    commitSha: 'a'.repeat(40), n: 'QA detail', d: 'QA', g: 'Coding', date: '', license: 'MIT',
+    req: '', rev: 'aaaaaaa', md: '', files: [] as string[], risk: 'none' as const };
+}
+
 it('F2 a successful status read preserves a real action error', async () => {
   const h = await setup(undefined, false); vi.spyOn(tauriBackend, 'githubDisconnect').mockRejectedValue(new Error('Cannot delete QA credential'));
   await h.app.runGitHubAction('disconnect'); await h.flush(); expect(h.app.githubActivity.message).toBe('Cannot delete QA credential');

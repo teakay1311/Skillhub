@@ -1,7 +1,8 @@
+import { editorSession } from '../../services/tauri/editorSession';
 import {canInstallAgent} from '../../services/agentCapabilities';
 import React, { useRef } from 'react';
 import type { ModalType } from '../../types/models';
-import { groupUuidForName } from '../../services/tauri/stateBridge';
+import { groupUuidForName, selectedAgentUuids } from '../../services/tauri/stateBridge';
 import { useApp } from '../../state/AppContext';
 import { clone, cloudPath, norm } from '../../services/validation';
 import { getRecords, getSkill, isEditorDiscardLocked, syncInstallStatus } from '../../services/mock/libraryService';
@@ -715,21 +716,24 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
         const importChoice = d.choice ?? (isEditorConflict ? 2 : 0);
         if (isEditorConflict) {
           if (importChoice === 2 && d.editorSkillUuid) {
-            void runBackend(
-              () =>
-                tauriBackend.editorCommit({
-                  skillUuid: String(d.editorSkillUuid),
-                  draftText: String(d.editorDraftText || ''),
-                  baseHash: String(d.editorBaseHash || ''),
-                  keepSeparate: true,
-                }),
+            void runBackend(async () => {
+              const current=getRawState();
+              const session=editorSession(current,getRawState,String(d.editorSkillUuid));
+              const text=current.editor?.text ?? String(d.editorDraftText || '');
+              const result=await session.save(text,true);
+              // The new Skill is durable even if the following readback fails.
+              update(st=>{if(result.outcome==='saved' && st.library===session.context.storage_root
+                && st.backendMeta?.workspaceUuid===session.context.workspace_uuid
+                && st.editor?.sessionId===session.context.session_id)st.editor=null;});
+              return result;
+            },
               {
                 closeModal: true,
                 toast: 'Đã lưu thành Skill mới độc lập từ bản nháp.',
                 onSuccess: (result) => {
                   update((st) => {
                     const id = result.skill && st.backendMeta?.idBySkillUuid[result.skill.skill_uuid];
-                    if (id !== undefined) {
+                    if (id !== undefined && !st.editor) {
                       st.detail = id;
                       st.editor = null;
                     }
@@ -1173,10 +1177,12 @@ export function useCoreModalContent(m: ModalType): ModalContentResult | null {
             const skillUuids = ids
               .map((id) => meta?.skillUuidById[id])
               .filter((u): u is string => Boolean(u));
-            const targetSpecs = targets
-              .map((name) => meta?.agentUuidByName[name])
-              .filter((u): u is string => Boolean(u))
-              .map((agent_uuid) => ({
+            const agentUuids = selectedAgentUuids(s, targets);
+            if (!agentUuids?.length) {
+              update(st => { st.draft.err = 'AI Agent không còn khả dụng. Vui lòng chọn lại.'; });
+              return;
+            }
+            const targetSpecs = agentUuids.map((agent_uuid) => ({
                 agent_uuid,
                 scope: (d.scope || 'Global') as 'Global' | 'Project',
                 project_path: d.scope === 'Project' ? String(d.project || '').trim() : null,

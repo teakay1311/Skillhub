@@ -192,7 +192,8 @@ function publicCatalogSnapshot(auth=status(),root='/qa/auth-library'){
  snapshot.catalog_entries=[{entry_id:'qa-entry',key:'qa/catalog:skill',name:'Cached QA Skill',description:'public',repo:'qa/catalog',category:'QA',path:'skill',commit_sha:'a'.repeat(40),rev:'main',date:'qa',license:'MIT',requirements:'',risk:'none',files:['SKILL.md'],skill_md:'QA body',status:'available'}];
  return snapshot;
 }
-function mockSnapshot(snapshot:AppBootstrapDto){return vi.spyOn(tauriBackend,'appReadState').mockImplementation(async(_sections,id)=>({request_id:id,dataset_generation:1,workspace_uuid:snapshot.workspace_uuid,storage_root:snapshot.storage_root,data:snapshot}));}
+// Vitest 4 reuses an existing spy; each snapshot phase measures only its own reads.
+function mockSnapshot(snapshot:AppBootstrapDto){return vi.spyOn(tauriBackend,'appReadState').mockReset().mockImplementation(async(_sections,id)=>({request_id:id,dataset_generation:1,workspace_uuid:snapshot.workspace_uuid,storage_root:snapshot.storage_root,data:snapshot}));}
 
 it('R2 bootstrap with failed status keeps public data, unknown auth and no self retry or error modal',async()=>{
  const app=setup(),read=vi.spyOn(tauriBackend,'githubConnectionStatus').mockRejectedValue(new Error('status unavailable'));

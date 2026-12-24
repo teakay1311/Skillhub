@@ -18,6 +18,7 @@ import {
   scanTracked,
 } from '../../services/mock/scanService';
 import { tauriBackend } from '../../services/tauri/tauriBackend';
+import { selectedAgentUuids } from '../../services/tauri/stateBridge';
 import { Icon } from '../icons/Icon';
 import {
   Button,
@@ -662,7 +663,7 @@ export function useScanModalContent(m: ModalType): ModalContentResult | null {
                 return;
               }
               if (s.productionMode) {
-                const agUuid = selectedAgent?.uuid || s.backendMeta?.agentUuidByName[agentName];
+                const agUuid = selectedAgentUuids(s, [agentName])?.[0];
                 if (!agUuid) { update((st) => { st.draft.err = 'AI Agent không còn khả dụng. Vui lòng chọn lại.'; }); return; }
                 void runBackend(
                   () =>

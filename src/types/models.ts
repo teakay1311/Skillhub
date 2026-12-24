@@ -126,6 +126,9 @@ export interface MarketplaceSkill {
 }
 
 export interface MarketplaceState {
+  detailLoad?: { owner: string; token: number } & (
+    { status: 'loading' } | { status: 'error'; message: string }
+  );
   networkError?: { code: string; message: string; retryAt?: number };
   discoveryActive?:boolean; discovery?:MarketplaceSkill[]; discoveryQuery?:string;
   discoverySessionId?:string; discoveryPage?:number; discoveryPaused?:boolean; discoveryHasNext?:boolean; discoveryMessage?:string;
@@ -307,6 +310,9 @@ export interface ScanState {
 }
 
 export interface EditorState {
+  sessionId?: string;
+  savePending?: boolean;
+  saveUnknown?: boolean;
   baseHash?: string;
   skillUuid?: string;
   id: number;

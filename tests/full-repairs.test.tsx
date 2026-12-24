@@ -21,6 +21,69 @@ function provider() {
   state.backendMeta={workspaceUuid:'qa-repairs'} as NonNullable<typeof state.backendMeta>;
   return {actions,state};
 }
+
+it('RR-01 an invalid optional owner is rejected before progress, busy notification or task admission', async () => {
+  const { actions, state } = provider(); actions.openModal('result', { title: 'Keep this' });
+  state.toast = 'Current notification'; const draft = state.draft; const before = JSON.stringify(state);
+  const task = vi.fn(async () => 'value');
+  expect(await actions.runBackend(task, { refresh: false, progressTitle: 'Old progress', isCurrent: () => false })).toBeNull();
+  expect(task).not.toHaveBeenCalled(); expect(state.draft).toBe(draft); expect(JSON.stringify(state)).toBe(before);
+  expect(await actions.runBackend(task, { refresh: false, isCurrent: () => true })).toBe('value');
+});
+
+it.each(['resolve', 'reject'] as const)('RR-01 late %s after owner loss only closes its own progress and publishes no callbacks or toast', async outcome => {
+  const { actions, state } = provider(); const pending = deferred<string>(); let current = true;
+  const onSuccess = vi.fn(), onError = vi.fn();
+  const running = actions.runBackend(() => pending.promise, { refresh: false, progressTitle: 'Old progress', toast: 'Old success', onSuccess, onError, isCurrent: () => current });
+  expect(state.modal).toBe('progress'); current = false; state.toast = 'Current notification';
+  if (outcome === 'resolve') pending.resolve('native accepted'); else pending.reject({ message: 'Old failure' });
+  expect(await running).toBeNull(); expect(state.modal).toBeNull(); expect(state.toast).toBe('Current notification');
+  expect(onSuccess).not.toHaveBeenCalled(); expect(onError).not.toHaveBeenCalled();
+});
+
+it('RR-01 late success preserves a replacement dialog even with the same progress title', async () => {
+  const { actions, state } = provider(); const pending = deferred<string>(); let current = true;
+  const running = actions.runBackend(() => pending.promise, { refresh: false, progressTitle: 'Same title', toast: 'Old success', isCurrent: () => current });
+  actions.openModal('result', { title: 'Same title' }); const draft = state.draft; current = false;
+  pending.resolve('native accepted'); expect(await running).toBeNull();
+  expect(state.modal).toBe('result'); expect(state.draft).toBe(draft); expect(state.toast).not.toBe('Old success');
+});
+
+it('RR-01 a stale result cannot start success refresh, and checks ownership after an already-started readback', async () => {
+  const { actions, state } = provider(); state.productionMode = true;
+  let current = true; const completion = deferred<string>();
+  const readback = deferred<Awaited<ReturnType<typeof tauriBackend.appReadState>>>();
+  const read = vi.spyOn(tauriBackend, 'appReadState').mockReturnValue(readback.promise);
+  const success = vi.fn();
+  const first = actions.runBackend(() => completion.promise, { isCurrent: () => current, onSuccess: success, toast: 'Old success', progressTitle: 'Old progress' });
+  current = false; completion.resolve('native accepted'); await Promise.resolve();
+  expect(read).not.toHaveBeenCalled(); await first; expect(success).not.toHaveBeenCalled(); expect(state.modal).toBeNull();
+  current = true;
+  const second = actions.runBackend(async () => 'native accepted', { isCurrent: () => current, onSuccess: success, toast: 'Old success', progressTitle: 'Old progress' });
+  await vi.waitFor(() => expect(read).toHaveBeenCalledOnce()); current = false;
+  actions.openModal('result', { title: 'Current dialog' }); const draft = state.draft;
+  readback.resolve({ workspace_uuid: 'qa-repairs', storage_root: '/qa/library', dataset_generation: 0, request_id: read.mock.calls[0][1], data: dto() });
+  expect(await second).toBeNull(); expect(success).not.toHaveBeenCalled();
+  expect(actions.getRawState().modal).toBe('result'); expect(actions.getRawState().draft).toBe(draft);
+  expect(actions.getRawState().toast).not.toBe('Old success');
+});
+
+it.each([false, true])('RR-01 caller compatibility retains success callbacks, modal close, toast and return (predicate=%s)', async guarded => {
+  const { actions, state } = provider(); const onSuccess = vi.fn();
+  const value = await actions.runBackend(async () => 'acknowledged', { refresh: false, progressTitle: 'Valid progress', closeModal: true, toast: 'Saved', onSuccess, ...(guarded ? { isCurrent: () => true } : {}) });
+  expect(value).toBe('acknowledged'); expect(onSuccess).toHaveBeenCalledExactlyOnceWith('acknowledged');
+  expect(state.modal).toBeNull(); expect(state.toast).toBe('Saved');
+});
+
+it.each([false, true])('RR-01 caller compatibility preserves real error callbacks (predicate=%s)', async guarded => {
+  const { actions, state } = provider(); const errors: unknown[] = [];
+  const value = await actions.runBackend(async () => { throw { code: 'VALIDATION_FAILED', title: 'Invalid', message: 'Correct this field' }; }, {
+    refresh: false, progressTitle: 'Valid progress', ...(guarded ? { isCurrent: () => true } : {}),
+    onError: info => { errors.push(info); actions.openModal('error', info); },
+  });
+  expect(value).toBeNull(); expect(errors).toEqual([{ code: 'VALIDATION_FAILED', title: 'Invalid', message: 'Correct this field' }]);
+  expect(state.modal).toBe('error'); expect(state.draft.message).toBe('Correct this field');
+});
 function findButton(node:React.ReactNode,label:string):React.ReactElement<{onClick:()=>void}>|undefined {
   for(const child of React.Children.toArray(node)) {
     if(!React.isValidElement<{label?:string;children?:React.ReactNode;onClick:()=>void}>(child))continue;
@@ -58,19 +121,21 @@ it('LOW08 NOASSERTION preserves the update review gate in the UI',()=>{
 it('AG10 failed discard retains editor and recovery ownership; retry advances only once',async()=>{
   const {actions,state}=provider();state.productionMode=true;
   state.editor={id:state.items[0].id,skillUuid:'skill-qa',mode:'edit',text:'unsaved'};
+  vi.spyOn(tauriBackend,'editorOpen').mockResolvedValue({skill_uuid:'skill-qa',base_hash:'base',base_revision:1,draft_text:'unsaved',dirty:true,updated_at:'qa'});
   const editor=state.editor;const next=vi.fn();actions.guard(next);
   const pending=deferred<void>();const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
-  actions.confirmDiscard();actions.confirmDiscard();expect(discard).toHaveBeenCalledTimes(1);
+  actions.confirmDiscard();actions.confirmDiscard();await vi.waitFor(()=>expect(discard).toHaveBeenCalledTimes(1));
   pending.reject({kind:'conflict',code:'LIBRARY_BUSY',title:'Busy',message:'busy'});await vi.waitFor(()=>expect(state.toast).toBe('busy'));
   expect(state.editor).toBe(editor);expect(state.modal).toBe('discard');expect(next).not.toHaveBeenCalled();
   actions.confirmDiscard();await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(1));
-  expect(state.editor).toBeNull();expect(discard).toHaveBeenCalledWith('skill-qa','qa-repairs');
+  expect(state.editor).toBeNull();expect(discard).toHaveBeenCalledWith('skill-qa','qa-repairs',expect.objectContaining({workspace_uuid:'qa-repairs',storage_root:'/qa/library',session_id:expect.any(String)}));
 });
 
 it('AG09/10 a readback replacing AppState preserves the same discard owner, not a newer editor',async()=>{
   const {actions,state}=provider();state.productionMode=true;
   state.editor={id:state.items[0].id,skillUuid:'old',mode:'edit',text:'dirty'};
   const next=vi.fn();actions.guard(next);
+  vi.spyOn(tauriBackend,'editorOpen').mockResolvedValue({skill_uuid:'old',base_hash:'base',base_revision:1,draft_text:'dirty',dirty:true,updated_at:'qa'});
   const replacement={...state,editor:{...state.editor}};actions.replaceState(replacement,false);
   const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockResolvedValue(undefined);
   actions.confirmDiscard();await vi.waitFor(()=>expect(next).toHaveBeenCalledTimes(1));expect(replacement.editor).toBeNull();

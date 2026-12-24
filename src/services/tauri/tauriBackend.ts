@@ -447,8 +447,15 @@ export function extractErrorMessage(err: unknown): { title: string; message: str
   return { title: 'Không thể thực hiện', message: String(err) };
 }
 
-const draftWrites = new Map<string, Promise<void>>();
-// Only discard uses this distinction: an arbitrary IPC rejection cannot prove DELETE stopped.
+export interface EditorContext {
+  workspace_uuid: string;
+  storage_root: string;
+  session_id: string;
+  expected_draft?: EditorDraftDto;
+  operation_id?: string;
+}
+const draftWrites = new Map<string, Promise<unknown>>();
+// An arbitrary IPC rejection cannot prove that the native write stopped.
 export function isNativeDiscardError(error: unknown): error is BackendErrorPayload {
   if (!error || typeof error !== 'object' || error instanceof Error) return false;
   const value = error as Partial<BackendErrorPayload>;
@@ -456,7 +463,7 @@ export function isNativeDiscardError(error: unknown): error is BackendErrorPaylo
     && typeof value.code === 'string' && value.code.length > 0
     && typeof value.title === 'string' && typeof value.message === 'string';
 }
-function writeDraft(id: string, fn: () => Promise<void>) {
+export function writeDraft<T>(id: string, fn: () => Promise<T>): Promise<T> {
   const next = (draftWrites.get(id) ?? Promise.resolve()).then(fn, fn);
   draftWrites.set(id, next);
   return next.finally(() => {
@@ -506,16 +513,24 @@ export const tauriBackend = {
     invoke<FilePreviewDto>('skill_read_file_preview', { skillUuid, relPath }),
   skillPackageFolder: (skillUuid: string) =>
     invoke<string>('skill_package_folder', { skillUuid }),
-  editorOpen: (skillUuid: string) => invoke<EditorDraftDto>('editor_open', { skillUuid }),
-  editorSaveDraft: (skillUuid: string, draftText: string, dirty = true) =>
-    writeDraft(skillUuid, () => invoke<void>('editor_save_draft', { skillUuid, draftText, dirty })),
-  editorDiscardDraft: (skillUuid: string, workspaceUuid?: string) =>
-    writeDraft(skillUuid, () => invoke<void>('editor_discard_draft', { skillUuid, workspaceUuid })),
+  editorOpen: (skillUuid: string, context?: EditorContext) =>
+    invoke<EditorDraftDto>('editor_open', { skillUuid, ...(context ? {context} : {}) }),
+  editorSaveDraft: (skillUuid: string, draftText: string, dirty = true, context?: EditorContext) => {
+    const task=()=>invoke<EditorDraftDto>('editor_save_draft', { skillUuid, draftText, dirty, ...(context ? {context} : {}) });
+    return context ? task() : writeDraft(skillUuid,task);
+  },
+  editorDiscardDraft: (skillUuid: string, workspaceUuid?: string, context?: EditorContext) => {
+    const task=()=>invoke<void>('editor_discard_draft', { skillUuid, workspaceUuid, ...(context ? {context} : {}) });
+    return context ? task() : writeDraft(skillUuid,task);
+  },
+  editorReadDraft: (skillUuid: string, context: EditorContext) =>
+    invoke<{draft:EditorDraftDto|null;skill:SkillDto|null;receipt:EditorCommitResultDto|null}>('editor_read_draft',{skillUuid,context}),
   editorCommit: (args: {
     skillUuid: string;
     draftText: string;
     baseHash: string;
     keepSeparate: boolean;
+    context?: EditorContext;
   }) => invoke<EditorCommitResultDto>('editor_commit', args),
 
   // 3. Import / Export

@@ -2,12 +2,16 @@ import React from 'react';
 import type { MarketplaceSection, MarketplaceSkill } from '../../types/models';
 import { useApp } from '../../state/AppContext';
 import { mpStatus } from '../../services/mock/marketplaceService';
+import { marketplaceDetailLoad } from '../../services/tauri/stateBridge';
 import { Button, IconButton, Muted, Spacer } from '../common/FormControls';
 
 export const MarketplaceDetailPane: React.FC<{ skill: MarketplaceSkill }> = ({ skill: p }) => {
   const { state: s, update, openModal, mpClose, mpAction } = useApp();
   const m = s.mp;
   const status = mpStatus(s, p);
+  const loaded = p.contentLoaded !== false;
+  const load = marketplaceDetailLoad(s, p);
+  const loading = !loaded && load?.status === 'loading';
 
   const setSection = (sec: MarketplaceSection) =>
     update((st) => {
@@ -67,6 +71,8 @@ export const MarketplaceDetailPane: React.FC<{ skill: MarketplaceSkill }> = ({ s
         <h2>{p.n}</h2>
         <Muted>{p.repo}</Muted>
         {s.productionMode && p.statusNote ? <Muted>{p.statusNote}</Muted> : null}
+        {!loaded && load?.status === 'error' ? <div role="alert">{load.message}</div> : null}
+        {!loaded && !load ? <Muted>Chưa nạp nội dung. Đóng và mở lại chi tiết để tải.</Muted> : null}
 
         <div className="mp-tabs">
           {(
@@ -104,11 +110,11 @@ export const MarketplaceDetailPane: React.FC<{ skill: MarketplaceSkill }> = ({ s
             />
           </>
         ) : m.section === 'content' ? (
-          <pre className="markdown mp-code">{p.contentLoaded === false ? 'Đang nạp nội dung…' : p.md}</pre>
+          loaded || loading ? <pre className="markdown mp-code">{loading ? 'Đang nạp nội dung…' : p.md}</pre> : null
         ) : (
           <>
-            {p.contentLoaded===false?<Muted>Đang nạp danh sách tệp…</Muted>:null}
-            {p.files.map((f) => (
+            {loading ? <Muted>Đang nạp danh sách tệp…</Muted> : null}
+            {loaded && p.files.map((f) => (
               <Button
                 key={f}
                 label={f}
@@ -121,7 +127,7 @@ export const MarketplaceDetailPane: React.FC<{ skill: MarketplaceSkill }> = ({ s
                 }
               />
             ))}
-            {m.file ? (
+            {loaded && m.file ? (
               <pre className="markdown mp-code">
                 {m.file === 'SKILL.md'
                   ? p.md

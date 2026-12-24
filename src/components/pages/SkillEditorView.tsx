@@ -1,7 +1,7 @@
 import React, { useRef } from 'react';
 import { useApp } from '../../state/AppContext';
 import { getRecords, getSkill, isEditorDiscardLocked, syncInstallStatus } from '../../services/mock/libraryService';
-import { tauriBackend } from '../../services/tauri/tauriBackend';
+import { editorSession } from '../../services/tauri/editorSession';
 import { validateMD } from '../../services/validation';
 import { Button, IconButton, Spacer } from '../common/FormControls';
 
@@ -23,10 +23,22 @@ export const SkillEditorView: React.FC = () => {
     if (isEditorDiscardLocked(getRawState())) return;
     if (e.mode === 'view') {
       if (s.productionMode && v.uuid) {
-        void runBackend(() => tauriBackend.editorOpen(v.uuid!), {
+        const ownerRoot=s.library, ownerWorkspace=s.backendMeta?.workspaceUuid;
+        void runBackend(async () => {
+          const current=getRawState();
+          if(current.library!==ownerRoot || current.backendMeta?.workspaceUuid!==ownerWorkspace
+              || current.editor!==e || current.editor.mode!=='view')return null;
+          // A rejected duplicate must not invalidate the open already admitted by the runner.
+          current.editor.sessionId=undefined;
+          const session=editorSession(current,getRawState,v.uuid);
+          try {return {session,draft:await session.open()};}
+          catch(error){if(!session.current())return null;throw error;}
+        }, {
           refresh: false,
-          onSuccess: draft => update(st => {
-            if (st.editor?.id === e.id && st.editor.mode === 'view') {
+          onSuccess: result => update(st => {
+            if (!result)return;
+            const {session,draft}=result;
+            if (session.current() && st.editor?.mode === 'view') {
               Object.assign(st.editor, { mode: 'edit', text: draft.draft_text, baseHash: draft.base_hash, skillUuid: draft.skill_uuid });
             }
           }),
@@ -46,39 +58,27 @@ export const SkillEditorView: React.FC = () => {
     if (s.productionMode && v.uuid) {
       const baseHash = e.baseHash;
       if (!baseHash) return notify('Không xác minh được bản gốc. Vui lòng mở lại trình soạn thảo.');
+      if(e.savePending)return;
       clearPending();
-      void runBackend(
-        async () => {
-          await tauriBackend.editorSaveDraft(v.uuid!, e.text, true);
-          return tauriBackend.editorCommit({
-            skillUuid: v.uuid!,
-            draftText: e.text,
-            baseHash,
-            keepSeparate: false,
-          }); },
-        {
-          onSuccess: (res) => {
-            if (res.outcome === 'conflict') {
-              // §22.1: Reuse import-conflict modal with caller='editor' (Replace disabled, Keep Separate saves new UUID)
-              openModal('import', {
-                stage: 'conflict',
-                caller: 'editor',
-                choice: 2,
-                editorSkillUuid: v.uuid,
-                editorBaseHash: res.base_hash || baseHash,
-                editorDraftText: e.text,
-                editorSkillName: v.n,
-                editorReason: res.reason,
-              });
-              return;
-            }
-            update((st) => {
-              if (st.editor) st.editor.mode = 'view';
-            });
-            notify(res.outcome === 'unchanged' ? 'Nội dung chưa có thay đổi.' : 'Đã lưu SKILL.md vào kho cục bộ.');
-          },
+      const session=editorSession(getRawState(),getRawState,v.uuid);
+      const text=e.text;
+      void runBackend(async () => {
+        const saved=session.save(text);
+        update(()=>{});
+        return saved;
+      }, {
+        onSuccess: res => {
+          if(!session.current())return;
+          if(res.outcome==='conflict') {
+            const current=getRawState().editor!;
+            openModal('import', {stage:'conflict',caller:'editor',choice:2,editorSkillUuid:v.uuid,
+              editorBaseHash:res.base_hash || baseHash,editorDraftText:current.text,editorSkillName:v.n,editorReason:res.reason});
+            return;
+          }
+          notify(getRawState().editor?.mode==='edit' ? 'Đã lưu phiên bản đã gửi; nội dung mới vẫn là bản nháp.'
+            : res.outcome==='unchanged' ? 'Nội dung chưa có thay đổi.' : 'Đã lưu SKILL.md vào kho cục bộ.');
         },
-      );
+      });
       return;
     }
     update((st) => {
@@ -113,7 +113,7 @@ export const SkillEditorView: React.FC = () => {
         <Spacer />
         <Button
           label={e.mode === 'edit' ? 'Lưu' : 'Chỉnh sửa'}
-          disabled={isEditorDiscardLocked(s)}
+          disabled={isEditorDiscardLocked(s) || Boolean(e.savePending)}
           className="primary"
           onClick={handleToggleOrSave}
         />
@@ -134,20 +134,15 @@ export const SkillEditorView: React.FC = () => {
               if (st.editor) st.editor.text = nextText;
             });
             if (s.productionMode && v.uuid) {
-              if (draftTimerRef.current !== null) window.clearTimeout(draftTimerRef.current);
-              const uid = v.uuid;
-              const workspace = s.backendMeta?.workspaceUuid, root = s.library;
-              if (nextText === v.md && 'packageHash' in v && e.baseHash === v.packageHash) {
-                void tauriBackend
-                  .editorSaveDraft(uid, nextText, false)
-                  .catch(() => notify('Không thể cập nhật bản nháp.'));
-                return;
-              }
-              draftTimerRef.current = window.setTimeout(() => {
-                const latest = getRawState();
-                if (latest.library !== root || latest.backendMeta?.workspaceUuid !== workspace || latest.editor?.id !== e.id || latest.editor?.skillUuid !== e.skillUuid || latest.editor?.text !== nextText) return;
-                void tauriBackend.editorSaveDraft(uid, nextText, true).catch(() => {});
-              }, 400);
+              clearPending();
+              const session=editorSession(getRawState(),getRawState,v.uuid);
+              const generation=session.generation;
+              draftTimerRef.current=window.setTimeout(()=>{
+                if(generation!==session.generation || !session.current() || getRawState().editor?.text!==nextText)return;
+                void session.autosave(nextText).catch(()=>{
+                  if(session.current())notify('Chưa xác nhận ghi bản nháp. Nội dung đang được giữ; hãy thử lưu để kiểm tra lại.');
+                });
+              },400);
             }
           }}
         />
