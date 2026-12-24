@@ -393,7 +393,7 @@ pub struct SyncConflictItemDto {
     pub total_conflicts: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct EditorDraftDto {
     pub skill_uuid: String,
     pub base_hash: String,

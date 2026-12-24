@@ -10,7 +10,9 @@ import { useMarketplaceModalContent } from '../src/components/modals/Marketplace
 import { MarketplaceDetailPane } from '../src/components/pages/MarketplaceDetailPane';
 import type { AppState, MarketplaceSkill } from '../src/types/models';
 
-afterEach(() => vi.restoreAllMocks());
+const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: ipc.invoke }));
+afterEach(() => { vi.restoreAllMocks(); ipc.invoke.mockReset(); vi.unstubAllGlobals(); });
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -227,4 +229,25 @@ describe('Marketplace pinned detail response ownership', () => {
     expect(current.inst).toEqual([]);
     expect(read).toHaveBeenCalledTimes(outcome === 'saved' ? 1 : 0);
   });
+});
+
+it.each(['unchanged','local-save','readback'] as const)('real translator preserves original update CAS across detail: %s',async change=>{
+ vi.stubGlobal('window',{setTimeout:()=>0,clearTimeout:()=>{}});
+ let app!:AppActions;function Capture(){app=useApp();return null;}renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);
+ const s=app.getRawState();s.productionMode=true;s.library='/qa/ipc-library';s.page='marketplace';s.backendMeta={...s.backendMeta,workspaceUuid:'ipc-workspace'} as AppState['backendMeta'];
+ const p={...s.mp.catalog[0],key:'qa/ipc:skills/a',entryId:'catalog:a',repo:'qa/ipc',path:'skills/a',n:'A',commitSha:'a'.repeat(40),rev:'aaaaaaa',md:'',files:[],contentLoaded:false,license:'MIT',req:'',risk:'none',backendStatus:'Có cập nhật',localSkillUuid:'ipc-local-a'} as MarketplaceSkill;
+ s.mp.catalog=[p];s.mp.discoveryActive=false;s.items[0].uuid='ipc-local-a';s.items[0].packageHash='1'.repeat(64);
+ let resolve!:(v:unknown)=>void;const pending=new Promise(r=>{resolve=r;});const dispatches:unknown[]=[];
+ ipc.invoke.mockImplementation((name:string,args:unknown)=>{
+  if(name==='marketplace_entry_detail')return pending;
+  if(name==='marketplace_update_skill'){dispatches.push({name,args});return Promise.reject({code:'QA_INTERCEPT',message:'Native write not executed'});}
+  return Promise.reject(new Error('Unexpected bridge command '+name));
+ });
+ app.mpAction(p);expect(s.modal).toBe('mpUpdate');const run=app.mpDownload(p,true);
+ if(change==='local-save')app.update(st=>{st.items[0].packageHash='2'.repeat(64);});
+ if(change==='readback')app.replaceState({...s,items:s.items.map((x,i)=>i?x:{...x,packageHash:'2'.repeat(64)})},false);
+ resolve({entry_id:p.entryId,key:p.key,name:p.n,description:p.d,repo:p.repo,category:p.g,path:p.path,commit_sha:p.commitSha,rev:p.rev,date:p.date,license:'MIT',requirements:'',risk:'none',files:['SKILL.md'],skill_md:'---\nname: a\ndescription: valid QA\n---\nBody',status:'Có cập nhật',local_skill_uuid:'ipc-local-a'});
+ await run;await setImmediate();
+ console.log('REAL_TRANSLATOR_EVIDENCE',JSON.stringify({change,dispatches}));
+ expect(dispatches).toEqual([{name:'marketplace_update_skill',args:{skillUuid:'ipc-local-a',expectedCommit:'a'.repeat(40),expectedHash:'1'.repeat(64),acceptReviewRisk:false}}]);
 });

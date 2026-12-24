@@ -1,0 +1,269 @@
+{
+  "acceptance-checklist.json": {
+    "F01": {
+      "red": {
+        "initial_failed": 10,
+        "initial_passed": 5,
+        "provider_cleanup_failed": 2,
+        "review_failed": 10
+      },
+      "green_frontend_total": 266,
+      "existing_cases_preserved": 240,
+      "visible_source_and_readback": true,
+      "download_snapshot_cases_passed": true,
+      "notifications_single_and_owned": true
+    },
+    "S01": {
+      "vitest": "4.1.12",
+      "Vite": "6.4.6",
+      "runtime_graph_unchanged": true,
+      "tinypool_absent": true,
+      "frozen_install": 0,
+      "all_npm_advisories": 0,
+      "production_npm_advisories": 0,
+      "harness_change": "mockSnapshot reset at phase boundary, existing assertions unchanged"
+    },
+    "remaining": [],
+    "native": "one session/two focused flows passed",
+    "rust": "313 passed, 4 ignored, 0 filtered",
+    "delivery": "applied 9 verified files to codex/f01-s01-approved, original edits preserved, current-checkout frontend/types/build/Worker passed"
+  },
+  "delivery-integrity.json": {
+    "branch": "codex/f01-s01-approved",
+    "head": "2618d5770348977a2fad2a74c0c333e173efad98",
+    "applied_files": [
+      "package.json",
+      "pnpm-lock.yaml",
+      "src/components/pages/MarketplaceDetailPane.tsx",
+      "src/services/tauri/stateBridge.ts",
+      "src/state/AppContext.tsx",
+      "src/types/models.ts",
+      "tests/github-followup.test.tsx",
+      "tests/github-marketplace-lifecycle.test.tsx",
+      "tests/marketplace-detail-lifecycle.test.tsx"
+    ],
+    "other_baseline_files_unchanged": 1253,
+    "all_five_existing_untracked_files_preserved": true,
+    "workspace_source_matches_verified_QA": true,
+    "final_checks": {
+      "frontend": {
+        "passed": 266,
+        "failed": 0,
+        "skipped": 0
+      },
+      "typecheck_exit": 0,
+      "production_build_exit": 0,
+      "worker": {
+        "passed": 5,
+        "failed": 0
+      }
+    },
+    "rust": {
+      "library_passed": 305,
+      "repair_passed": 8,
+      "failed": 0,
+      "ignored": 4,
+      "filtered": 0
+    },
+    "generated_tsbuildinfo_restored_to_baseline": true,
+    "delivered_bundle_identical_to_native_QA_bundle": true,
+    "default_command_recheck": {
+      "node": "22.23.1",
+      "frontend_passed": 266,
+      "failed": 0
+    }
+  },
+  "dependency-integrity.json": {
+    "runtime_snapshots_verified": [
+      "@tauri-apps/api@2.13.0",
+      "@tauri-apps/plugin-dialog@2.9.0",
+      "@tauri-apps/plugin-opener@2.7.3",
+      "react-dom@19.3.1(react@19.3.1)",
+      "react@19.3.1",
+      "scheduler@0.28.0"
+    ],
+    "runtime_versions_integrity_snapshots_identical": true,
+    "all_changed_snapshots_trace_to_vitest": true,
+    "tinypool_absent": true,
+    "vitest_exact": "4.1.12",
+    "vite_unchanged": "6.4.6",
+    "node_for_final_checks": "22.23.1",
+    "first_F01_baseline_node": "24.21.0 (pre-existing default PATH; final checks use installed Node 22)"
+  },
+  "native-integrity.json": {
+    "integrity": "ok",
+    "foreign_keys": [],
+    "changed_tables": [
+      "app_meta",
+      "agents",
+      "catalog_repos",
+      "catalog_entries"
+    ],
+    "protected_tables_unchanged": [
+      "packages",
+      "groups",
+      "skills",
+      "projects",
+      "scan_roots",
+      "scan_runs",
+      "observations",
+      "physical_installations",
+      "agent_consumers",
+      "sync_stores",
+      "sync_device_profiles",
+      "conflict_backups",
+      "local_backups",
+      "op_journal",
+      "logs"
+    ],
+    "agent_identity_root_capabilities_unchanged": true,
+    "agent_probe_changes": [
+      {
+        "uuid": "00000000-0000-4000-8000-00000000a001",
+        "probe_before": [
+          0,
+          null,
+          0
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-00000000a002",
+        "probe_before": [
+          0,
+          null,
+          0
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-00000000a003",
+        "probe_before": [
+          0,
+          null,
+          0
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-00000000a004",
+        "probe_before": [
+          0,
+          null,
+          0
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "00000000-0000-4000-8000-00000000a005",
+        "probe_before": [
+          0,
+          null,
+          0
+        ],
+        "probe_after": [
+          1,
+          "Hermes Agent v1.0.2 · stable",
+          1
+        ]
+      },
+      {
+        "uuid": "d83e0ec1-681c-484e-86e3-d4168badc775",
+        "probe_before": [
+          1,
+          null,
+          1
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "771c5756-1875-4c5d-b2d3-6cd3fd5c5ef0",
+        "probe_before": [
+          1,
+          null,
+          1
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "fc5e36af-f446-481c-a1b5-772534b962d1",
+        "probe_before": [
+          1,
+          null,
+          1
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "bfc79238-fc52-4641-bec6-8a0abc775b13",
+        "probe_before": [
+          1,
+          null,
+          1
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      },
+      {
+        "uuid": "276a9e30-79b2-48b0-aae2-f4eb20e6936f",
+        "probe_before": [
+          1,
+          null,
+          1
+        ],
+        "probe_after": [
+          0,
+          null,
+          1
+        ]
+      }
+    ],
+    "agent_proof": "Seed-derived probe columns (builtin 0/null/0; custom existing folders 1/null/1) restored ONLY in an in-memory row copy exactly reproduce before-table SHA256. AgentsPage mount calls agentsDiscover -> agents_list(db,true), SQL updates probe columns only. No DB restore.",
+    "physical_files_and_symlinks_unchanged": 819,
+    "library_active": 429,
+    "qa_agents_only": true,
+    "production_data_roots": {
+      "/Users/teakay/Library/Application Support/Skill Manager": false,
+      "/Users/teakay/Library/Application Support/com.skillhub.skillmanager": false
+    },
+    "native_smoke_sessions": 1,
+    "native_smoke_flows": 2,
+    "revision_setup": "controlled QA-only fixture",
+    "refresh": "real GitHub refresh reached 646 entries, partial rate limit retained saved data",
+    "native_closed": true,
+    "app_meta_limit": "Full-table hash changed with catalog/quota refresh; no per-key before snapshot exists, so no blanket claim that all app_meta keys are unchanged.",
+    "draft_limit": "Fresh native fixture, no editor opened, final draft count zero; table hash query excluded editor_drafts along with FTS matches, so no native before/after draft hash claim."
+  },
+  "private_evidence_root": "/Users/teakay/.codex/visualizations/2026/12/23/01a2a191-4692-7312-bbc2-ab67e8c61b65/f01-s01-repair"
+}

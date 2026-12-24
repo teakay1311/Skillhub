@@ -12,9 +12,39 @@ import type {
   ObservedSkill,
   SkillItem,
 } from '../../types/models';
-import { mpVisible } from '../mock/marketplaceService';
+import { mpGet, mpVisible } from '../mock/marketplaceService';
 import { createInitialAppState } from '../../data/fixtures';
 import type { AppBootstrapDto, CatalogEntryDto, SkillDto } from './tauriBackend';
+
+export function marketplaceDetailOwner(state: AppState, item: MarketplaceSkill): string {
+  const discovery = item.entryId?.startsWith('discovery:') === true;
+  return JSON.stringify([state.backendMeta?.workspaceUuid, state.library, state.githubConnection?.generation,
+    discovery ? 'discovery' : 'catalog', discovery ? state.mp.discoverySessionId : null, item.key, item.commitSha]);
+}
+
+export function marketplaceDetailLoad(state: AppState, item: MarketplaceSkill) {
+  const load = state.mp.detailLoad;
+  const current = mpGet(state, state.mp.selected);
+  if (!current || marketplaceDetailOwner(state, current) !== marketplaceDetailOwner(state, item)) return;
+  return load?.owner === marketplaceDetailOwner(state, item) ? load : undefined;
+}
+
+export function agentUuidForName(meta: BackendRuntimeMeta | undefined, name: string): string | undefined {
+  const ids = meta?.agentUuidByName;
+  const id = ids && Object.hasOwn(ids, name) ? ids[name] : undefined;
+  return typeof id === 'string' && id.length > 0 ? id : undefined;
+}
+
+// Resolve every selected name against the current Agent list; never silently widen a scan.
+export function selectedAgentUuids(state: AppState, names: string[]): string[] | undefined {
+  const ids: string[] = [];
+  for (const name of names) {
+    const id = agentUuidForName(state.backendMeta, name);
+    if (!id || !state.agents.some(a => a.n === name && a.uuid === id)) return undefined;
+    ids.push(id);
+  }
+  return ids;
+}
 
 // JSON cloning restores Object.prototype. Only a group's own entry is a valid lookup.
 export function groupUuidForName(meta: BackendRuntimeMeta | undefined, name: string): string | undefined {
@@ -130,7 +160,7 @@ export function bootstrapDtoToAppState(
   );
 
   if (dto.pending_draft?.dirty) alloc.getOrAssign(dto.pending_draft.skill_uuid);
-  const agentUuidByName: Record<string, string> = {};
+  const agentUuidByName: Record<string, string> = Object.create(null);
   const agents: AgentConfig[] = dto.agents.map((a) => {
     agentUuidByName[a.display_name] = a.agent_uuid;
     return {
@@ -261,7 +291,7 @@ export function bootstrapDtoToAppState(
   const activeDetail =
     prev?.detail && items.some((it) => it.id === prev.detail) ? prev.detail : null;
   const groupId = prev && groupUuidForName(prev.backendMeta, prev.group);
-  const agentId = prev?.agent && prev.backendMeta?.agentUuidByName[prev.agent];
+  const agentId = prev?.agent && agentUuidForName(prev.backendMeta, prev.agent);
   const activeGroup = groupId
     ? (dto.groups.find((g) => g.group_uuid === groupId)?.name ?? 'Tất cả')
     : prev && groups.includes(prev.group)
@@ -399,8 +429,23 @@ export function bootstrapDtoToAppState(
     next.modal = null;
     next.draft = {};
   }
-  if (next.mp.selected && !mpVisible(next).some((item) => item.key === next.mp.selected)) {
+  const selectedEntry = mpGet(next, next.mp.selected);
+  if (next.mp.selected && !mpVisible(next).some((item) => item.key === next.mp.selected) &&
+      !(next.mp.discoveryActive && selectedEntry && !selectedEntry.entryId?.startsWith('discovery:'))) {
     next.mp.selected = null;
+  }
+  const load = prev?.mp.detailLoad;
+  const oldItem = prev && mpGet(prev, prev.mp.selected);
+  const nextItem = mpGet(next, next.mp.selected);
+  next.mp.detailLoad = undefined;
+  if (load && prev && oldItem && nextItem && oldItem.key === nextItem.key && nextItem.contentLoaded === false &&
+      marketplaceDetailLoad(prev, oldItem) === load &&
+      marketplaceDetailOwner(next, { ...nextItem, commitSha: oldItem.commitSha }) === load.owner) {
+    // Readback replaces row objects; a new revision ends the old view without silently fetching again.
+    next.mp.detailLoad = oldItem.commitSha === nextItem.commitSha ? load : {
+      owner: marketplaceDetailOwner(next, nextItem), token: load.token, status: 'error',
+      message: 'Phiên bản danh mục đã thay đổi. Đóng và mở lại chi tiết để tải phiên bản hiện tại.',
+    };
   }
   if(mpRepos.some(r=>r.state==='Đã lưu cấu hình, chưa nạp được danh mục.'&&!prev?.mp.repos.some(old=>old.repo===r.repo&&old.state===r.state)))next.toast='Đã lưu cấu hình, chưa nạp được danh mục.';
   return next;

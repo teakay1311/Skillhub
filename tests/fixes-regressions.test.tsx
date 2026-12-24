@@ -55,6 +55,7 @@ it('BUG59 global-only selection normalizes Project and never toasts success for 
   const ctx = context(); const agent = ctx.state.agents[0]; agent.supportsProject = false;
   ctx.state.draft = { agent: agent.n, scope: 'Project', path: '/qa/extra' };
   ctx.state.backendMeta = { agentUuidByName: { [agent.n]: 'agent-qa' } } as NonNullable<typeof ctx.state.backendMeta>;
+  agent.uuid = 'agent-qa';
   vi.spyOn(tauriBackend, 'scanRootAdd').mockResolvedValue([]);
   let content: ReturnType<typeof useScanModalContent>;
   const Shell = () => { content = useScanModalContent('scanAddRoot'); return <>{content?.body}</>; };

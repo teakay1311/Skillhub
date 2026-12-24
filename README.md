@@ -14,7 +14,7 @@
 
 ## Cài đặt
 
-1. Mở [Releases](https://github.com/teakay1311/Skillhub/releases/latest), tải `Skillhub_0.1.7_universal.dmg`.
+1. Mở [Releases](https://github.com/teakay1311/Skillhub/releases/latest), tải `Skillhub_0.1.8_universal.dmg`.
 2. Mở DMG, kéo **Skill Manager** vào **Applications**.
 3. Mở ứng dụng từ Applications. Yêu cầu **macOS 11 trở lên**.
 
@@ -23,7 +23,7 @@ Bản phát hành được ký ad-hoc và chưa được Apple notarize. Nếu m
 Có thể đối chiếu tệp tải về với `SHA256SUMS` trong cùng Release bằng lệnh:
 
 ```sh
-shasum -a 256 Skillhub_0.1.7_universal.dmg
+shasum -a 256 Skillhub_0.1.8_universal.dmg
 ```
 
 ## Tính năng
@@ -36,7 +36,7 @@ shasum -a 256 Skillhub_0.1.7_universal.dmg
 
 **v0.1.3 đồng bộ qua thư mục iCloud Drive**, không cần máy chủ riêng hoặc tài khoản ứng dụng. Mỗi Mac giữ SQLite và thư viện làm việc riêng; chỉ gói Skill và phiên bản đồng bộ nằm trong thư mục iCloud. Xem [hướng dẫn iCloud](docs/icloud-sync.md) và [chính sách quyền riêng tư](docs/privacy.md).
 
-Bản mới nhất giữ danh mục từ bốn nguồn GitHub và bổ sung khám phá repository công khai không cần đăng nhập, quản lý nguồn Skill liên kết có xác nhận và phát hiện ứng dụng Agent bằng metadata. Dữ liệu danh sách được nạp nhẹ hơn; các luồng Thư viện, iCloud và cài đặt hiện có được giữ. Xem [ghi chú phát hành](docs/releases-v0.1.7.md).
+Bản v0.1.8 tập trung sửa tính nhất quán của editor, liên kết AI Agent và vòng đời tải/cập nhật Marketplace. Thao tác cập nhật giữ đúng UUID và phiên bản local tại thời điểm bắt đầu để bảo vệ dữ liệu khi có thay đổi đồng thời. Xem [ghi chú phát hành](docs/releases-v0.1.8.md).
 
 ## Giao diện
 

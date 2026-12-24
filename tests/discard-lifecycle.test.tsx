@@ -20,6 +20,7 @@ function setup() {
  renderToStaticMarkup(<AppProvider><Capture/></AppProvider>);
  const state=actions.getRawState();state.productionMode=true;state.library='/qa/discard';state.backendMeta={workspaceUuid:'qa-discard'} as NonNullable<typeof state.backendMeta>;
  const item=state.items[0];item.uuid='discard-skill';state.editor={id:item.id,skillUuid:item.uuid,mode:'edit',text:'first unsaved text',baseHash:'base'};
+ vi.spyOn(tauriBackend,'editorOpen').mockImplementation(async()=>({skill_uuid:actions.getRawState().editor?.skillUuid || 'discard-skill',base_hash:'base',base_revision:1,draft_text:actions.getRawState().editor?.text || '',dirty:true,updated_at:'qa'}));
  vi.spyOn(App,'useApp').mockImplementation(()=>({...actions,state:actions.getRawState()}));
  return {actions,state,timers};
 }
@@ -35,6 +36,7 @@ it('R1-01 pending discard blocks close/navigation/input and runs the original co
  const {actions,state,timers}=setup();const pending=deferred();const next=vi.fn();const replacement=vi.fn();
  const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValue(pending.promise);
  const staleInput=input();actions.guard(next);actions.confirmDiscard();actions.confirmDiscard();
+ await vi.waitFor(()=>expect(discard).toHaveBeenCalledTimes(1));
  actions.closeModal();actions.nav('marketplace');actions.openDetail(123);actions.openModal('error');actions.guard(replacement);
  expect(state.modal).toBe('discard');expect(state.page).toBe('library');expect(discard).toHaveBeenCalledTimes(1);
  staleInput.props.onChange({target:{value:'must not enter during discard'}});
@@ -73,13 +75,14 @@ it.each([new Error('transport disconnected'),'transport disconnected',{message:'
  actions.guard(vi.fn());actions.confirmDiscard();pending.reject(error);
  await vi.waitFor(()=>expect(state.editorDiscard?.phase).toBe('unknown'));
  for(const timer of [...timers.values()])timer.fn();actions.closeModal();actions.confirmDiscard();input().props.onChange({target:{value:'blocked'}});
- expect(state.modal).toBe('discard');expect(state.editor?.text).toBe('first unsaved text');expect(discard).toHaveBeenCalledTimes(1);expect(open).not.toHaveBeenCalled();
+ expect(state.modal).toBe('discard');expect(state.editor?.text).toBe('first unsaved text');expect(discard).toHaveBeenCalledTimes(1);expect(open).toHaveBeenCalledTimes(1);
 });
 
 it.each(['resolve','native-error','unknown'] as const)('R1-04 late %s cannot close or unlock a new workspace operation',async outcome=>{
  const {actions,state}=setup();const first=deferred(),second=deferred();const oldNext=vi.fn(),newNext=vi.fn();
  const discard=vi.spyOn(tauriBackend,'editorDiscardDraft').mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
  actions.guard(oldNext);actions.confirmDiscard();
+ await vi.waitFor(()=>expect(discard).toHaveBeenCalledTimes(1));
  const replacement={...state,library:'/qa/new-library',backendMeta:{...state.backendMeta!,workspaceUuid:'new-workspace'},editor:{...state.editor!,skillUuid:'new-skill',text:'new dirty text'},modal:null,draft:{}};
  actions.replaceState(replacement,false);actions.guard(newNext);actions.confirmDiscard();const operation=replacement.editorDiscard;
  if(outcome==='resolve')first.resolve();else first.reject(outcome==='native-error'?nativeError:new Error('transport'));
@@ -90,6 +93,7 @@ it.each(['resolve','native-error','unknown'] as const)('R1-04 late %s cannot clo
 
 it('R1-05 the existing draft queue drains before discard; a newly opened editor can save again',async()=>{
  const {actions,state}=setup();const pending=deferred();const order:string[]=[];
+ vi.mocked(tauriBackend.editorOpen).mockRestore();
  vi.mocked(invoke).mockImplementation((command)=>{
   order.push(command);
   if(command==='editor_save_draft'&&order.length===1)return pending.promise;
@@ -101,11 +105,11 @@ it('R1-05 the existing draft queue drains before discard; a newly opened editor 
  await vi.waitFor(()=>expect(state.editor).toBeNull());
  const fresh=await tauriBackend.editorOpen('discard-skill');state.editor={id:state.items[0].id,skillUuid:fresh.skill_uuid,mode:'edit',text:'new text',baseHash:fresh.base_hash};
  await tauriBackend.editorSaveDraft('discard-skill','new text');
- expect(order).toEqual(['editor_save_draft','editor_discard_draft','editor_open','editor_save_draft']);
+ expect(order).toEqual(['editor_save_draft','editor_open','editor_discard_draft','editor_open','editor_save_draft']);
 });
 
 it.each(['workspace','text'] as const)('R1-05 a timer from the old %s cannot overwrite the current draft',async change=>{
- const {actions,state,timers}=setup();const save=vi.spyOn(tauriBackend,'editorSaveDraft').mockResolvedValue(undefined);
+ const {actions,state,timers}=setup();const save=vi.spyOn(tauriBackend,'editorSaveDraft').mockResolvedValue({skill_uuid:'discard-skill',base_hash:'base',base_revision:1,draft_text:'base',dirty:false,updated_at:'qa'});
  input().props.onChange({target:{value:'old timer text'}});
  const timer=[...timers.values()].find(t=>t.ms===400)!;
  if(change==='workspace')actions.replaceState({...state,library:'/qa/other',backendMeta:{...state.backendMeta!,workspaceUuid:'other'}},false);

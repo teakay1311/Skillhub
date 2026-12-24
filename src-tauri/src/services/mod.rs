@@ -3885,6 +3885,8 @@ mod tests_gate_c {
     async fn test_marketplace_update_on_master_default_branch() {
         let version = Arc::new(Mutex::new(1u32));
         let v_srv = Arc::clone(&version);
+        let requests = Arc::new(Mutex::new(0usize));
+        let request_count = Arc::clone(&requests);
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let base = format!("http://127.0.0.1:{}", port);
@@ -3896,6 +3898,7 @@ mod tests_gate_c {
                 };
                 let (_method, path, _headers, _) = read_http_request(&mut stream).await;
                 let ver = *v_srv.lock().unwrap();
+                *request_count.lock().unwrap() += 1;
                 let sha = if ver == 1 { "sha_master_111" } else { "sha_master_222" };
                 let md = format!("---\nname: master-skill\ndescription: Master branch v{}\n---\n\nBody v{}\n", ver, ver);
 
@@ -3973,6 +3976,63 @@ mod tests_gate_c {
         .unwrap();
         assert_eq!(updated.skill_uuid, dl.skill_uuid);
         assert!(updated.skill_md.contains("Body v2"));
+
+        // The frontend's original hash must reject a newer, genuinely saved local package.
+        let original_hash = updated.package_hash.clone();
+        let draft = crate::services::library::editor_open(&db, &updated.skill_uuid).unwrap();
+        crate::services::library::editor_commit(
+            &db, &updated.skill_uuid, &draft.draft_text.replace("Body v2", "LOCAL EDIT H2"),
+            &draft.base_hash, false,
+        ).unwrap();
+        let local = crate::services::library::get_skill_by_uuid(&db, &updated.skill_uuid).unwrap();
+        assert_ne!(local.package_hash, original_hash);
+        assert!(local.skill_md.contains("LOCAL EDIT H2"));
+        let snapshot = || {
+            use sha2::Digest;
+            use std::os::unix::fs::PermissionsExt;
+            let conn = db.conn.lock().unwrap();
+            let names = conn.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name").unwrap()
+                .query_map([], |r| r.get::<_, String>(0)).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+            let mut tables = std::collections::BTreeMap::new();
+            for name in names {
+                let mut stmt = conn.prepare(&format!("SELECT * FROM \"{}\"", name.replace('"', "\"\""))).unwrap();
+                let count = stmt.column_count();
+                let mut rows = stmt.query_map([], |row| {
+                    (0..count).map(|i| Ok(format!("{:?}", row.get_ref(i)?))).collect::<rusqlite::Result<Vec<_>>>()
+                }).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+                rows.sort(); tables.insert(name, rows);
+            }
+            assert_eq!(conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_,String>(0)).unwrap(), "ok");
+            assert!(!conn.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+            let root = db.root_path();
+            let mut files = std::collections::BTreeMap::new();
+            for entry in walkdir::WalkDir::new(&root).follow_links(false) {
+                let entry = entry.unwrap(); let path = entry.path();
+                if path.file_name().and_then(|n| n.to_str()).is_some_and(|n| n == "skill_manager.db" || n == "skill_manager.db-wal" || n == "skill_manager.db-shm") { continue; }
+                let value = if entry.file_type().is_file() {
+                    let metadata = fs::metadata(path).unwrap();
+                    format!("file:{}:{}:{:x}", metadata.len(), metadata.permissions().mode() & 0o111, sha2::Sha256::digest(fs::read(path).unwrap()))
+                } else if entry.file_type().is_symlink() { format!("symlink:{}", fs::read_link(path).unwrap().display()) }
+                else { "directory".into() };
+                files.insert(path.strip_prefix(&root).unwrap().to_string_lossy().into_owned(), value);
+            }
+            serde_json::json!({"tables":tables,"files":files})
+        };
+        let before = snapshot();
+        let calls_before = *requests.lock().unwrap();
+        let error = crate::services::marketplace::marketplace_update_skill(
+            &db, &updated.skill_uuid, false, "sha_master_222", &original_hash, Some(cfg),
+        ).await.unwrap_err();
+        assert_eq!(error.kind, crate::core::error::ErrorKind::Validation);
+        assert_eq!(error.code, "VALIDATION_ERROR");
+        assert_eq!(error.message, "Skill đã thay đổi. Vui lòng mở lại bản cập nhật.");
+        assert_eq!(*requests.lock().unwrap(), calls_before, "stale hash must reject before HTTP");
+        assert_eq!(snapshot(), before, "stale update must not mutate any table or package/backup/staging file");
+        println!("RRV01_NATIVE_CAS {}", serde_json::json!({
+            "uuid":updated.skill_uuid,"original_hash":original_hash,"preserved_hash":local.package_hash,
+            "error":serde_json::to_value(error).unwrap(),"additional_http_requests":0,
+            "all_tables_unchanged":true,"filesystem_unchanged":true,"integrity":"ok","foreign_key_errors":0
+        }));
     }
 
     /// Regression: applying a reviewed remote version preserves metadata.
@@ -4355,3 +4415,8 @@ mod discovery_repair_tests;
 mod antigravity_regressions;
 
 pub mod github_auth;
+
+#[cfg(test)]
+mod editor_session_tests;
+#[cfg(test)]
+mod agent_routing_tests;

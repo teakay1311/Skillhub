@@ -221,6 +221,7 @@ pub fn run() {
             commands::skill_read_file_preview,
             commands::skill_package_folder,
             commands::editor_open,
+            commands::editor_read_draft,
             commands::editor_save_draft,
             commands::editor_discard_draft,
             commands::editor_commit,
